@@ -1,0 +1,5 @@
+{"chapters":10,"textBytes":60000,"snapshotBytes":423218,"copiedChars":90000,"writeContextBytes":56776,"memoryChaptersBytes":61090,"diskBytes":423218,"postBytes":423307,"getBytes":423296,"postWithDecodeAndCheckMs":38.321}
+{"chapters":25,"textBytes":150000,"snapshotBytes":2268953,"copiedChars":600000,"writeContextBytes":151081,"memoryChaptersBytes":152755,"diskBytes":2268953,"postBytes":2269042,"getBytes":2269031,"postWithDecodeAndCheckMs":44.368}
+{"chapters":50,"textBytes":300000,"snapshotBytes":8577905,"copiedChars":2450000,"writeContextBytes":308323,"memoryChaptersBytes":305547,"diskBytes":8577905,"postBytes":8577994,"getBytes":8577983,"postWithDecodeAndCheckMs":142.888}
+{"chapters":75,"textBytes":450000,"snapshotBytes":18930480,"copiedChars":5550000,"writeContextBytes":465598,"memoryChaptersBytes":458347,"diskBytes":18930480,"postBytes":18930569,"getBytes":18930558,"postWithDecodeAndCheckMs":343.88}
+{"chapters":100,"textBytes":600000,"snapshotBytes":33326810,"copiedChars":9900000,"writeContextBytes":622873,"memoryChaptersBytes":611149,"diskBytes":33326810,"postBytes":33326899,"getBytes":33326888,"postWithDecodeAndCheckMs":588.086}

@@ -1,0 +1,124 @@
+{
+  "heads": [
+    [
+      "work-a",
+      1,
+      3
+    ],
+    [
+      "work-a",
+      2,
+      1
+    ],
+    [
+      "work-b",
+      1,
+      3
+    ]
+  ],
+  "versions": [
+    [
+      "work-a",
+      "ch",
+      3
+    ],
+    [
+      "work-a",
+      "chapter-2",
+      1
+    ],
+    [
+      "work-b",
+      "ch",
+      4
+    ]
+  ],
+  "proposals": [
+    [
+      "work-a",
+      "accepted",
+      1
+    ],
+    [
+      "work-a",
+      "rejected",
+      1
+    ],
+    [
+      "work-b",
+      "rejected",
+      2
+    ]
+  ],
+  "steps": [
+    [
+      "work-a",
+      "plan",
+      "completed",
+      1
+    ],
+    [
+      "work-a",
+      "write",
+      "completed",
+      1
+    ],
+    [
+      "work-a",
+      "continuity",
+      "completed",
+      1
+    ],
+    [
+      "work-a",
+      "style",
+      "completed",
+      1
+    ],
+    [
+      "work-a",
+      "memory",
+      "completed",
+      1
+    ],
+    [
+      "work-a",
+      "impact",
+      "completed",
+      1
+    ]
+  ],
+  "active": [
+    [
+      "work-a",
+      2
+    ]
+  ],
+  "messages": [
+    [
+      "work-a",
+      7
+    ],
+    [
+      "work-b",
+      8
+    ]
+  ],
+  "backupEqual": true,
+  "noModel": {
+    "posts": [
+      {
+        "revision": 6,
+        "reused": false,
+        "sameBodyAsFirst": false
+      },
+      {
+        "revision": 6,
+        "reused": true,
+        "sameBodyAsFirst": true
+      }
+    ],
+    "chapterVersions": 2,
+    "documentVersions": 2
+  }
+}
