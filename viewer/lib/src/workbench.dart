@@ -672,6 +672,12 @@ class WorkspaceInspector extends StatelessWidget {
     final hasEmptyChapter = workspace.chapters.any(
       (c) => c.body.trim().isEmpty,
     );
+    final needsReview = workspace.chapters.any((c) => c.needsReview);
+    final canContinue =
+        !hasEmptyChapter && workspace.memoryFresh && !needsReview;
+    bool canAccept(Proposal proposal) =>
+        enabled &&
+        (canContinue || proposal.baseHeads.containsKey(proposal.chapterId));
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -691,11 +697,7 @@ class WorkspaceInspector extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed:
-              enabled &&
-                  !hasEmptyChapter &&
-                  workspace.memoryFresh &&
-                  !workspace.chapters.any((c) => c.needsReview)
+          onPressed: enabled && canContinue
               ? () async {
                   final instruction = await askInstruction(
                     context,
@@ -721,10 +723,10 @@ class WorkspaceInspector extends StatelessWidget {
               : null,
           child: const Text('重建记忆'),
         ),
-        if (workspace.chapters.any((c) => c.needsReview))
+        if (needsReview)
           const Padding(
             padding: EdgeInsets.only(top: 8),
-            child: Text('后续章仍待复查，复查完成后可续写。'),
+            child: Text('后续章仍待复查，复查完成后可起草或接受新章。'),
           ),
         const Divider(height: 32),
         Text('待接受提案', style: Theme.of(context).textTheme.titleMedium),
@@ -763,7 +765,7 @@ class WorkspaceInspector extends StatelessWidget {
                     spacing: 8,
                     children: [
                       FilledButton(
-                        onPressed: enabled
+                        onPressed: canAccept(proposal)
                             ? () => controller.act('acceptProposal', {
                                 'proposalId': proposal.id,
                               })

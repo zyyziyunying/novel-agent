@@ -105,15 +105,7 @@ class NovelService {
       case 'proposeChapter':
       case 'proposeEdit':
         final edit = command.operation == 'proposeEdit';
-        if (!edit && base.chapters.any((c) => c.body.trim().isEmpty)) {
-          throw const NovelFailure('chapter_empty', '请先填写并保存空白章节，再起草下一章。');
-        }
-        if (!edit && !base.memoryFresh) {
-          throw const NovelFailure('memory_stale', '记忆已失效，请先重建记忆再续写。');
-        }
-        if (!edit && base.chapters.any((c) => c.needsReview)) {
-          throw const NovelFailure('review_required', '请先复查受旧章修改影响的章节。');
-        }
+        if (!edit) _requireContinuationReady(base);
         final context = writingContext(base);
         context.addAll(contextMetadata);
         context['authorInstruction'] = payload['instruction'];
@@ -214,6 +206,8 @@ class NovelService {
               .where((c) => c.id == proposal.chapterId)
               .firstOrNull;
           if (chapter == null) {
+            // Restoring matching heads may still require later chapter reviews.
+            _requireContinuationReady(base);
             final version = TextVersion(
               id: 'version-${base.revision + 1}',
               body: proposal.body,
@@ -341,6 +335,18 @@ class NovelService {
     final chapter = workspace.chapters.where((c) => c.id == id).firstOrNull;
     if (chapter == null) throw const NovelFailure('chapter_missing', '章节不存在。');
     return chapter;
+  }
+
+  void _requireContinuationReady(Workspace workspace) {
+    if (workspace.chapters.any((c) => c.body.trim().isEmpty)) {
+      throw const NovelFailure('chapter_empty', '请先填写并保存空白章节，再起草下一章。');
+    }
+    if (!workspace.memoryFresh) {
+      throw const NovelFailure('memory_stale', '记忆已失效，请先重建记忆再续写。');
+    }
+    if (workspace.chapters.any((c) => c.needsReview)) {
+      throw const NovelFailure('review_required', '请先复查受旧章修改影响的章节。');
+    }
   }
 
   String _nextChapterId(Workspace workspace) {

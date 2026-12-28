@@ -686,6 +686,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('恢复原版后待复查时只阻止接受续写，复查后可接受原提案', (tester) async {
+    final gateway = FakeGateway();
+    final original = gateway.workspace;
+    Proposal proposal(String title, String chapterId) => Proposal(
+      id: 'proposal-$chapterId',
+      chapterId: chapterId,
+      title: title,
+      body: '候选正文',
+      baseHeads: original.currentHeads,
+      baseRevision: original.revision,
+      status: 'pending',
+      provider: 'fixture/local',
+      context: {'authorInstruction': title, 'documents': []},
+      usage: {},
+    );
+    gateway.workspace = original.replace(
+      revision: 4,
+      chapters: [
+        original.chapters.first,
+        original.chapters.last.replace(needsReview: true),
+      ],
+      proposals: [proposal('改稿', 'chapter-2'), proposal('续写', 'chapter-3')],
+    );
+    await mount(tester, gateway);
+    Finder accept(String title) => find.descendant(
+      of: find.widgetWithText(Card, title),
+      matching: find.widgetWithText(FilledButton, '接受'),
+    );
+    expect(find.text('记忆与当前正文版本一致'), findsOneWidget);
+    expect(tester.widget<FilledButton>(accept('续写')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(accept('改稿')).onPressed, isNotNull);
+    final reject = find.descendant(
+      of: find.widgetWithText(Card, '续写'),
+      matching: find.widgetWithText(OutlinedButton, '拒绝'),
+    );
+    expect(tester.widget<OutlinedButton>(reject).onPressed, isNotNull);
+
+    gateway.workspace = gateway.workspace.replace(
+      revision: 5,
+      chapters: original.chapters,
+    );
+    await tester.tap(find.byTooltip('刷新作品'));
+    await tester.pumpAndSettle();
+    await tester.tap(accept('续写'));
+    await tester.pumpAndSettle();
+    expect(gateway.commands.single.operation, 'acceptProposal');
+    expect(gateway.commands.single.payload['proposalId'], 'proposal-chapter-3');
+  });
+
   testWidgets('提案预览跨越宽窄布局断点后仍能关闭', (tester) async {
     final gateway = FakeGateway();
     final controller = await mount(tester, gateway);

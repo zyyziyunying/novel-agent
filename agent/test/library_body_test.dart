@@ -213,6 +213,73 @@ void main() {
     );
   });
 
+  test('恢复旧章后，待复查时不能接受已有续写提案，完成复查后可接受原提案', () async {
+    await service.execute(createWork());
+    await chapter('work-a', 'A1');
+    await chapter('work-a', 'A2');
+    await act('work-a', 'proposeChapter', {'instruction': 'A3'});
+    final work = repository.workspace.work('work-a');
+    final proposal = work.proposals.last.proposal;
+    final payload = {'proposalId': proposal.id};
+    await act('work-a', 'saveChapter', {
+      'chapterId': work.chapters.first.id,
+      'body': '作者修改 A1',
+    });
+    await expectLater(
+      act('work-a', 'acceptProposal', payload),
+      throwsA(failure('version_conflict')),
+    );
+    await act('work-a', 'restoreVersion', {
+      'chapterId': work.chapters.first.id,
+      'versionId': work.chapters.first.head,
+    });
+
+    final restored = repository.workspace.workView('work-a');
+    expect(restored.memoryFresh, isTrue);
+    expect(restored.chapters.last.needsReview, isTrue);
+    final before = repository.workspace.toJson();
+    await expectLater(
+      act('work-a', 'acceptProposal', payload),
+      throwsA(failure('review_required')),
+    );
+    expect(repository.workspace.toJson(), before);
+
+    await act('work-a', 'confirmReview', {'chapterId': work.chapters.last.id});
+    await act('work-a', 'acceptProposal', payload);
+    final accepted = repository.workspace.work('work-a');
+    expect(accepted.chapters, hasLength(3));
+    expect(accepted.chapters.last.body, proposal.body);
+    expect(accepted.proposals.last.proposal.status, 'accepted');
+  });
+
+  test('待复查时仍可拒绝续写提案和接受待复查章节的改稿', () async {
+    await service.execute(createWork());
+    await chapter('work-a', 'A1');
+    await chapter('work-a', 'A2');
+    await act('work-a', 'proposeChapter', {'instruction': 'A3'});
+    final draft = repository.workspace.work('work-a').proposals.last.proposal;
+    await act('work-a', 'saveChapter', {
+      'chapterId': 'chapter-1',
+      'body': '作者修改 A1',
+    });
+    await act('work-a', 'rejectProposal', {'proposalId': draft.id});
+    final work = repository.workspace.work('work-a');
+    expect(work.proposals.last.proposal.status, 'rejected');
+    expect(work.chapters.last.needsReview, isTrue);
+
+    await act('work-a', 'proposeEdit', {
+      'chapterId': 'chapter-2',
+      'start': 3,
+      'end': 5,
+      'instruction': '修正受前文影响的事实',
+    });
+    final edit = repository.workspace.work('work-a').proposals.last.proposal;
+    await act('work-a', 'acceptProposal', {'proposalId': edit.id});
+    final revised = repository.workspace.work('work-a').chapters.last;
+    expect(revised.body, edit.body);
+    expect(revised.needsReview, isFalse);
+  });
+
   test('拒绝不改正文；改稿保留选段外文本；跨作品提案和旧来源接受被拒绝', () async {
     await seed();
     await chapter('work-a', 'A1');
