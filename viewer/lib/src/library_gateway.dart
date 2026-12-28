@@ -119,8 +119,12 @@ class WorkDetails {
     this.empty,
     this.memory, {
     this.covered = 0,
+    this.blockers = const [],
+    this.itemReviews = const [],
   });
   final int covered;
+  final List<String> blockers;
+  final List<int> itemReviews;
   final ScopedGateway gateway;
   final String work;
   final Set<String> loaded;
@@ -186,6 +190,46 @@ class ScopedGateway extends HttpLibraryGateway {
       throw const GatewayFailure('返回的提案不匹配。');
     }
     return (data['before'] as String?, readText(data['after']));
+  }
+
+  Future<Json> impact(String work, {String? trial}) async {
+    final page = await _call('impact', query: {'work': work, 'trial': ?trial});
+    if (page['work'] != work ||
+        page['trial'] != trial ||
+        [
+          'plans',
+          'events',
+          'versions',
+          'conditions',
+          'changes',
+          'reviews',
+          'chapters',
+          'related',
+          'blockers',
+        ].any((k) => page[k] is! List)) {
+      throw const GatewayFailure('影响分析范围或返回内容不符。');
+    }
+    return page;
+  }
+
+  Future<Json> advice(
+    String work,
+    int revision,
+    int number,
+    String? trial,
+  ) async {
+    final request = {
+      'work': work,
+      'revision': revision,
+      'number': number,
+      'trial': trial,
+    };
+    final result = await _call('impact-advice', request: request);
+    if (request.entries.any((e) => result[e.key] != e.value) ||
+        result['advice'] is! String) {
+      throw const GatewayFailure('本次分析依据已变化，请刷新。');
+    }
+    return result;
   }
 
   Future<Json> taskDetails(String work, String request, {String? id}) async {
@@ -414,6 +458,8 @@ class ScopedGateway extends HttpLibraryGateway {
             empty,
             memory,
             covered: integer(w['covered'] ?? 0),
+            blockers: items(w['blockers'] ?? [], readText),
+            itemReviews: items(w['itemReviews'] ?? [], integer),
           );
         }
         final view = LibraryWorkspace(

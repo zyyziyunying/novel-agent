@@ -8,6 +8,7 @@ import 'task_details.dart';
 
 import 'controller.dart';
 import 'story_dialog.dart';
+import 'impact_dialog.dart';
 import 'chapter_dialog.dart';
 import 'library_controller.dart';
 import 'library_gateway.dart';
@@ -697,8 +698,25 @@ class _ChapterEditorState extends State<ChapterEditor> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('前文已修改，请检查本章是否仍使用旧事实。'),
+                if (widget.controller.details != null)
+                  TextButton(
+                    onPressed: enabled
+                        ? () => showImpact(
+                            context,
+                            widget.controller,
+                            widget.chapter.number,
+                          )
+                        : null,
+                    child: const Text('核对影响项'),
+                  ),
                 TextButton(
-                  onPressed: enabled && !dirty
+                  onPressed:
+                      enabled &&
+                          !dirty &&
+                          !(widget.controller.details?.itemReviews.contains(
+                                widget.chapter.number,
+                              ) ??
+                              false)
                       ? () => widget.controller.act('confirmReview', {
                           'chapterId': widget.chapter.id,
                         })
@@ -770,7 +788,9 @@ class WorkspaceInspector extends StatelessWidget {
     final memoryFresh = workspace.chapters.isEmpty || memory != null;
     final hasEmptyChapter = workspace.chapters.any(controller.isEmpty);
     final needsReview = workspace.chapters.any((c) => c.needsReview);
-    final canContinue = !hasEmptyChapter && memoryFresh && !needsReview;
+    final blockers = controller.details?.blockers ?? const <String>[];
+    final canContinue =
+        !hasEmptyChapter && memoryFresh && !needsReview && blockers.isEmpty;
     bool canAccept(Proposal proposal) =>
         enabled &&
         (canContinue || proposal.baseHeads.containsKey(proposal.chapterId));
@@ -788,6 +808,18 @@ class WorkspaceInspector extends StatelessWidget {
             icon: const Icon(Icons.account_tree_outlined),
             label: const Text('剧情规划与记忆'),
           ),
+          OutlinedButton.icon(
+            onPressed: enabled
+                ? () => showImpact(context, controller, number)
+                : null,
+            icon: const Icon(Icons.alt_route),
+            label: const Text('影响分析与复查'),
+          ),
+          for (final reason in blockers)
+            Text(
+              reason,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           if (workspace.chapters.isNotEmpty)
             Text('已补建 ${details.covered} / ${workspace.chapters.length} 章'),
         ],

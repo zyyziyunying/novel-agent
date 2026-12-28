@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'task_details.dart';
+import 'impact_dialog.dart';
 
 import 'controller.dart';
 import 'gateway.dart';
@@ -615,6 +616,13 @@ class _StoryDialogState extends State<StoryDialog> {
                     }),
                     child: const Text('确认未关联目标未实现'),
                   ),
+                TextButton(
+                  onPressed: () async {
+                    await showImpact(context, owner, p.first, trial: p.version);
+                    if (mounted) _refresh();
+                  },
+                  child: const Text('试算影响'),
+                ),
                 if (row['status'] != 'selected')
                   TextButton(
                     onPressed: () =>
