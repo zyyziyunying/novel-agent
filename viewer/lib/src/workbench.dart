@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'controller.dart';
+import 'story_dialog.dart';
 import 'chapter_dialog.dart';
 import 'library_controller.dart';
 import 'library_gateway.dart';
@@ -330,6 +331,7 @@ class _NovelWorkbenchState extends State<NovelWorkbench> {
                                 SizedBox(
                                   width: 350,
                                   child: WorkspaceInspector(
+                                    number: (selected ?? 0) + 1,
                                     controller: controller,
                                     allowDocumentEditing: !widget.embedded,
                                   ),
@@ -409,6 +411,8 @@ class _NovelWorkbenchState extends State<NovelWorkbench> {
                                                 listenable: controller,
                                                 builder: (_, _) =>
                                                     WorkspaceInspector(
+                                                      number:
+                                                          (selected ?? 0) + 1,
                                                       controller: controller,
                                                       showDocuments: true,
                                                       allowDocumentEditing:
@@ -747,10 +751,12 @@ class WorkspaceInspector extends StatelessWidget {
   const WorkspaceInspector({
     super.key,
     required this.controller,
+    this.number = 1,
     this.showDocuments = false,
     this.allowDocumentEditing = true,
   });
   final WorkspaceController controller;
+  final int number;
   final bool showDocuments;
   final bool allowDocumentEditing;
   @override
@@ -769,6 +775,19 @@ class WorkspaceInspector extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       children: [
         Text('写作助手', style: Theme.of(context).textTheme.titleLarge),
+        if (controller.details case final details?) ...[
+          OutlinedButton.icon(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) =>
+                  StoryDialog(controller: controller, number: number),
+            ),
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('剧情规划与记忆'),
+          ),
+          if (workspace.chapters.isNotEmpty)
+            Text('已补建 ${details.covered} / ${workspace.chapters.length} 章'),
+        ],
         const SizedBox(height: 12),
         Text(
           workspace.chapters.isEmpty
@@ -803,10 +822,13 @@ class WorkspaceInspector extends StatelessWidget {
         ),
         if (hasEmptyChapter) const Text('请先填写并保存空白章节，再重建记忆或起草下一章。'),
         OutlinedButton(
-          onPressed: enabled && !hasEmptyChapter
+          onPressed:
+              enabled &&
+                  !hasEmptyChapter &&
+                  (controller.details == null || !memoryFresh)
               ? () => controller.act('rebuildMemory')
               : null,
-          child: const Text('重建记忆'),
+          child: Text(controller.details == null ? '重建记忆' : '补建缺失记忆'),
         ),
         if (needsReview)
           const Padding(

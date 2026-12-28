@@ -112,7 +112,15 @@ class HttpLibraryGateway implements LibraryGateway {
 }
 
 class WorkDetails {
-  WorkDetails(this.gateway, this.work, this.loaded, this.empty, this.memory);
+  WorkDetails(
+    this.gateway,
+    this.work,
+    this.loaded,
+    this.empty,
+    this.memory, {
+    this.covered = 0,
+  });
+  final int covered;
   final ScopedGateway gateway;
   final String work;
   final Set<String> loaded;
@@ -177,6 +185,28 @@ class ScopedGateway extends HttpLibraryGateway {
       throw const GatewayFailure('返回的提案不匹配。');
     }
     return (data['before'] as String?, readText(data['after']));
+  }
+
+  Future<Json> story(String work, int number, {String? node}) async {
+    final data = await _call(
+      'story',
+      query: {'work': work, 'number': '$number', 'node': ?node},
+    );
+    if (data['work'] != work || data['number'] != number) {
+      throw const GatewayFailure('返回的剧情来源不匹配。');
+    }
+    if (data['node'] != null) {
+      final item = ChapterNode.fromJson(data['node']);
+      if (item.number != number ||
+          item.basis.workId != work ||
+          node != null && node != item.basis.id) {
+        throw const GatewayFailure('记忆节点来源错误。');
+      }
+    }
+    for (final row in data['plans']) {
+      ChapterPlan.fromJson(row['plan']);
+    }
+    return data;
   }
 
   Future<Proposal> proposal(String work, String id) async {
@@ -325,7 +355,14 @@ class ScopedGateway extends HttpLibraryGateway {
               throw const FormatException();
             }
           }
-          details[id] = WorkDetails(this, id, loaded, empty, memory);
+          details[id] = WorkDetails(
+            this,
+            id,
+            loaded,
+            empty,
+            memory,
+            covered: integer(w['covered'] ?? 0),
+          );
         }
         final view = LibraryWorkspace(
           revision: revision,

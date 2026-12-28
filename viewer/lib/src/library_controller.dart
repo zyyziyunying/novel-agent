@@ -262,6 +262,15 @@ class LibraryController extends ChangeNotifier {
       }
       final controller = _controllers[work.id]!;
       controller.details = result.details[work.id];
+      controller.submitStory = (operation, payload, revision) async {
+        if (workspace!.revision != revision) return '工作区版本已变化，请刷新。';
+        final ok = await _catalog(
+          operation,
+          CommandTarget.work(work.id),
+          payload,
+        );
+        return ok ? null : error ?? '另有未确认的操作，请先刷新或重试。';
+      };
       controller.openChapters = (ids) async {
         final transport = gateway;
         if (transport is! ScopedGateway) return true;

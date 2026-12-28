@@ -10,6 +10,8 @@ class WorkspaceController extends ChangeNotifier {
   final NovelGateway gateway;
   Workspace? workspace;
   WorkDetails? details;
+  Future<String?> Function(String operation, Json payload, int revision)?
+  submitStory;
   Future<bool> Function(Iterable<String>)? openChapters;
   bool isEmpty(Chapter chapter) =>
       details?.empty.contains(chapter.id) ?? chapter.body.trim().isEmpty;
