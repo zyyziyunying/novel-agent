@@ -62,6 +62,20 @@ extension TaskContexts on SqliteLibrary {
       ...ChapterPlan.fromJson(_json(row['data'])).conceal,
   ];
 
+  String _policyKey(String w, int n, List<String> concealed) {
+    final ids = <String>[
+      for (final r in _db.select(
+        '''SELECT r.id FROM impact_rules r JOIN plans p
+        ON p.work=r.work AND r.target='plan:'||p.version
+        WHERE p.work=? AND p.first<=? AND p.last>=? AND p.status='selected'
+        AND r.status='active' ORDER BY r.id''',
+        [w, n, n],
+      ))
+        r['id'] as String,
+    ];
+    return _digest(jsonEncode(ids.isEmpty ? concealed : [concealed, ids]));
+  }
+
   /// Search through the effective state only. Never fall forward to the most
   /// recent checkpoint, or include another observer's private knowledge.
   List<Json> _visible(
@@ -72,9 +86,26 @@ extension TaskContexts on SqliteLibrary {
   ) {
     if (until == 0) return [];
     final state = stateAt(w, until);
+    final uncertain = <int>{};
+    final disputed = <(int, int)>{};
+    for (final row in _db.select(
+      'SELECT number,data FROM impact_reviews WHERE work=? AND number<=? AND decision IS NULL',
+      [w, until],
+    )) {
+      final issue = _json(row['data']);
+      final n = row['number'] as int;
+      final evidence = issue['event'];
+      if (evidence == null || evidence['node'] != _active(w, n)) {
+        uncertain.add(n);
+      } else {
+        disputed.add((n, evidence['event']));
+      }
+    }
     return [
       for (final v in state.values)
-        if ((viewer == null ||
+        if (!uncertain.contains(v['number']) &&
+            !disputed.contains((v['number'], v['event'])) &&
+            (viewer == null ||
                 v['observer'] == viewer ||
                 v['observer'] == null &&
                     (v['actors'] as List).contains(viewer)) &&
@@ -238,7 +269,7 @@ extension TaskContexts on SqliteLibrary {
     if (!base.isBasisCurrent(s.basis) ||
         _active(w, j['until']) != j['node'] ||
         jsonEncode(versions) != jsonEncode(j['plans']) ||
-        _digest(jsonEncode(_concealed(w, j['number']))) != j['policy']) {
+        _policyKey(w, j['number'], _concealed(w, j['number'])) != j['policy']) {
       throw _sourceChanged;
     }
   }
@@ -702,7 +733,7 @@ extension TaskContexts on SqliteLibrary {
       'until': until,
       'node': node,
       'provider': model.name,
-      'policy': _digest(jsonEncode(policy)),
+      'policy': _policyKey(w, n, policy),
       'plans': [for (final p in plans) p['version']],
       'reads': reads,
       'warnings': warnings,

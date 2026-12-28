@@ -16,6 +16,9 @@ part 'story_plans.dart';
 part 'story_nodes.dart';
 part 'summaries.dart';
 part 'task_context.dart';
+part 'impact.dart';
+part 'impact_graph.dart';
+part 'impact_replay.dart';
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 Json _json(String encoded) => jsonDecode(encoded) as Json;
@@ -541,6 +544,8 @@ class SqliteLibrary implements LibraryRepository {
         ],
         'memoryId': w['memory'],
         'covered': covered(id),
+        'blockers': nextBlockers(id),
+        'itemReviews': itemReviews(id),
       });
     }
     return {

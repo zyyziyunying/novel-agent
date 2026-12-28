@@ -184,6 +184,7 @@ extension LibraryChanges on SqliteLibrary {
                 as int;
         _insertVersion(work, id, version, seq + 1, head);
       }
+      _captureImpact(work, c['number'], id, head, target, next);
       _db.execute('UPDATE chapters SET head=?,review=0 WHERE work=? AND id=?', [
         target,
         work,
@@ -202,7 +203,11 @@ extension LibraryChanges on SqliteLibrary {
         command.operation,
         command.requestId,
       );
-      if (restore) _restorePrefix(work);
+      if (restore) {
+        _restorePrefix(work);
+        _restoredImpact(work);
+      }
+      _retainReviews(work);
     }
   }
 
@@ -258,6 +263,17 @@ extension LibraryChanges on SqliteLibrary {
           ]);
         } else if (before.head != c.head ||
             before.needsReview != c.needsReview) {
+          if (before.head != c.head && !importing) {
+            _captureImpact(
+              id,
+              c.number,
+              c.id,
+              before.head,
+              c.head,
+              next.revision,
+              after: c.body,
+            );
+          }
           _db.execute(
             'UPDATE chapters SET head=?,review=? WHERE work=? AND id=?',
             [c.head, c.needsReview ? 1 : 0, id, c.id],
@@ -279,6 +295,7 @@ extension LibraryChanges on SqliteLibrary {
           );
         }
       }
+      if (!importing) _retainReviews(id);
       for (final m in work.memories.skip(old?.memories.length ?? 0)) {
         _db.execute('INSERT INTO memories VALUES(?,?,?,?)', [
           id,

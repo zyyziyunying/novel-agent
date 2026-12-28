@@ -144,6 +144,23 @@ Future<bool> handleScoped(
               ? null
               : int.parse(params['forecast']!),
         );
+      case ('POST', '/v3/impact-advice'):
+        final data = object(
+          jsonDecode(await utf8.decoder.bind(request).join()),
+          {'work', 'revision', 'number', 'trial'},
+        );
+        result = await store.impactAdvice(
+          readText(data['work']),
+          integer(data['revision']),
+          integer(data['number'], minimum: 1),
+          data['trial'] == null ? null : readText(data['trial']),
+          service.model,
+        );
+      case ('GET', '/v3/impact'):
+        result = store.impacts(
+          readText(params['work']),
+          trial: params['trial'],
+        );
       case ('GET', '/v3/story'):
         result = store.story(
           readText(params['work']),

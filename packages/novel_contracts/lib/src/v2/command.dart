@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 
 import '../workspace.dart';
 import '../story.dart';
+import '../impact.dart';
 import 'catalog.dart';
 import 'knowledge.dart';
 import 'targets.dart';
@@ -44,6 +45,11 @@ class LibraryCommand {
   }
 
   void _validatePayload() {
+    if (impactOperations.contains(operation)) {
+      _requireTarget('work');
+      validateImpact(operation, payload);
+      return;
+    }
     if (storyOperations.contains(operation)) {
       _requireTarget('work');
       validateStoryCommand(operation, payload);

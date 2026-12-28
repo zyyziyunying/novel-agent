@@ -11,3 +11,4 @@ export 'src/text_change.dart';
 export 'src/story.dart';
 export 'src/summary.dart';
 export 'src/task_snapshot.dart';
+export 'src/impact.dart';

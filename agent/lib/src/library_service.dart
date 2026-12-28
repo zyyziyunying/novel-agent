@@ -110,7 +110,8 @@ class LibraryService {
         command.operation != 'sendDiscussionMessage') {
       return _locked(() async {
         final store = repository;
-        if (storyOperations.contains(command.operation)) {
+        if (storyOperations.contains(command.operation) ||
+            impactOperations.contains(command.operation)) {
           if (store is! SqliteLibrary) {
             throw const LibraryFailure(
               'operation_unavailable',
@@ -124,7 +125,11 @@ class LibraryService {
             }
             return {'reused': true};
           }
-          store.saveStory(command);
+          if (impactOperations.contains(command.operation)) {
+            store.saveImpact(command);
+          } else {
+            store.saveStory(command);
+          }
           return {'reused': false};
         }
         if (store is SqliteLibrary &&
@@ -256,12 +261,19 @@ class LibraryService {
       return sql is SqliteLibrary ? sql.chosen(owner.id, number) : [];
     }
 
+    if (sql is SqliteLibrary) {
+      if (command.operation == 'confirmReview') {
+        sql.guardReview(owner.id, command.payload['chapterId']);
+      }
+      if (command.operation == 'proposeChapter') sql.guardNext(owner.id);
+    }
     if (command.operation == 'acceptProposal') {
       final proposed = owner.proposals
           .where((p) => p.proposal.id == command.payload['proposalId'])
           .firstOrNull;
       if (proposed != null && sql is SqliteLibrary) {
         final p = proposed.proposal;
+        if (!p.baseHeads.containsKey(p.chapterId)) sql.guardNext(owner.id);
         if (p.context.containsKey('taskSnapshotId')) {
           sql.verifyProposal(p.context, base, owner.id);
         } else if (proposed.discussionSource == null) {

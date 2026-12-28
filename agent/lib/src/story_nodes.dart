@@ -201,14 +201,22 @@ extension ChapterMemory on SqliteLibrary {
         ]).isEmpty) {
       throw const FormatException('指定章节不存在');
     }
-    if (old == null && force) _invalidate(w, first);
+    if (old == null && force) {
+      _captureBase(w, first);
+      _invalidate(w, first);
+    }
     _db.execute(
       "INSERT INTO memory_runs VALUES(?,?,?,?,?,'running') ON CONFLICT(request) DO UPDATE SET status='running'",
       [id, w, c.fingerprint, revision, first],
     );
   }
 
-  void _commitNode(LibraryCommand c, ChapterNode node, Json state) {
+  void _commitNode(
+    LibraryCommand c,
+    ChapterNode node,
+    Json state,
+    bool reused,
+  ) {
     final work = _target(c);
     final b = node.basis;
     _checkNode(work, node, body(work, b.chapterId, b.versionId));
@@ -230,6 +238,7 @@ extension ChapterMemory on SqliteLibrary {
       b.id,
     ]);
     _match(work, node);
+    _indexedNode(work, node, reused);
   }
 
   Future<Json> rebuild(
@@ -264,7 +273,10 @@ extension ChapterMemory on SqliteLibrary {
           previousId: parent,
           state: state,
         );
-        final events = await extractChanges(model, input);
+        final reused = c.operation == 'reextractMemory'
+            ? null
+            : _reuse(w, number, ch['head'], text);
+        final events = reused ?? await extractChanges(model, input);
         final id =
             'node-${_digest(jsonEncode([w, c.requestId, number, parent, ch['head'], _rule]))}';
         final node = ChapterNode(
@@ -281,12 +293,15 @@ extension ChapterMemory on SqliteLibrary {
           ),
           events: events,
         );
-        await serialize(() => _transaction(() => _commitNode(c, node, state)));
+        await serialize(
+          () => _transaction(() => _commitNode(c, node, state, reused != null)),
+        );
         parent = id;
       }
       await serialize(
         () => _transaction(() {
           _target(c);
+          _finishImpacts(w);
           if (parent != null) _publishMemory(w, parent);
           _db.execute(
             "UPDATE memory_runs SET status='completed' WHERE request=?",
