@@ -163,6 +163,8 @@ Agent／契约测试覆盖格式 2、持久化、无模型 HTTP、事务去重�
 
 ## 阅读入口
 
+开发版已完成 [0.3.0 S8 工程验收](docs/research/2026-12-28-s8-acceptance.md)。根目录运行 `python3 -B tool/s8/report.py` 可离线复核归档。升级前停服备份整个目录，首次打开旧库将修正[同一人物多件持有物的记忆](docs/architecture/s3.md)。
+
 0.3.0 S1 已完成[正文存储原型对照](docs/research/2026-12-28-s1-storage.md)。从根目录执行 `python3 -B tool/s1/report.py docs/research/runs/2026-12-28-s1` 可复核归档，完整复跑见[实验命令](docs/research/2026-12-28-s1-storage.md#复核与重跑)。S2 正式存储可运行 `dart run viewer/tool/s2_roundtrip.dart` 核对本机 HTTP 链路，另见[基准与故障复跑](docs/architecture.md#s2-验证与复跑)。
 
 | 文档 | 内容 |
