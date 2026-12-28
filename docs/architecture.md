@@ -1,6 +1,6 @@
 # 项目架构
 
-更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。开发版以 [S2 历史与按需读写](#030-s2-历史与按需读写)、[S3 规划与章末记忆](architecture/s3.md)、[S4 分层规划与摘要](architecture/s4.md)、[S5 任务上下文](architecture/s5.md)、[S6 双向影响](architecture/s6.md) 和 [S7 多角色工作流](architecture/s7.md) 为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
+更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。0.3.0 以 [S2 历史与按需读写](#030-s2-历史与按需读写)、[S3 规划与章末记忆](architecture/s3.md)、[S4 分层规划与摘要](architecture/s4.md)、[S5 任务上下文](architecture/s5.md)、[S6 双向影响](architecture/s6.md) 和 [S7 多角色工作流](architecture/s7.md) 为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
 
 ## 包与权威状态
 
@@ -402,7 +402,7 @@ flowchart TD
 ```
 
 1. 停止旧 Agent，备份整个数据目录。用相同的 `NOVEL_DATA_DIR` 运行 `dart run agent/bin/novel_agent.dart`。新库位于 `store-v3/library.sqlite`，旧原件保留，备份位于 `store-v3/format2.backup`。中断遗留的 `.import-*` 不参与启动。迁移不调用模型，原待回复讨论按原请求身份恢复为中断状态。
-2. 尚无新提交时，停服，在相同目录配置下执行 `dart run agent/bin/novel_agent.dart --rollback-format2`。校验成功后新库连同备份归档到 `archive-*`。用能读取该格式 2 快照的旧 Agent 启动。再次使用开发版会重新导入。
+2. 尚无新提交时，停服，在相同目录配置下执行 `dart run agent/bin/novel_agent.dart --rollback-format2`。校验成功后新库连同备份归档到 `archive-*`。用能读取该格式 2 快照的旧 Agent 启动。再次启动 0.3.0 会重新导入。
 3. 新库发生任何提交后，包括中断讨论的状态更新，回退命令均拒绝切换。停服备份须包含数据库和日志。此时直接使用原 JSON 会丢失新历史，需另行导出、逐项核验，保留格式 2 无法表达的内容。
 
 ### S2 验证与复跑

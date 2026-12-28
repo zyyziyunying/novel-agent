@@ -1,12 +1,12 @@
 # Novel Agent Lab
 
-面向小说作者的知识库与写作工作台。作者主导创作，Agent 辅助续写和改稿。采用 Flutter Web、Dart Agent、Genkit Dart 1.0.0 与 DeepSeek 插件。开发版工作台使用版本 3 接口，支持多作品、独立知识库、资料版本采用与持续讨论；[外部工具写入流程](docs/external-write.md) 与 [M7 整体验收](docs/spec/0.2.0/M7.md) 已完成。
+面向小说作者的知识库与写作工作台。作者主导创作，Agent 辅助续写和改稿。采用 Flutter Web、Dart Agent、Genkit Dart 1.0.0 与 DeepSeek 插件。工作台使用版本 3 接口，支持多作品、独立知识库、资料版本采用和持续讨论。作者可先确定剧情关键点，逐章确认正文并建立记忆，改稿后核对受影响的已写章节与后续规划。
 
-软件版本以 [VERSION](VERSION) 为准，当前为 0.2.0，已完成本地发布登记，发布提交由本地注释标签 `v0.2.0` 标识。版本规则见 [版本管理](docs/versioning.md)，变更及格式 1 的兼容影响见 [CHANGELOG](CHANGELOG.md)，实现边界见 [S2 存储](docs/architecture.md#030-s2-历史与按需读写)、[S3 规划和章末记忆](docs/architecture/s3.md)、[S4 分层规划与摘要](docs/architecture/s4.md)、[S5 任务上下文](docs/architecture/s5.md)、[S6 双向影响](docs/architecture/s6.md) 和 [S7 多角色工作流](docs/architecture/s7.md)。
+软件版本以 [VERSION](VERSION) 为准，当前为 **0.3.0**，本地发布提交由注释标签 `v0.3.0` 标识。版本规则见 [版本管理](docs/versioning.md)，变更与升级说明见 [CHANGELOG](CHANGELOG.md)，实现边界见 [S2 存储](docs/architecture.md#030-s2-历史与按需读写)、[S3 规划和章末记忆](docs/architecture/s3.md)、[S4 分层规划与摘要](docs/architecture/s4.md)、[S5 任务上下文](docs/architecture/s5.md)、[S6 双向影响](docs/architecture/s6.md) 和 [S7 多角色工作流](docs/architecture/s7.md)。
 
 ## 本地运行
 
-开发版在 Flutter 3.47.8、Dart 3.13.7 与 macOS 系统 SQLite 3.54.0 上验证。Agent 需要本机 SQLite 动态库。Genkit 相关依赖固定为 1.0.0，根目录提交 `pubspec.lock`。
+0.3.0 在 Flutter 3.47.8、Dart 3.13.7 与 macOS 系统 SQLite 3.54.0 上验证。Agent 需要本机 SQLite 动态库。Genkit 相关依赖固定为 1.0.0，根目录提交 `pubspec.lock`。
 
 在仓库根目录安装依赖：
 
@@ -37,9 +37,9 @@ flutter run -d web-server --web-hostname localhost --web-port 4300
 
 首次连接失败时可直接修改地址或令牌再试。Agent 重启导致令牌失效时，点击工作台顶部“连接设置”，填写当前 Agent 的新令牌；重连保留页面内正文、讨论和资料编辑草稿及待确认请求，无需刷新页面。资料保存失败时，错误提示固定显示在弹窗底部，也可从该处打开连接设置。
 
-默认目录为 `.local/workbench-web-data`，可用 `NOVEL_DATA_DIR` 指定其他目录。开发版首次启动会把同目录的 `library-workspace.json` 校验、备份并导入 `store-v3/library.sqlite`。后续写入仅更新 SQLite。原 JSON 停留在迁移时点，请勿交替运行新旧版。没有格式 2 文件时创建空库，格式 1 的 `workspace.json` 仍由原型入口管理。
+默认目录为 `.local/workbench-web-data`，可用 `NOVEL_DATA_DIR` 指定其他目录。首次启动 0.3.0 时，Agent 会把同目录的 `library-workspace.json` 校验、备份并导入 `store-v3/library.sqlite`。后续写入仅更新 SQLite。原 JSON 停留在迁移时点，请勿交替运行新旧版。没有格式 2 文件时创建空库，格式 1 的 `workspace.json` 仍由原型入口管理。
 
-试用时可先指定隔离目录。已有数据请先停服，备份整个目录。新库尚无写入时，可在相同环境运行 `dart run agent/bin/novel_agent.dart --rollback-format2` 核验并归档新库，再用支持该快照的旧 Agent 启动。写入后拒绝自动回退。详见[迁移和验证步骤](docs/architecture.md#030-s2-历史与按需读写)。
+**从 0.2.0 升级时，请先停服并备份整个工作目录，再同步升级 Agent 和工作台。** 旧整书记忆保留供回看，缺少逐章证据时请在工作台补建记忆。新库有格式 2 备份且尚无新提交时，可在相同环境运行 `dart run agent/bin/novel_agent.dart --rollback-format2` 核验并归档新库，再用支持该快照的旧 Agent 启动。写入后拒绝自动回退。详见[迁移和验证步骤](docs/architecture.md#030-s2-历史与按需读写)。
 
 真实 DeepSeek 模式：在终端一设置 `DEEPSEEK_API_KEY`，然后运行默认入口。默认模型为 `deepseek-flash`，通过 `DEEPSEEK_MODEL` 切换。供应商密钥仅在 Agent 中读取；本地配置放在 `.local/`。示例字段见 [.env.example](.env.example)，程序读取进程环境，不会自动加载该文件。
 
@@ -159,11 +159,11 @@ flutter build web --no-pub
 
 Agent／契约测试覆盖格式 2、持久化、无模型 HTTP、事务去重、多作品正文隔离、记忆与版本冲突，讨论三轮与失败重试、SIGKILL 后恢复及成果采用，以及格式 1 原型回归和 Genkit DeepSeek 模拟 HTTP。外部写入验收直接提交文档 JSON 示例，覆盖工具／原始来源、鉴权、版本冲突、失败恢复与重启复用。工作台测试覆盖单作品编辑行为、多作品切换与草稿、迟到响应、知识库管理、固定版本采用、来源展示、冲突编辑和窄屏交互，以及讨论三轮交互、切换输入、成果采用、待完成回执和迟到响应；外部写入后的刷新组件测试核对原目标、来源、选择与固定采用版本。
 
-历史固定虚构样例的三项 [真实 DeepSeek 接口烟测](docs/research/2026-10-10-deepseek-live-smoke.md) 使用格式 1 原型；M7 已完成独立虚构样例的 [格式 2 三轮真实讨论烟测](docs/research/2026-10-13-deepseek-discussion-live-smoke.md)，并核对成果保存／明确采用、完成请求去重及无模型重启回看。工程测试、演示模式与真实接口结果分别记录；中文成稿质量与实际成本仍待正式评测。0.2.0 已完成本地发布登记，未推送标签、发布分发制品或远程部署。
+历史固定虚构样例的三项 [真实 DeepSeek 接口烟测](docs/research/2026-10-10-deepseek-live-smoke.md) 使用格式 1 原型；M7 已完成独立虚构样例的 [格式 2 三轮真实讨论烟测](docs/research/2026-10-13-deepseek-discussion-live-smoke.md)，并核对成果保存／明确采用、完成请求去重及无模型重启回看。工程测试、演示模式与真实接口结果分别记录；中文成稿质量与实际成本仍待正式评测。S8 另用虚构样本完成 [DeepSeek 规划、选材、起草、双审查与增量提取](docs/research/2026-12-28-s8-acceptance.md#s85-真实-deepseek-短样本)。
 
 ## 阅读入口
 
-开发版已完成 [0.3.0 S8 工程验收](docs/research/2026-12-28-s8-acceptance.md)。根目录运行 `python3 -B tool/s8/report.py` 可离线复核归档。升级前停服备份整个目录，首次打开旧库将修正[同一人物多件持有物的记忆](docs/architecture/s3.md)。
+已完成 [0.3.0 S8 工程验收](docs/research/2026-12-28-s8-acceptance.md)。根目录运行 `python3 -B tool/s8/report.py` 可离线复核归档。升级前停服备份整个目录，首次打开旧库将修正[同一人物多件持有物的记忆](docs/architecture/s3.md)。
 
 0.3.0 S1 已完成[正文存储原型对照](docs/research/2026-12-28-s1-storage.md)。从根目录执行 `python3 -B tool/s1/report.py docs/research/runs/2026-12-28-s1` 可复核归档，完整复跑见[实验命令](docs/research/2026-12-28-s1-storage.md#复核与重跑)。S2 正式存储可运行 `dart run viewer/tool/s2_roundtrip.dart` 核对本机 HTTP 链路，另见[基准与故障复跑](docs/architecture.md#s2-验证与复跑)。
 
