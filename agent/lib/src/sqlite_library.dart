@@ -9,11 +9,13 @@ import 'library_repository.dart';
 import 'library_service.dart';
 
 import 'model.dart';
+import 'knowledge_reader.dart';
 
 part 'sqlite_changes.dart';
 part 'story_plans.dart';
 part 'story_nodes.dart';
 part 'summaries.dart';
+part 'task_context.dart';
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 Json _json(String encoded) => jsonDecode(encoded) as Json;
@@ -282,13 +284,25 @@ class SqliteLibrary implements LibraryRepository {
       .select('SELECT 1 FROM discussions WHERE pending=1 LIMIT 1')
       .isNotEmpty;
 
-  LibraryWorkspace forCommand(LibraryCommand command) =>
-      _read(command: command);
+  LibraryWorkspace forCommand(
+    LibraryCommand command, {
+    bool verifyOnly = false,
+  }) => _read(command: command, verifyOnly: verifyOnly);
 
   // A scoped view is never serialized as a format 2 response. Only new
   // versions and explicit changes relative to this same view may be written.
-  LibraryWorkspace _read({LibraryCommand? command}) {
+  LibraryWorkspace _read({LibraryCommand? command, bool verifyOnly = false}) {
     final full = command == null;
+    final scoped =
+        command?.operation == 'adoptDiscussionMessage' &&
+            command!.target.kind == 'work' &&
+            hasDiscussionInput(command) ||
+        const {
+          'proposeChapter',
+          'proposeEdit',
+          'sendDiscussionMessage',
+          'acceptProposal',
+        }.contains(command?.operation);
     final works = <NovelWork>[];
     for (final w in _db.select('SELECT * FROM works ORDER BY rowid')) {
       final id = w['id'] as String;
@@ -303,6 +317,18 @@ class SqliteLibrary implements LibraryRepository {
             'adoptDiscussionMessage',
             'rebuildMemory',
           }.contains(command?.operation);
+      String? targetChapter;
+      if (scoped && owner) {
+        targetChapter =
+            command!.payload['chapterId'] ??
+            command.payload['proposal']?['proposal']?['chapterId'];
+        if (command.operation == 'acceptProposal') {
+          targetChapter = _db.select(
+            "SELECT json_extract(summary,'\$.chapterId') AS chapter FROM proposals WHERE work=? AND id=?",
+            [id, command.payload['proposalId']],
+          ).firstOrNull?['chapter'];
+        }
+      }
       final versions = <String, List<TextVersion>>{};
       for (final v in _db.select(
         'SELECT v.chapter,v.id,v.hash,c.head FROM versions v JOIN chapters c ON v.work=c.work AND v.chapter=c.id WHERE v.work=? ORDER BY c.number,v.seq',
@@ -313,7 +339,11 @@ class SqliteLibrary implements LibraryRepository {
         (versions[chapter] ??= []).add(
           TextVersion(
             id: version,
-            body: full || current && version == v['head']
+            body:
+                full ||
+                    current &&
+                        (!scoped || !verifyOnly && chapter == targetChapter) &&
+                        version == v['head']
                 ? _get(v['hash'], '$id / $chapter / $version')
                 : '',
           ),
@@ -369,8 +399,16 @@ class SqliteLibrary implements LibraryRepository {
                 [id],
               ))
                 _snapshot(id, r['node']),
-            ] else if (current && w['memory'] != null)
-              _snapshot(id, w['memory']),
+            ] else if (current &&
+                w['memory'] != null &&
+                (!scoped || _active(id, chapters.length) == w['memory']))
+              scoped
+                  ? MemorySnapshot(
+                      id: w['memory'],
+                      sourceHeads: {for (final c in chapters) c.id: c.head},
+                      facts: [],
+                    )
+                  : _snapshot(id, w['memory']),
           ],
           discussions: [
             for (final d in _db.select(
@@ -382,7 +420,7 @@ class SqliteLibrary implements LibraryRepository {
         ),
       );
     }
-    final libraries = _libraries();
+    final libraries = _libraries(directoryOnly: scoped);
     return LibraryWorkspace(
       revision: revision,
       works: works,
@@ -401,7 +439,7 @@ class SqliteLibrary implements LibraryRepository {
     );
   }
 
-  List<KnowledgeLibrary> _libraries() => [
+  List<KnowledgeLibrary> _libraries({bool directoryOnly = false}) => [
     for (final l in _db.select('SELECT * FROM libraries ORDER BY rowid'))
       KnowledgeLibrary(
         id: l['id'],
@@ -416,7 +454,7 @@ class SqliteLibrary implements LibraryRepository {
               head: d['head'],
               versions: [
                 for (final v in _db.select(
-                  'SELECT data FROM knowledge WHERE library=? AND document=? ORDER BY rowid',
+                  "SELECT data FROM ${directoryOnly ? 'knowledge_directory' : 'knowledge'} WHERE library=? AND document=? ORDER BY rowid",
                   [l['id'], d['id']],
                 ))
                   KnowledgeVersion.fromJson(_json(v['data'])),

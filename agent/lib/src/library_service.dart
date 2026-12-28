@@ -216,7 +216,10 @@ class LibraryService {
     }
     final works = await _applyBody(base, command);
     return _locked(() async {
-      final current = await _load(command);
+      final store = repository;
+      final current = store is SqliteLibrary
+          ? store.forCommand(command, verifyOnly: true)
+          : await _load(command);
       if (_check(current, command, fingerprint)) {
         return _result(current, reused: true);
       }
@@ -227,6 +230,14 @@ class LibraryService {
           base.workView(w).currentMemory?.id !=
               current.workView(w).currentMemory?.id) {
         throw const LibraryFailure('version_conflict', '生成期间记忆依据已改变。');
+      }
+      if (repository case final SqliteLibrary sql) {
+        final created = works
+            .firstWhere((work) => work.id == w)
+            .proposals
+            .last
+            .proposal;
+        sql.verifyProposal(created.context, current, w);
       }
       return _commit(base, command, fingerprint, works, base.libraries);
     });
@@ -249,21 +260,23 @@ class LibraryService {
       final proposed = owner.proposals
           .where((p) => p.proposal.id == command.payload['proposalId'])
           .firstOrNull;
-      if (proposed != null &&
-          proposed.discussionSource == null &&
-          sql is SqliteLibrary) {
+      if (proposed != null && sql is SqliteLibrary) {
         final p = proposed.proposal;
-        if (p.context.containsKey('selectedPlans') &&
-            p.context['memory']?['id'] !=
-                base.workView(owner.id).currentMemory?.id) {
-          throw const LibraryFailure('version_conflict', '章末记忆依据已变化，请重新生成。');
-        }
-        if (jsonEncode(p.context['selectedPlans'] ?? []) !=
-            jsonEncode(plansFor(p.chapterId))) {
-          throw const LibraryFailure(
-            'version_conflict',
-            '本章已选规划发生变化，请核对后重新生成。',
-          );
+        if (p.context.containsKey('taskSnapshotId')) {
+          sql.verifyProposal(p.context, base, owner.id);
+        } else if (proposed.discussionSource == null) {
+          if (p.context.containsKey('selectedPlans') &&
+              p.context['memory']?['id'] !=
+                  base.workView(owner.id).currentMemory?.id) {
+            throw const LibraryFailure('version_conflict', '章末记忆依据已变化，请重新生成。');
+          }
+          if (jsonEncode(p.context['selectedPlans'] ?? []) !=
+              jsonEncode(plansFor(p.chapterId))) {
+            throw const LibraryFailure(
+              'version_conflict',
+              '本章已选规划发生变化，请核对后重新生成。',
+            );
+          }
         }
       }
       if (proposed != null && !base.isBasisCurrent(proposed.basis)) {
@@ -279,6 +292,34 @@ class LibraryService {
     final engine = NovelService(
       view,
       model,
+      hasBlank: sql is SqliteLibrary ? sql.hasBlank(owner.id) : null,
+      prepareTask: sql is! SqliteLibrary
+          ? null
+          : (selection) async {
+              try {
+                return await sql.prepareTask(
+                  base,
+                  command,
+                  model!,
+                  selection: selection,
+                );
+              } on LibraryFailure catch (e) {
+                throw NovelFailure(e.code, e.message);
+              }
+            },
+      invokeTask: sql is SqliteLibrary
+          ? (snapshot, run) async {
+              try {
+                return await sql.invokeTask(
+                  snapshot,
+                  run,
+                  withhold: command.payload['withhold'],
+                );
+              } on LibraryFailure catch (e) {
+                throw NovelFailure(e.code, e.message);
+              }
+            }
+          : null,
       contextMetadata: {
         'workId': owner.id,
         if (sql is SqliteLibrary &&

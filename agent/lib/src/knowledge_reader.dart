@@ -16,7 +16,8 @@ abstract interface class KnowledgeSelector {
 }
 
 class PreparedKnowledge {
-  PreparedKnowledge(this.context, this.references, this.usage);
+  PreparedKnowledge(this.context, this.references, this.usage, {this.snapshot});
+  final TaskSnapshot? snapshot;
   final Json context;
   final List<DocumentReference> references;
   final Json usage;

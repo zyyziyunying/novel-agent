@@ -15,7 +15,21 @@ class NovelFailure implements Exception {
 }
 
 class NovelService {
-  NovelService(this.repository, this.model, {this.contextMetadata = const {}});
+  NovelService(
+    this.repository,
+    this.model, {
+    this.contextMetadata = const {},
+    this.prepareTask,
+    this.invokeTask,
+    this.hasBlank,
+  });
+  final bool? hasBlank;
+  final Future<PreparedKnowledge> Function(Json? selection)? prepareTask;
+  final Future<ModelDraft> Function(
+    TaskSnapshot,
+    Future<ModelDraft> Function(),
+  )?
+  invokeTask;
   final WorkspaceRepository repository;
   final NovelModel? model;
   final Json contextMetadata;
@@ -104,9 +118,19 @@ class NovelService {
         );
       case 'proposeChapter':
       case 'proposeEdit':
+        if (prepareTask == null &&
+            (payload.containsKey('viewpoint') ||
+                payload.containsKey('withhold'))) {
+          throw const NovelFailure(
+            'operation_unavailable',
+            '视角和禁用词需要支持任务快照的工作台。',
+          );
+        }
         final edit = command.operation == 'proposeEdit';
         if (!edit) _requireContinuationReady(base);
-        final context = writingContext(base);
+        final context = prepareTask == null
+            ? writingContext(base)
+            : <String, dynamic>{};
         context.addAll(contextMetadata);
         context['authorInstruction'] = payload['instruction'];
         Chapter? target;
@@ -131,17 +155,22 @@ class NovelService {
         late PreparedKnowledge prepared;
         final draft = await _modelCall(
           () => (() async {
-            prepared = await prepareKnowledge(
-              model!,
-              context,
-              payload['instruction'],
-              task: edit ? '改写选段' : '起草下一章',
-            );
-            return model!.write(
+            prepared = prepareTask != null
+                ? await prepareTask!(context['selection'])
+                : await prepareKnowledge(
+                    model!,
+                    context,
+                    payload['instruction'],
+                    task: edit ? '改写选段' : '起草下一章',
+                  );
+            Future<ModelDraft> generate() => model!.write(
               prepared.context,
               payload['instruction'],
               edit: edit,
             );
+            return prepared.snapshot == null
+                ? generate()
+                : invokeTask!(prepared.snapshot!, generate);
           })().timeout(const Duration(seconds: 90)),
         );
         if (draft.body.trim().isEmpty || draft.body.length > 100000) {
@@ -166,7 +195,19 @@ class NovelService {
           baseRevision: base.revision,
           status: 'pending',
           provider: model!.name,
-          context: prepared.context,
+          context: prepared.snapshot == null
+              ? prepared.context
+              : {
+                  ...prepared.context,
+                  'taskRequest': command.requestId,
+                  'taskSnapshotId': prepared.snapshot!.id,
+                  'authorInstruction': payload['instruction'],
+                  'knowledgeCatalog':
+                      prepared
+                          .snapshot!
+                          .data['selection']?['input']['knowledgeCatalog'] ??
+                      catalogFromContext(contextMetadata),
+                },
           usage: {
             ...draft.usage,
             'generation': {
@@ -192,13 +233,15 @@ class NovelService {
         final accept = command.operation == 'acceptProposal';
         if (accept &&
             (!sameHeads(proposal.baseHeads, base.currentHeads) ||
-                (proposal.context.containsKey('knowledgeCatalog')
-                    ? jsonEncode(proposal.context['knowledgeCatalog']) !=
-                          jsonEncode(catalogFromContext(contextMetadata))
-                    : jsonEncode(proposal.context['documents']) !=
-                          jsonEncode(
-                            base.documents.map((d) => d.toJson()).toList(),
-                          )))) {
+                !(prepareTask != null &&
+                        proposal.context.containsKey('taskSnapshotId')) &&
+                    (proposal.context.containsKey('knowledgeCatalog')
+                        ? jsonEncode(proposal.context['knowledgeCatalog']) !=
+                              jsonEncode(catalogFromContext(contextMetadata))
+                        : jsonEncode(proposal.context['documents']) !=
+                              jsonEncode(
+                                base.documents.map((d) => d.toJson()).toList(),
+                              )))) {
           throw const NovelFailure('version_conflict', '提案所依据的正文或资料已改变，请重新生成。');
         }
         next = base.replace(
@@ -346,7 +389,7 @@ class NovelService {
   }
 
   void _requireContinuationReady(Workspace workspace) {
-    if (workspace.chapters.any((c) => c.body.trim().isEmpty)) {
+    if (hasBlank ?? workspace.chapters.any((c) => c.body.trim().isEmpty)) {
       throw const NovelFailure('chapter_empty', '请先填写并保存空白章节，再起草下一章。');
     }
     if (!workspace.memoryFresh) {
@@ -392,6 +435,8 @@ class NovelService {
   Future<T> _modelCall<T>(Future<T> Function() work) async {
     try {
       return await work();
+    } on NovelFailure {
+      rethrow;
     } on Object {
       throw const NovelFailure('model_failed', '模型调用失败或输出无效；原文未改变，请重试。');
     }

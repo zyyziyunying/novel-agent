@@ -106,6 +106,10 @@ class DiscussionTurn {
         'model_failed',
         'version_conflict',
         'interrupted',
+        'input_budget',
+        'invalid_selection',
+        'visibility_conflict',
+        'request_conflict',
       });
     }
     if ((status == 'completed') != (assistantMessageId != null) ||

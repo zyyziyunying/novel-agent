@@ -164,7 +164,13 @@ extension Summaries on SqliteLibrary {
     }
 
     if (kind == 'document') {
-      object(request, {'kind', 'library', 'document', 'version'});
+      object(request, {
+        'kind',
+        'library',
+        'document',
+        'version',
+        if (request.containsKey('instruction')) 'instruction',
+      });
       final keys = [
         for (final k in ['library', 'document', 'version'])
           readText(request[k]),
@@ -181,7 +187,12 @@ extension Summaries on SqliteLibrary {
       final doc = KnowledgeVersion.fromJson(_json(row['data']));
       return {
         ...request,
-        'text': await generate([doc.title, doc.body], kind),
+        'text': await generate([
+          doc.title,
+          doc.body,
+          if (request.containsKey('instruction'))
+            readText(request['instruction']),
+        ], kind),
       };
     }
     object(request, {'kind', 'work', 'source', 'until'});

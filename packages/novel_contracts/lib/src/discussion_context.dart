@@ -76,6 +76,7 @@ WorkProposal discussionEditProposal({
   // A v3 editor has only the selected version. The host always reconstructs
   // the complete proposal from its own sources, without this local preview.
   TextVersion? preview,
+  Json? fixedInput,
 }) {
   final message = workspace.discussionMessage(source);
   final turn = workspace.discussionTurn(source);
@@ -128,7 +129,8 @@ WorkProposal discussionEditProposal({
       provider: message.provider ?? 'author/discussion',
       context: {
         if (preview == null)
-          ...discussionContext(workspace, source.discussionId, turn),
+          ...(fixedInput ??
+              discussionContext(workspace, source.discussionId, turn)),
         'discussionSource': source.toJson(),
         'selection': {
           'chapterId': chapterId,

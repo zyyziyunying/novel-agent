@@ -208,6 +208,8 @@ extension _DiscussionService on LibraryService {
     String? error;
     var readDocuments = turn.readDocuments;
     final discussionModel = model;
+    final sql = repository;
+    TaskSnapshot? snapshot;
     if (discussionModel is! DiscussionModel) {
       error = 'model_unavailable';
     } else {
@@ -216,6 +218,34 @@ extension _DiscussionService on LibraryService {
           final instruction = discussion.messages
               .firstWhere((m) => m.id == turn.authorMessageId)
               .body;
+          if (sql is SqliteLibrary) {
+            final prepared = await sql.prepareTask(
+              running,
+              command,
+              discussionModel!,
+              discussion: discussion,
+              turn: turn,
+            );
+            snapshot = prepared.snapshot;
+            readDocuments = prepared.references;
+            if (discussionModel is DeepSeekNovelModel) {
+              final draft = await sql.invokeTask(
+                snapshot!,
+                () => discussionModel.discussWithUsage(
+                  prepared.context,
+                  instruction,
+                ),
+              );
+              return draft.body;
+            }
+            return sql.invokeTask(
+              snapshot!,
+              () => (discussionModel as DiscussionModel).discuss(
+                prepared.context,
+                instruction,
+              ),
+            );
+          }
           var context = discussionContext(running, discussion.id, turn);
           if (readDocuments == null) {
             final prepared = await prepareKnowledge(
@@ -275,6 +305,13 @@ extension _DiscussionService on LibraryService {
       if (current.revision != running.revision ||
           !current.isBasisCurrent(turn.basis)) {
         error = 'version_conflict';
+      }
+      if (sql is SqliteLibrary && snapshot != null) {
+        try {
+          sql.verifyTask(snapshot!, current);
+        } on LibraryFailure {
+          error = 'version_conflict';
+        }
       }
       DiscussionMessage? reply;
       if (error == null) {
@@ -343,6 +380,10 @@ extension _DiscussionService on LibraryService {
     } on FormatException {
       throw const LibraryFailure('target_missing', '所选讨论消息不存在。');
     }
+    final store = repository;
+    final fixed = store is SqliteLibrary
+        ? store.discussionInput(source.workId, turn.requestId, base)
+        : null;
     if (!base.isBasisCurrent(turn.basis)) {
       throw const LibraryFailure(
         'version_conflict',
@@ -377,6 +418,7 @@ extension _DiscussionService on LibraryService {
       });
       proposed = discussionEditProposal(
         workspace: base,
+        fixedInput: fixed,
         source: source,
         id: supplied.proposal.id,
         chapterId: supplied.proposal.chapterId,

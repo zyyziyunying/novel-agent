@@ -129,6 +129,21 @@ Future<bool> handleScoped(
         final data = jsonDecode(await utf8.decoder.bind(request).join());
         if (data is! Json) throw const FormatException('需要摘要请求');
         result = await store.derive(data, service.model);
+      case ('GET', '/v3/task'):
+        result = store.taskDetails(
+          readText(params['work']),
+          readText(params['request']),
+        );
+      case ('GET', '/v3/point'):
+        result = store.inspectPoint(
+          readText(params['work']),
+          int.parse(readText(params['until'])),
+          viewer: params['viewpoint'],
+          subject: params['subject'],
+          forecast: params['forecast'] == null
+              ? null
+              : int.parse(params['forecast']!),
+        );
       case ('GET', '/v3/story'):
         result = store.story(
           readText(params['work']),

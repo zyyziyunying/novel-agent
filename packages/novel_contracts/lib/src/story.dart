@@ -22,7 +22,7 @@ final class ChapterPlan {
             'last',
             'dependencies',
           },
-          {'level', 'parent', 'order', 'turn'},
+          {'level', 'parent', 'order', 'turn', 'conceal'},
         ),
       );
   ChapterPlan._(Json j)
@@ -30,6 +30,7 @@ final class ChapterPlan {
         j.containsKey('level') ? j['level'] : 'chapter',
         planLevels.keys.toSet(),
       ),
+      conceal = items(j.containsKey('conceal') ? j['conceal'] : [], identifier),
       parent = optionalIdentifier(j['parent']),
       order = integer(j.containsKey('order') ? j['order'] : 0),
       turn = readText(j.containsKey('turn') ? j['turn'] : '', allowEmpty: true),
@@ -52,6 +53,7 @@ final class ChapterPlan {
             : order != 0 || turn.isNotEmpty)) {
       throw const FormatException('场景需要所属章节关键点、单章位置、顺序和转折，其他层级不能设置场景字段');
     }
+    uniqueIds(conceal);
     uniqueIds(actors);
     uniqueIds(outcomes);
     uniqueIds(dependencies);
@@ -59,6 +61,7 @@ final class ChapterPlan {
       throw const FormatException('规划章节范围、预期结果或前置版本无效');
     }
   }
+  final List<String> conceal;
   final String level, turn;
   final int order;
   final String? parent;
@@ -71,6 +74,7 @@ final class ChapterPlan {
   final int first, last;
   bool covers(int number) => first <= number && number <= last;
   Json toJson() => {
+    if (conceal.isNotEmpty) 'conceal': conceal,
     if (level != 'chapter') 'level': level,
     'parent': ?parent,
     if (level == 'scene') ...{'order': order, 'turn': turn},

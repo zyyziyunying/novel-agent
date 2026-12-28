@@ -10,3 +10,4 @@ export 'src/memory_basis.dart';
 export 'src/text_change.dart';
 export 'src/story.dart';
 export 'src/summary.dart';
+export 'src/task_snapshot.dart';

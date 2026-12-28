@@ -435,6 +435,11 @@ class NovelCommand {
       'confirmReview' => {'chapterId'},
       _ => throw const FormatException('未知操作'),
     };
+    if (operation == 'proposeEdit' || operation == 'proposeChapter') {
+      for (final key in ['viewpoint', 'withhold']) {
+        if (payload.containsKey(key)) fields.add(key);
+      }
+    }
     object(payload, fields);
     for (final key in fields) {
       if (key == 'start' || key == 'end') {
