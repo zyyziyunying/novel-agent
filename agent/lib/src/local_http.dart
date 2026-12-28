@@ -129,6 +129,16 @@ Future<bool> handleScoped(
         final data = jsonDecode(await utf8.decoder.bind(request).join());
         if (data is! Json) throw const FormatException('需要摘要请求');
         result = await store.derive(data, service.model);
+      case ('GET', '/v3/workflow'):
+        result = store.workflows(
+          readText(params['work']),
+          task: params['task'],
+        );
+      case ('POST', '/v3/workflow'):
+        final requestData = WorkflowRequest.fromJson(
+          jsonDecode(await utf8.decoder.bind(request).join()),
+        );
+        result = await store.runWorkflow(requestData, service);
       case ('GET', '/v3/task'):
         result = store.taskDetails(
           readText(params['work']),

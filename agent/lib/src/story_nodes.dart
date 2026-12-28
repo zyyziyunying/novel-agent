@@ -239,6 +239,7 @@ extension ChapterMemory on SqliteLibrary {
     ]);
     _match(work, node);
     _indexedNode(work, node, reused);
+    _recordChapter(c, node);
   }
 
   Future<Json> rebuild(
@@ -263,7 +264,9 @@ extension ChapterMemory on SqliteLibrary {
         if (text.trim().isEmpty) {
           throw const LibraryFailure('chapter_empty', '请先保存空白章节，再继续补建。');
         }
+        Json? usage;
         final input = ChapterInput(
+          onUsage: (v) => usage = v,
           workId: w,
           chapterId: ch['id'],
           versionId: ch['head'],
@@ -276,7 +279,20 @@ extension ChapterMemory on SqliteLibrary {
         final reused = c.operation == 'reextractMemory'
             ? null
             : _reuse(w, number, ch['head'], text);
-        final events = reused ?? await extractChanges(model, input);
+        _recordExtraction(c, input, reused != null);
+        if (reused == null && input.units > 24000) {
+          throw const FormatException('本章与前序状态超出 24000 单元预算，请缩小范围。');
+        }
+        final events =
+            reused ??
+            await _flowCall<List<Occurrence>>(
+              c.requestId,
+              'memory',
+              'chapter-$number',
+              input.units,
+              () => extractChanges(model, input),
+              usage: () => usage,
+            );
         final id =
             'node-${_digest(jsonEncode([w, c.requestId, number, parent, ch['head'], _rule]))}';
         final node = ChapterNode(
@@ -307,6 +323,7 @@ extension ChapterMemory on SqliteLibrary {
             "UPDATE memory_runs SET status='completed' WHERE request=?",
             [c.requestId],
           );
+          _recordMemory(c, parent);
           _finish(c);
         }),
       );

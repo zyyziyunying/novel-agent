@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,8 @@ part 'task_context.dart';
 part 'impact.dart';
 part 'impact_graph.dart';
 part 'impact_replay.dart';
+part 'workflow_store.dart';
+part 'workflow_runner.dart';
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 Json _json(String encoded) => jsonDecode(encoded) as Json;
@@ -28,6 +31,7 @@ Json _json(String encoded) => jsonDecode(encoded) as Json;
 class SqliteLibrary implements LibraryRepository {
   SqliteLibrary._(this._db);
   final Database _db;
+  final _flowBusy = <(String, String)>{};
   (String, int?, int)? _scopeKey;
   Map<String, _Scope> _scopes = {};
   final _generating = <(String, String), Future<String>>{};

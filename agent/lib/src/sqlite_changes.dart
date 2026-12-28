@@ -334,6 +334,7 @@ extension LibraryChanges on SqliteLibrary {
             _put(jsonEncode(_pack(item.toJson()))),
             _put(p.body),
           ]);
+          _recordDraft(id, command, p);
         } else if (before.proposal.status != p.status) {
           _db.execute('UPDATE proposals SET status=? WHERE work=? AND id=?', [
             p.status,

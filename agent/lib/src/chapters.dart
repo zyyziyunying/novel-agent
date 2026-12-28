@@ -11,6 +11,7 @@ final class ChapterInput {
     required this.body,
     required this.previousId,
     required Json state,
+    this.onUsage,
   }) : prior = List.unmodifiable([
          for (final e in state.values)
            if (e['property'] != '章节事件' || e['number'] == number - 1)
@@ -25,6 +26,8 @@ final class ChapterInput {
                  k: e[k],
              }),
        ]);
+  late final int units = jsonEncode(toJson()).length;
+  final void Function(Json)? onUsage;
   final String workId, chapterId, versionId, title, body;
   final String? previousId;
   final int number;
@@ -49,7 +52,7 @@ Future<List<Occurrence>> extractChanges(
   NovelModel model,
   ChapterInput input,
 ) async {
-  if (jsonEncode(input.toJson()).length > 24000) {
+  if (input.units > 24000) {
     throw const FormatException('本章与前序状态超出 24000 单元预算，请缩小范围。');
   }
   if (model is ChapterExtractor) {
@@ -151,6 +154,7 @@ Future<List<Occurrence>> _extractDeepSeek(
     outputFormat: 'json',
     config: OpenAIChatOptions(maxTokens: 8192, reasoningEffort: 'none'),
   );
+  c.onUsage?.call(response.usage?.toJson() ?? {});
   if (response.finishReason != FinishReason.stop || response.output == null) {
     throw const FormatException('记忆输出不完整');
   }

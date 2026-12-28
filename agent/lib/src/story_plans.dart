@@ -22,6 +22,7 @@ extension StoryPlans on SqliteLibrary {
       _db.execute(_storySchema);
       _db.execute(_taskSchema);
       _installImpact();
+      _installWorkflows();
       // Pre-node snapshots remain available through the legacy history API.
       _db.execute(
         'UPDATE works SET memory=NULL WHERE memory IS NOT NULL AND NOT EXISTS (SELECT 1 FROM published_nodes p WHERE p.work=works.id AND p.node=works.memory)',

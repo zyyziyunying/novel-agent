@@ -297,7 +297,13 @@ extension TaskContexts on SqliteLibrary {
                 .single['n']
             as int;
     _db.execute('INSERT INTO task_calls VALUES(?,?,?,NULL)', [...key, n + 1]);
-    final value = await invoke();
+    final value = await _flowCall(
+      s.data['request'],
+      s.data['operation'] == 'proposeEdit' ? 'edit' : 'write',
+      'generation',
+      s.data['generation']['units'],
+      invoke,
+    );
     _db.execute(
       'UPDATE task_calls SET usage=? WHERE work=? AND request=? AND attempt=?',
       [jsonEncode(value is ModelDraft ? value.usage : const {}), ...key, n + 1],
@@ -599,9 +605,15 @@ extension TaskContexts on SqliteLibrary {
             selectionPrompt(directory, instruction).length,
         '选材',
       );
-      final result = await (model as KnowledgeSelector).selectKnowledge(
-        directory,
-        instruction,
+      final result = await _flowCall(
+        request,
+        edit ? 'edit' : 'write',
+        'selection',
+        units,
+        () => (model as KnowledgeSelector).selectKnowledge(
+          directory,
+          instruction,
+        ),
       );
       if (revision != base.revision) throw _sourceChanged;
       selectionStep = {
@@ -750,6 +762,11 @@ extension TaskContexts on SqliteLibrary {
       ...data,
     });
     _transaction(() {
+      _db.execute('INSERT INTO task_limits VALUES(?,?,?)', [
+        w,
+        request,
+        jsonEncode(_hiddenWords(command.payload['withhold']).toList()),
+      ]);
       _db.execute('INSERT INTO task_inputs VALUES(?,?,?,?,?)', [
         w,
         request,

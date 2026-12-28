@@ -8,6 +8,7 @@ import 'package:schemantic/schemantic.dart';
 import 'knowledge_reader.dart';
 
 part 'chapters.dart';
+part 'workflow_model.dart';
 
 class ModelDraft {
   const ModelDraft(this.title, this.body, {this.usage = const {}});
@@ -179,7 +180,11 @@ class DeepSeekNovelModel
         DiscussionModel,
         KnowledgeSelector,
         ChapterExtractor,
-        ImpactAdvisor {
+        ImpactAdvisor,
+        WorkflowModel {
+  @override
+  Future<RoleResult> performRole(String role, Json input) =>
+      _workflowDeepSeek(this, role, input);
   @override
   Future<ModelDraft> assessImpact(Json input) async {
     final response = await ai
@@ -359,7 +364,11 @@ class FixtureNovelModel
         DiscussionModel,
         KnowledgeSelector,
         SummaryModel,
-        ImpactAdvisor {
+        ImpactAdvisor,
+        WorkflowModel {
+  @override
+  Future<RoleResult> performRole(String role, Json input) =>
+      Future.value(_fixtureRole(role, input));
   @override
   Future<ModelDraft> assessImpact(Json input) async => ModelDraft(
     '演示核对',
