@@ -1,0 +1,7 @@
+{
+  "baseline": "4c28caa",
+  "host": "Apple M5 Pro, 24 GiB, macOS 27.0.1 arm64, local APFS",
+  "seed": 20261228, "sizes": [100, 500, 1000], "rounds": 3, "samples": 100,
+  "max_ms": {"save": 300, "read": 200, "diff": 300, "recovery": 5000},
+  "protocol": "Alternating AB then BA. P95 nearest rank per 1000-chapter run. Recovery max per fault. Any error, timeout or missing sample invalidates that run. Child timeout 30 s, maintenance timeout 180 s, run budget 1800 s. No network or model. WAL synchronous=FULL, libgit2 fsync enabled. Process crash, not power loss."
+}

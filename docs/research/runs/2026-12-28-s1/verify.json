@@ -1,0 +1,91 @@
+{
+  "contracts": {
+    "foreign": "wrong work, cycle or missing parent",
+    "cycle": "wrong work, cycle or missing parent",
+    "missing": "missing version",
+    "bounds": "invalid evidence",
+    "surrogate": "invalid evidence",
+    "forged": "invalid evidence"
+  },
+  "script": "7d2560be0391cc06bf2a45e2dcd1f4b2150e67ad8fedaa8420e9daa12abe1862",
+  "A": {
+    "T2": {
+      "restore_ms": 0.1073,
+      "restored": 1,
+      "next_number": 12,
+      "comparisons": 4,
+      "same_text_reused": true,
+      "save_body_reads": 0,
+      "history_body_reads": 1,
+      "metadata_body_reads": 0
+    },
+    "T3-typo": [],
+    "T3-fact": [
+      2,
+      3
+    ],
+    "T5": {
+      "replays": 1,
+      "rejected": 2,
+      "decisions": 1
+    },
+    "legacy": {
+      "works": 2,
+      "receipts": 28,
+      "equal": true,
+      "backup_preserved": true,
+      "sample": "27b8ab52a9e5d9a1a9d6a4f1380c974e3741782b22e541b4cc431d1494f5b79f"
+    },
+    "extended": {
+      "works": 2,
+      "receipts": 28,
+      "equal": true,
+      "backup_preserved": true,
+      "sample": "dbeff9745e9f45cd3a2548af3de67f4e87b46f43f6d98c48787e9a81bb70f5a4"
+    },
+    "T7": {
+      "missing": "damage/1: missing or damaged v2"
+    }
+  },
+  "B": {
+    "T2": {
+      "restore_ms": 2.6598,
+      "restored": 1,
+      "next_number": 12,
+      "comparisons": 4,
+      "same_text_reused": true,
+      "save_body_reads": 1,
+      "history_body_reads": 1,
+      "metadata_body_reads": 0
+    },
+    "T3-typo": [],
+    "T3-fact": [
+      2,
+      3
+    ],
+    "T5": {
+      "replays": 1,
+      "rejected": 2,
+      "decisions": 1
+    },
+    "legacy": {
+      "works": 2,
+      "receipts": 28,
+      "equal": true,
+      "backup_preserved": true,
+      "sample": "27b8ab52a9e5d9a1a9d6a4f1380c974e3741782b22e541b4cc431d1494f5b79f"
+    },
+    "extended": {
+      "works": 2,
+      "receipts": 28,
+      "equal": true,
+      "backup_preserved": true,
+      "sample": "dbeff9745e9f45cd3a2548af3de67f4e87b46f43f6d98c48787e9a81bb70f5a4"
+    },
+    "T7": {
+      "external": "damage/1: external edit v2",
+      "divergence": "damage/main: expected commit 2b25a88be228a50b7769fa7a674b5892a8ec1827",
+      "missing": "damage/1: commit 2b25a88be228a50b7769fa7a674b5892a8ec1827"
+    }
+  }
+}
