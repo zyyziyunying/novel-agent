@@ -190,6 +190,40 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
   String? _chapterId;
   String? _error;
   String? _requestId;
+  late final _details = widget.controller
+      .controllerFor(widget.source.workId)
+      .details;
+  bool _available(Chapter c) =>
+      !(_details?.empty.contains(c.id) ?? c.body.isEmpty);
+  bool _reading = false;
+
+  Future<void> _choose(String id) async {
+    _chapterId = id;
+    final c = _base
+        .work(widget.source.workId)
+        .chapters
+        .firstWhere((c) => c.id == id);
+    _error = null;
+    _original.clear();
+    if (_details == null || _details.loaded.contains(id)) {
+      _original.text = c.body;
+      return;
+    }
+    _reading = true;
+    try {
+      final text = await _details.gateway.chapter(
+        widget.source.workId,
+        id,
+        c.head,
+      );
+      if (mounted) _original.text = text;
+    } catch (_) {
+      if (mounted) _error = '目标章节版本无法读取，请重新选择。';
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -200,11 +234,11 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
       );
       _chapterId =
           work.chapters
-              .where((c) => c.id == discussion.chapterId && c.body.isNotEmpty)
+              .where((c) => c.id == discussion.chapterId && _available(c))
               .firstOrNull
               ?.id ??
-          work.chapters.firstWhere((c) => c.body.isNotEmpty).id;
-      _original.text = work.chapters.firstWhere((c) => c.id == _chapterId).body;
+          work.chapters.firstWhere(_available).id;
+      _choose(_chapterId!);
       _original.addListener(_selectionChanged);
     }
   }
@@ -236,6 +270,14 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
           start: selection.start,
           end: selection.end,
           replacement: _body.text,
+          preview: _details == null
+              ? null
+              : TextVersion(
+                  id: _base
+                      .work(widget.source.workId)
+                      .currentHeads[_chapterId]!,
+                  body: _original.text,
+                ),
         );
         saved = await widget.controller.adoptDiscussionEdit(
           widget.source,
@@ -313,7 +355,7 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
                           in _base
                               .work(widget.source.workId)
                               .chapters
-                              .where((c) => c.body.isNotEmpty))
+                              .where(_available))
                         DropdownMenuItem(
                           value: c.id,
                           child: Text(
@@ -322,17 +364,13 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
                           ),
                         ),
                     ],
-                    onChanged: frozen
+                    onChanged: frozen || _reading
                         ? null
-                        : (id) => setState(() {
-                            _chapterId = id;
-                            _original.text = _base
-                                .work(widget.source.workId)
-                                .chapters
-                                .firstWhere((c) => c.id == id)
-                                .body;
-                          }),
+                        : (id) {
+                            if (id != null) _choose(id);
+                          },
                   ),
+                  if (_reading) const LinearProgressIndicator(),
                   const Text('在原文中选择要替换的片段。选段外保留原文，提案需回正文审阅并接受。'),
                   TextField(
                     key: const ValueKey('discussion-original'),
@@ -437,7 +475,10 @@ class _AdoptDiscussionDialogState extends State<AdoptDiscussionDialog> {
               child: const Text('重试原请求'),
             ),
           FilledButton(
-            onPressed: widget.controller.canChangeCatalog && _requestId == null
+            onPressed:
+                widget.controller.canChangeCatalog &&
+                    _requestId == null &&
+                    !_reading
                 ? _save
                 : null,
             child: Text(widget.edit ? '保存待接受提案' : '保存成果'),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,7 @@ class _NovelAppState extends State<NovelApp> {
 
   LibraryGateway _gateway(Uri endpoint, String token) =>
       widget.gatewayFactory?.call(endpoint, token) ??
-      HttpLibraryGateway(endpoint: endpoint, token: token);
+      ScopedGateway(endpoint: endpoint, token: token);
 
   Future<void> _connect() async {
     if (_connecting) return;
@@ -171,15 +172,59 @@ class NovelWorkbench extends StatefulWidget {
     super.key,
     required this.controller,
     this.embedded = false,
+    this.active = true,
   });
   final WorkspaceController controller;
   final bool embedded;
+  final bool active;
   @override
   State<NovelWorkbench> createState() => _NovelWorkbenchState();
 }
 
 class _NovelWorkbenchState extends State<NovelWorkbench> {
   int _selected = 0;
+  final _reads = <String, Future<bool>>{};
+  Widget _editor(Workspace workspace, int selected) {
+    final loaded = controller.details?.loaded;
+    final chapter = workspace.chapters[selected];
+    final visible = workspace.chapters
+        .where(
+          (c) => loaded == null || loaded.contains(c.id) || c.id == chapter.id,
+        )
+        .toList();
+    return IndexedStack(
+      key: _editorKey,
+      index: visible.indexOf(chapter),
+      children: [
+        for (final c in visible)
+          if (loaded == null || loaded.contains(c.id))
+            ChapterEditor(
+              key: ValueKey(c.id),
+              chapter: c,
+              controller: controller,
+            )
+          else if (widget.active)
+            FutureBuilder<bool>(
+              key: ValueKey(('read', c.id)),
+              future: _reads.putIfAbsent(
+                c.id,
+                () => Future.microtask(() => controller.openChapters!([c.id])),
+              ),
+              builder: (context, snapshot) => Center(
+                child: snapshot.connectionState == ConnectionState.done
+                    ? TextButton(
+                        onPressed: () => setState(() => _reads.remove(c.id)),
+                        child: const Text('正文读取失败，重试'),
+                      )
+                    : const CircularProgressIndicator(),
+              ),
+            )
+          else
+            const SizedBox.shrink(),
+      ],
+    );
+  }
+
   String? _lastCreationId;
   final _editorKey = GlobalKey();
   WorkspaceController get controller => widget.controller;
@@ -270,18 +315,7 @@ class _NovelWorkbenchState extends State<NovelWorkbench> {
                                 );
                           final editor = workspace.chapters.isEmpty
                               ? const Center(child: Text('尚无正文'))
-                              : IndexedStack(
-                                  key: _editorKey,
-                                  index: selected ?? 0,
-                                  children: [
-                                    for (final chapter in workspace.chapters)
-                                      ChapterEditor(
-                                        key: ValueKey(chapter.id),
-                                        chapter: chapter,
-                                        controller: controller,
-                                      ),
-                                  ],
-                                );
+                              : _editor(workspace, selected!);
                           if (wide) {
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -551,6 +585,61 @@ class _ChapterEditorState extends State<ChapterEditor> {
               icon: const Icon(Icons.auto_fix_high_outlined),
               label: const Text('改写选段'),
             ),
+            if (widget.chapter.versions.length > 1)
+              PopupMenuButton<String>(
+                tooltip: '对比历史版本',
+                icon: const Icon(Icons.compare_arrows),
+                onSelected: (id) {
+                  final details = widget.controller.details;
+                  final chapter = widget.chapter;
+                  final old = details == null
+                      ? Future.value(
+                          chapter.versions.firstWhere((v) => v.id == id).body,
+                        )
+                      : details.gateway.chapter(details.work, chapter.id, id);
+                  showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: Text('${_versionLabel(chapter, id)} 与当前版'),
+                      content: SizedBox(
+                        width: 700,
+                        child: SingleChildScrollView(
+                          child: FutureBuilder<String>(
+                            future: old,
+                            builder: (context, snapshot) {
+                              if (snapshot.hasError) {
+                                return const Text('历史版本无法读取。');
+                              }
+                              if (!snapshot.hasData) {
+                                return const LinearProgressIndicator();
+                              }
+                              return _Comparison(
+                                snapshot.data,
+                                chapter.body,
+                                label: '当前正文',
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('关闭'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                itemBuilder: (_) => [
+                  for (final v in widget.chapter.versions.reversed)
+                    if (v.id != widget.chapter.head)
+                      PopupMenuItem(
+                        value: v.id,
+                        child: Text('对比${_versionLabel(widget.chapter, v.id)}'),
+                      ),
+                ],
+              ),
             PopupMenuButton<String>(
               tooltip: '历史版本',
               enabled: enabled && !dirty,
@@ -668,13 +757,11 @@ class WorkspaceInspector extends StatelessWidget {
   Widget build(BuildContext context) {
     final workspace = controller.workspace!;
     final enabled = !controller.busy && controller.pending == null;
-    final memory = workspace.currentMemory;
-    final hasEmptyChapter = workspace.chapters.any(
-      (c) => c.body.trim().isEmpty,
-    );
+    final memory = controller.details?.memory ?? workspace.currentMemory;
+    final memoryFresh = workspace.chapters.isEmpty || memory != null;
+    final hasEmptyChapter = workspace.chapters.any(controller.isEmpty);
     final needsReview = workspace.chapters.any((c) => c.needsReview);
-    final canContinue =
-        !hasEmptyChapter && workspace.memoryFresh && !needsReview;
+    final canContinue = !hasEmptyChapter && memoryFresh && !needsReview;
     bool canAccept(Proposal proposal) =>
         enabled &&
         (canContinue || proposal.baseHeads.containsKey(proposal.chapterId));
@@ -686,13 +773,11 @@ class WorkspaceInspector extends StatelessWidget {
         Text(
           workspace.chapters.isEmpty
               ? '尚无正文，可以开始起草第一章'
-              : workspace.memoryFresh
+              : memoryFresh
               ? '记忆与当前正文版本一致'
               : '记忆已失效，需要重建',
           style: TextStyle(
-            color: workspace.memoryFresh
-                ? const Color(0xff335f57)
-                : Colors.deepOrange,
+            color: memoryFresh ? const Color(0xff335f57) : Colors.deepOrange,
           ),
         ),
         const SizedBox(height: 12),
@@ -752,11 +837,12 @@ class WorkspaceInspector extends StatelessWidget {
                   ),
                   Text('基于作品 r${proposal.baseRevision} · ${proposal.provider}'),
                   const SizedBox(height: 8),
-                  Text(
-                    proposal.body,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  if (controller.details == null)
+                    Text(
+                      proposal.body,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   TextButton(
                     onPressed: () => _preview(context, workspace, proposal),
                     child: const Text('查看修改与上下文'),
@@ -785,6 +871,22 @@ class WorkspaceInspector extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        if (workspace.proposals.any((p) => p.status != 'pending'))
+          ExpansionTile(
+            title: const Text('历史提案'),
+            children: [
+              for (final p in workspace.proposals.reversed.where(
+                (p) => p.status != 'pending',
+              ))
+                ListTile(
+                  title: Text(p.title),
+                  subtitle: Text(
+                    '${p.status == 'accepted' ? '已接受' : '已拒绝'} · r${p.baseRevision}',
+                  ),
+                  onTap: () => _preview(context, workspace, p),
+                ),
+            ],
           ),
         const Divider(height: 32),
         Text('派生记忆', style: Theme.of(context).textTheme.titleMedium),
@@ -844,6 +946,8 @@ class WorkspaceInspector extends StatelessWidget {
     final baseVersion = old?.versions
         .where((v) => v.id == proposal.baseHeads[old.id])
         .firstOrNull;
+    final details = controller.details;
+    final preview = details?.gateway.preview(details.work, proposal.id);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -854,64 +958,34 @@ class WorkspaceInspector extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (baseVersion != null) ...[
-                  const Text(
-                    '修改前',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                if (preview == null)
+                  _Comparison(baseVersion?.body, proposal.body)
+                else
+                  FutureBuilder<(String?, String)>(
+                    future: preview,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Text('历史正文无法读取，请核查版本。');
+                      }
+                      if (!snapshot.hasData) {
+                        return const LinearProgressIndicator();
+                      }
+                      return _Comparison(snapshot.data!.$1, snapshot.data!.$2);
+                    },
                   ),
-                  SelectableText(baseVersion.body),
-                  const Divider(height: 28),
-                ],
-                const Text(
-                  '提案正文',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SelectableText(proposal.body),
                 const Divider(height: 28),
                 const Text(
                   '此次使用的上下文',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                if (proposal.context['discussionSource'] case final Json source)
-                  SelectableText(
-                    '讨论来源：${source['workId']} / ${source['discussionId']} / ${source['messageId']}',
-                  )
+                if (details == null)
+                  ..._context(workspace, proposal)
                 else
-                  Text('作者要求：${proposal.context['authorInstruction']}'),
-                if (proposal.baseHeads.isEmpty) const Text('正文版本：无已有章节'),
-                for (final entry in proposal.baseHeads.entries)
-                  Text(
-                    '正文版本：${_chapterVersionLabel(workspace, entry.key, entry.value)}',
+                  _HistoricalContext(
+                    load: () =>
+                        details.gateway.proposal(details.work, proposal.id),
+                    render: (p) => _context(workspace, p),
                   ),
-                Text(
-                  '记忆：${(proposal.context['memory'] as Json?)?['id'] ?? '未使用可用记忆'}',
-                ),
-                if (proposal.context['knowledgeCatalog']
-                    case final List catalog)
-                  KnowledgeReadSummary(
-                    catalog: catalog,
-                    readDocuments: items(
-                      proposal.context['readDocuments'],
-                      DocumentReference.fromJson,
-                    ),
-                  ),
-                if (proposal.context['knowledgeDocuments']
-                    case final List manifest)
-                  for (final d in manifest) ...[
-                    SelectableText(
-                      '知识库：${d['libraryName'] ?? d['libraryId']}（${d['libraryId']}）\n资料 ID：${d['documentId']} · 采用版本：${d['versionId']}',
-                    ),
-                    KnowledgeDetails(
-                      version: KnowledgeVersion.fromJson(d['version']),
-                    ),
-                    const SizedBox(height: 12),
-                  ]
-                else
-                  for (final d in (proposal.context['documents'] as List))
-                    Text('资料：${d['title']}（${_kind(d['kind'])}）\n${d['body']}'),
-                if (proposal.context['selection'] != null)
-                  Text('选段：${proposal.context['selection']['text']}'),
-                Text('模型 usage：${proposal.usage}'),
               ],
             ),
           ),
@@ -923,6 +997,115 @@ class WorkspaceInspector extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  List<Widget> _context(Workspace workspace, Proposal proposal) => [
+    if (proposal.context['discussionSource'] case final Json source)
+      SelectableText(
+        '讨论来源：${source['workId']} / ${source['discussionId']} / ${source['messageId']}',
+      )
+    else
+      Text('作者要求：${proposal.context['authorInstruction']}'),
+    if (proposal.baseHeads.isEmpty) const Text('正文版本：无已有章节'),
+    for (final entry in proposal.baseHeads.entries)
+      Text('正文版本：${_chapterVersionLabel(workspace, entry.key, entry.value)}'),
+    Text('记忆：${(proposal.context['memory'] as Json?)?['id'] ?? '未使用可用记忆'}'),
+    if (proposal.context['knowledgeCatalog'] case final List catalog)
+      KnowledgeReadSummary(
+        catalog: catalog,
+        readDocuments: items(
+          proposal.context['readDocuments'],
+          DocumentReference.fromJson,
+        ),
+      ),
+    if (proposal.context['knowledgeDocuments'] case final List manifest)
+      for (final d in manifest) ...[
+        SelectableText(
+          '知识库：${d['libraryName'] ?? d['libraryId']}（${d['libraryId']}）\n资料 ID：${d['documentId']} · 采用版本：${d['versionId']}',
+        ),
+        KnowledgeDetails(version: KnowledgeVersion.fromJson(d['version'])),
+        const SizedBox(height: 12),
+      ]
+    else
+      for (final d in (proposal.context['documents'] as List? ?? const []))
+        Text('资料：${d['title']}（${_kind(d['kind'])}）\n${d['body']}'),
+    if (proposal.context['selection'] != null)
+      Text('选段：${proposal.context['selection']['text']}'),
+    Text('模型 usage：${proposal.usage}'),
+
+    ExpansionTile(
+      title: const Text('原始输入记录'),
+      children: [
+        SelectableText(
+          const JsonEncoder.withIndent('  ').convert(proposal.context),
+        ),
+      ],
+    ),
+  ];
+}
+
+class _HistoricalContext extends StatefulWidget {
+  const _HistoricalContext({required this.load, required this.render});
+  final Future<Proposal> Function() load;
+  final List<Widget> Function(Proposal) render;
+  @override
+  State<_HistoricalContext> createState() => _HistoricalContextState();
+}
+
+class _HistoricalContextState extends State<_HistoricalContext> {
+  Future<Proposal>? _load;
+  @override
+  Widget build(BuildContext context) => _load == null
+      ? TextButton(
+          onPressed: () => setState(() => _load = widget.load()),
+          child: const Text('读取生成依据'),
+        )
+      : FutureBuilder<Proposal>(
+          future: _load,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Text('历史来源不可用，无法还原本次输入。');
+            if (!snapshot.hasData) return const LinearProgressIndicator();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: widget.render(snapshot.data!),
+            );
+          },
+        );
+}
+
+class _Comparison extends StatelessWidget {
+  const _Comparison(this.before, this.after, {this.label = '提案正文'});
+  final String? before;
+  final String after;
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    final old = before;
+    final excerpt = old == null
+        ? null
+        : TextChange.between(old, after).excerpt(old);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (excerpt != null) ...[
+          const Text('修改前', style: TextStyle(fontWeight: FontWeight.bold)),
+          SelectableText(excerpt.$1),
+          const Divider(height: 28),
+        ],
+        Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        SelectableText(excerpt?.$2 ?? after),
+        if (old != null && (excerpt!.$1 != old || excerpt.$2 != after))
+          ExpansionTile(
+            title: const Text('核对全文'),
+            children: [
+              const Text('原文'),
+              SelectableText(old),
+              Text(label),
+              SelectableText(after),
+            ],
+          ),
+      ],
     );
   }
 }

@@ -113,6 +113,9 @@ class LibraryController extends ChangeNotifier {
     _reconnecting = true;
     try {
       await _run(() async {
+        if (candidate is ScopedGateway && gateway is ScopedGateway) {
+          candidate.resume(gateway as ScopedGateway);
+        }
         final result = await candidate.load();
         if (_disposed) return;
         if (workspace != null &&
@@ -257,7 +260,21 @@ class LibraryController extends ChangeNotifier {
         _controllers[work.id] = controller;
         controller.addListener(_workChanged);
       }
-      _controllers[work.id]!.update(
+      final controller = _controllers[work.id]!;
+      controller.details = result.details[work.id];
+      controller.openChapters = (ids) async {
+        final transport = gateway;
+        if (transport is! ScopedGateway) return true;
+        try {
+          final result = await transport.watch(work.id, ids);
+          if (_disposed || transport != gateway) return false;
+          _apply(result);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
+      controller.update(
         WorkspaceResult(workspace!.workView(work.id), provider ?? '未配置模型'),
       );
     }

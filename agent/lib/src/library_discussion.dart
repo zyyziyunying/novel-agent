@@ -22,6 +22,8 @@ extension _DiscussionService on LibraryService {
           .firstWhere((d) => d.id == target.discussionId);
 
   Future<void> _recoverDiscussions() async {
+    final store = repository;
+    if (store is SqliteLibrary && !store.hasInterrupted) return;
     final base = await repository.load();
     var changed = false;
     final works = [
@@ -90,7 +92,12 @@ extension _DiscussionService on LibraryService {
       libraries: base.libraries,
       receipts: base.receipts,
     );
-    await repository.save(next, base.revision);
+    final store = repository;
+    if (store is SqliteLibrary) {
+      store.saveChanges(base, next);
+    } else {
+      await store.save(next, base.revision);
+    }
     return next;
   }
 
@@ -114,7 +121,7 @@ extension _DiscussionService on LibraryService {
     String fingerprint,
   ) async {
     final start = await _locked(() async {
-      var base = await repository.load();
+      var base = await _load(command);
       final reused = _check(base, command, fingerprint);
       var discussion = _discussion(base, command.target);
       if (reused) {
@@ -225,7 +232,7 @@ extension _DiscussionService on LibraryService {
               (entry) => !(entry['requiresFullText'] as bool),
             )) {
               running = await _locked(() async {
-                final current = await repository.load();
+                final current = await _load(command);
                 if (current.revision != running.revision ||
                     !current.isBasisCurrent(turn.basis)) {
                   throw const LibraryFailure(
@@ -259,7 +266,7 @@ extension _DiscussionService on LibraryService {
       }
     }
     return _locked(() async {
-      final current = await repository.load();
+      final current = await _load(command);
       final latest = _discussion(current, command.target);
       final saved = latest.turns.firstWhere(
         (t) => t.requestId == turn.requestId,

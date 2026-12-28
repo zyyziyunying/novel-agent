@@ -7,3 +7,4 @@ export 'src/work_view.dart';
 export 'src/discussion_context.dart';
 export 'src/knowledge_context.dart';
 export 'src/memory_basis.dart';
+export 'src/text_change.dart';

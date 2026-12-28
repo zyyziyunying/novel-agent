@@ -169,6 +169,14 @@ class NovelService {
           context: prepared.context,
           usage: {
             ...draft.usage,
+            'generation': {
+              'template': edit ? 'selection-v1' : 'chapter-v1',
+              'provider': model!.name,
+              if (model is DeepSeekNovelModel) ...{
+                'maxTokens': 8192,
+                'reasoningEffort': 'none',
+              },
+            },
             if (prepared.usage.isNotEmpty) 'knowledgeSelection': prepared.usage,
           },
         );

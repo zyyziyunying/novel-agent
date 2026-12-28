@@ -73,6 +73,9 @@ WorkProposal discussionEditProposal({
   required int start,
   required int end,
   required String replacement,
+  // A v3 editor has only the selected version. The host always reconstructs
+  // the complete proposal from its own sources, without this local preview.
+  TextVersion? preview,
 }) {
   final message = workspace.discussionMessage(source);
   final turn = workspace.discussionTurn(source);
@@ -86,23 +89,27 @@ WorkProposal discussionEditProposal({
         (c) => c.id == chapterId,
         orElse: () => throw const FormatException('目标章节不存在'),
       );
+  if (preview != null && preview.id != chapter.head) {
+    throw const FormatException('选段版本不匹配');
+  }
+  final body = preview?.body ?? chapter.body;
   bool boundary(int at) =>
       at == 0 ||
-      at == chapter.body.length ||
-      !(chapter.body.codeUnitAt(at) >= 0xdc00 &&
-          chapter.body.codeUnitAt(at) <= 0xdfff &&
-          chapter.body.codeUnitAt(at - 1) >= 0xd800 &&
-          chapter.body.codeUnitAt(at - 1) <= 0xdbff);
+      at == body.length ||
+      !(body.codeUnitAt(at) >= 0xdc00 &&
+          body.codeUnitAt(at) <= 0xdfff &&
+          body.codeUnitAt(at - 1) >= 0xd800 &&
+          body.codeUnitAt(at - 1) <= 0xdbff);
   if (start < 0 ||
       end <= start ||
-      end > chapter.body.length ||
+      end > body.length ||
       !boundary(start) ||
       !boundary(end) ||
       replacement.trim().isEmpty ||
       replacement.length > 100000) {
     throw const FormatException('选段或替换文本无效');
   }
-  final candidate = chapter.body.replaceRange(start, end, replacement);
+  final candidate = body.replaceRange(start, end, replacement);
   if (candidate.length > 100000) {
     throw const FormatException('改写后的整章超过限制');
   }
@@ -120,14 +127,15 @@ WorkProposal discussionEditProposal({
       status: 'pending',
       provider: message.provider ?? 'author/discussion',
       context: {
-        ...discussionContext(workspace, source.discussionId, turn),
+        if (preview == null)
+          ...discussionContext(workspace, source.discussionId, turn),
         'discussionSource': source.toJson(),
         'selection': {
           'chapterId': chapterId,
           'versionId': chapter.head,
           'start': start,
           'end': end,
-          'text': chapter.body.substring(start, end),
+          'text': body.substring(start, end),
         },
         'replacement': replacement,
       },

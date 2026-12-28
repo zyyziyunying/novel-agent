@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:sqlite3/sqlite3.dart';
+import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 Future<Process> spawnLibraryAgent(
@@ -136,5 +138,22 @@ class LibraryAgentProcess {
         return -1;
       },
     );
+  }
+}
+
+// Abort on the last write, after the document and its pointer have changed.
+void blockReceipts(Directory directory, bool blocked) {
+  final db = sqlite3.open(
+    '${directory.path}/data/${SqliteLibrary.fileName}',
+    mode: OpenMode.readWrite,
+  );
+  try {
+    db.execute(
+      blocked
+          ? "CREATE TRIGGER blocked BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'blocked'); END"
+          : 'DROP TRIGGER blocked',
+    );
+  } finally {
+    db.dispose();
   }
 }

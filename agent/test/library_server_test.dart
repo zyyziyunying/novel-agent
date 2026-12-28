@@ -173,9 +173,7 @@ void main() {
     await server.execute(createLibrary());
     final original = saveDocument(2);
     final before = (await server.request('/libraryWorkspace')).$2['workspace'];
-    final blocked = await Directory(
-      '${directory.path}/data/library-workspace.json.tmp',
-    ).create();
+    blockReceipts(directory, true);
     expect(
       (await server.request(
         '/libraryAction',
@@ -184,7 +182,7 @@ void main() {
       500,
     );
     expect((await server.request('/libraryWorkspace')).$2['workspace'], before);
-    await blocked.delete();
+    blockReceipts(directory, false);
     final results = await Future.wait(
       List.generate(4, (_) => server.execute(original)),
     );
@@ -217,15 +215,15 @@ void main() {
   test('同目录第二个服务先拒绝写锁，首个服务仍可继续保存', () async {
     final server = await LibraryAgentProcess.start(directory);
     addTearDown(server.stop);
-    final file = File('${directory.path}/data/library-workspace.json');
-    final before = await file.readAsString();
+    final file = File('${directory.path}/data/store-v3/library.sqlite');
+    final before = await file.readAsBytes();
     final second = await spawnLibraryAgent(directory);
     final output = second.stdout.drain<void>();
     final errors = second.stderr.transform(utf8.decoder).join();
     expect(await second.exitCode.timeout(const Duration(seconds: 15)), 73);
     await output;
     expect(await errors, contains('数据目录已有 Agent 占用'));
-    expect(await file.readAsString(), before);
+    expect(await file.readAsBytes(), before);
     await server.execute(createWork());
     expect(
       (await server.request('/libraryWorkspace')).$2['workspace']['revision'],

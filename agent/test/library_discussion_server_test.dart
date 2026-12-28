@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 import 'package:test/test.dart';
 
@@ -162,7 +163,7 @@ void main() {
         '--disable-dart-dev',
         '--packages=$config',
         workerPath,
-        '${dir.path}/data/library-workspace.json',
+        '${dir.path}/data',
         commandFile.path,
       ]);
       addTearDown(() {
@@ -174,11 +175,9 @@ void main() {
           .transform(const LineSplitter())
           .firstWhere((line) => line == 'pending-saved')
           .timeout(const Duration(seconds: 10));
-      final pending = LibraryWorkspace.fromJson(
-        jsonDecode(
-          await File('${dir.path}/data/library-workspace.json').readAsString(),
-        ),
-      );
+      final reader = SqliteLibrary.open(Directory('${dir.path}/data'));
+      final pending = await reader.load();
+      reader.close();
       expect(
         pending.work('work-a').discussions.single.turns.single.status,
         'pending',

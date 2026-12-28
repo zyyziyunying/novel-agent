@@ -328,7 +328,7 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
                       catalog.workspace!
                           .work(workId)
                           .chapters
-                          .any((c) => c.body.isNotEmpty)
+                          .any((c) => !catalog.controllerFor(workId).isEmpty(c))
                   ? () => showDialog<void>(
                       context: context,
                       barrierDismissible: false,

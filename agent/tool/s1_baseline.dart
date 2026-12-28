@@ -116,7 +116,7 @@ Future<Json> probe(
   }
 }
 
-Future<void> fixture(bool extended) async {
+Future<void> fixture(bool extended, {Directory? output}) async {
   final repo = InMemoryLibraryRepository();
   final service = LibraryService(repo, model: FixtureNovelModel());
   Future<Json> apply(String op, Json payload, CommandTarget target) {
@@ -202,7 +202,7 @@ Future<void> fixture(bool extended) async {
   final validated = LibraryWorkspace.fromJson(data);
   final name = extended ? 'extended' : 'legacy';
   await File(
-    '${_base.path}/$name.json',
+    '${(output ?? _base).path}/$name.json',
   ).writeAsString(jsonEncode(validated.toJson()));
 }
 

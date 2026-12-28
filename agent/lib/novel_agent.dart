@@ -8,3 +8,4 @@ export 'src/runtime.dart';
 export 'src/library_repository.dart';
 export 'src/library_service.dart';
 export 'src/library_runtime.dart';
+export 'src/sqlite_library.dart';

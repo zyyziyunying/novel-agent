@@ -2,12 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'gateway.dart';
+import 'library_gateway.dart';
 
 class WorkspaceController extends ChangeNotifier {
   WorkspaceController(this.gateway, {String requestNamespace = 'work'})
     : _session = '$requestNamespace-${DateTime.now().microsecondsSinceEpoch}';
   final NovelGateway gateway;
   Workspace? workspace;
+  WorkDetails? details;
+  Future<bool> Function(Iterable<String>)? openChapters;
+  bool isEmpty(Chapter chapter) =>
+      details?.empty.contains(chapter.id) ?? chapter.body.trim().isEmpty;
   String provider = '';
   String? error;
   bool busy = false;

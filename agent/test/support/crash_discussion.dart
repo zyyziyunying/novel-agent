@@ -14,7 +14,7 @@ class HangingModel extends FixtureNovelModel {
 }
 
 Future<void> main(List<String> args) async {
-  final repository = await FileLibraryRepository.open(args[0]);
+  final repository = SqliteLibrary.open(Directory(args[0]));
   final service = LibraryService(repository, model: HangingModel());
   final command = LibraryCommand.fromJson(
     jsonDecode(await File(args[1]).readAsString()),

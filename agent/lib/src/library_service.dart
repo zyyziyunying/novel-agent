@@ -9,6 +9,7 @@ import 'model.dart';
 import 'knowledge_reader.dart';
 import 'repository.dart';
 import 'service.dart';
+import 'sqlite_library.dart';
 
 part 'library_discussion.dart';
 
@@ -60,14 +61,35 @@ class LibraryService {
   };
 
   Future<Json> execute(LibraryCommand command) async {
+    final result = await executeChange(command);
+    if (repository is! SqliteLibrary) return result;
+    return {...await snapshot(), 'reused': result['reused']};
+  }
+
+  Future<Json> executeChange(LibraryCommand command) async {
     await initialize();
-    return _execute(command);
+    final store = repository;
+    if (store is SqliteLibrary &&
+        command.operation != 'sendDiscussionMessage') {
+      final prior = store.receipt(command.requestId);
+      if (prior != null) {
+        if (prior.fingerprint != command.fingerprint) {
+          throw const LibraryFailure('request_conflict', '同一个请求编号不能用于不同操作。');
+        }
+        return {'reused': true};
+      }
+    }
+    final result = await _execute(command);
+    return store is SqliteLibrary ? {'reused': result['reused']} : result;
+  }
+
+  Future<LibraryWorkspace> _load(LibraryCommand command) async {
+    final store = repository;
+    return store is SqliteLibrary ? store.forCommand(command) : store.load();
   }
 
   Future<Json> _execute(LibraryCommand command) {
-    final fingerprint = sha256
-        .convert(utf8.encode(command.canonical))
-        .toString();
+    final fingerprint = command.fingerprint;
     final pending = _inFlight[command.requestId];
     if (pending != null) {
       if (pending.$1 != fingerprint) {
@@ -80,7 +102,16 @@ class LibraryService {
     if (!_modelOperations.contains(command.operation) &&
         command.operation != 'sendDiscussionMessage') {
       return _locked(() async {
-        final base = await repository.load();
+        final store = repository;
+        if (store is SqliteLibrary &&
+            {
+              'saveChapter',
+              'restoreVersion',
+              'saveDocument',
+            }.contains(command.operation)) {
+          return {'reused': store.edit(command, fingerprint)};
+        }
+        final base = await _load(command);
         if (_check(base, command, fingerprint)) {
           return _result(base, reused: true);
         }
@@ -130,14 +161,14 @@ class LibraryService {
   }
 
   Future<Json> _generate(LibraryCommand command, String fingerprint) async {
-    final base = await _locked(repository.load);
+    final base = await _locked(() => _load(command));
     if (_check(base, command, fingerprint)) return _result(base, reused: true);
     if (model == null) {
       throw const LibraryFailure('model_unavailable', '未配置模型，作品与资料读写仍可使用。');
     }
     final works = await _applyBody(base, command);
     return _locked(() async {
-      final current = await repository.load();
+      final current = await _load(command);
       if (_check(current, command, fingerprint)) {
         return _result(current, reused: true);
       }
@@ -249,7 +280,12 @@ class LibraryService {
       throw const LibraryFailure('invalid_reference', '资料包含不存在的来源或关联。');
     }
     try {
-      await repository.save(next, base.revision);
+      final store = repository;
+      if (store is SqliteLibrary) {
+        store.saveChanges(base, next, command);
+      } else {
+        await store.save(next, base.revision);
+      }
     } on LibraryRepositoryConflict {
       throw const LibraryFailure('version_conflict', '工作区已发生变化，操作未应用。');
     }

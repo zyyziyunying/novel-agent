@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../workspace.dart';
 import 'catalog.dart';
 import 'knowledge.dart';
@@ -154,6 +156,17 @@ class LibraryCommand {
     'payload': payload,
   };
   String get canonical => jsonEncode(sortedJson(toJson()));
+  String get fingerprint => sha256.convert(utf8.encode(canonical)).toString();
+
+  // V3 changes delivery, not the canonical identity of an existing command.
+  Json toV3() => {...toJson(), 'apiVersion': 3};
+  factory LibraryCommand.fromV3(Object? data) {
+    if (data is! Json || integer(data['apiVersion']) != 3) {
+      throw const FormatException('需要版本 3 的命令');
+    }
+    return LibraryCommand.fromJson({...data, 'apiVersion': 2});
+  }
+
   factory LibraryCommand.fromJson(Object? value) {
     final j = object(value, {
       'apiVersion',

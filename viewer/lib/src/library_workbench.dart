@@ -198,6 +198,10 @@ class LibraryWorkbench extends StatelessWidget {
                                           work.id,
                                         ),
                                         embedded: true,
+                                        active:
+                                            controller.selectedId == work.id &&
+                                            !controller.showingDiscussion &&
+                                            !controller.showingKnowledge,
                                       ),
                                   ],
                                 ),

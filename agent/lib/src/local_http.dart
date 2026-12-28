@@ -4,9 +4,13 @@ import 'dart:io';
 import 'package:genkit/io.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
+import 'library_service.dart';
+import 'sqlite_library.dart';
+
 Future<void> handleLocalRequest(
   HttpRequest request, {
   required GenkitRouter router,
+  Future<bool> Function(HttpRequest request)? scoped,
   required Future<Json> Function() snapshot,
   required String snapshotPath,
   required String origin,
@@ -67,6 +71,7 @@ Future<void> handleLocalRequest(
       await response.close();
       return;
     }
+    if (scoped != null && await scoped(request)) return;
     if (await router.handleHttpRequest(request)) return;
     response.statusCode = 404;
     response.write(
@@ -92,4 +97,82 @@ Future<void> handleLocalRequest(
       // A failed cleanup must not escape this unawaited request handler.
     }
   }
+}
+
+Future<bool> handleScoped(
+  HttpRequest request,
+  SqliteLibrary store,
+  LibraryService service,
+) async {
+  final path = request.uri.path;
+  if (!path.startsWith('/v3/')) return false;
+  final response = request.response;
+  final params = request.uri.queryParameters;
+  try {
+    Json result;
+    switch ((request.method, path)) {
+      case ('GET', '/v3/index'):
+        result = {...store.index(), 'provider': service.model?.name};
+      case ('GET', '/v3/resources'):
+        result = {
+          'resourcesRevision': store.resourceRevision,
+          ...store.resources(),
+        };
+      case ('GET', '/v3/memory'):
+        result = {
+          'work': readText(params['work']),
+          'memory': store.memory(
+            readText(params['work']),
+            readText(params['id']),
+          ),
+        };
+      case ('GET', '/v3/preview'):
+        result = store.preview(
+          readText(params['work']),
+          readText(params['id']),
+        );
+      case ('GET', '/v3/chapter'):
+        final work = readText(params['work']);
+        final chapter = readText(params['chapter']);
+        final version = readText(params['version']);
+        result = {
+          'work': work,
+          'chapter': chapter,
+          'version': version,
+          'body': store.body(work, chapter, version),
+        };
+      case ('GET', '/v3/proposal'):
+        final work = readText(params['work']);
+        final record = store.proposal(work, readText(params['id']));
+        result = {'record': record.toJson()};
+      case ('GET', '/v3/receipt'):
+        final id = readText(params['id']);
+        result = {'requestId': id, 'receipt': store.receipt(id)?.toJson()};
+      case ('POST', '/v3/action'):
+        final data = jsonDecode(await utf8.decoder.bind(request).join());
+        final command = LibraryCommand.fromV3(data);
+        final change = await service.executeChange(command);
+        final id = command.requestId;
+        final receipt = store.receipt(id)!;
+        result = {
+          'requestId': id,
+          'receipt': receipt.toJson(),
+          'reused': change['reused'],
+          'change': store.change(command, receipt),
+        };
+      default:
+        return false;
+    }
+    response.write(
+      jsonEncode({'apiVersion': 3, 'revision': store.revision, ...result}),
+    );
+  } on LibraryFailure catch (e) {
+    response.statusCode = e.code.contains('conflict') ? 409 : 400;
+    response.write(jsonEncode({'code': e.code, 'message': e.message}));
+  } on FormatException catch (e) {
+    response.statusCode = 400;
+    response.write(jsonEncode({'message': e.message}));
+  }
+  await response.close();
+  return true;
 }

@@ -37,9 +37,12 @@ Future<void> main(List<String> args) async {
       isDevEnv: false,
       plugins: !fixture && configured ? [deepSeek()] : [],
     );
-    final repository = await FileLibraryRepository.open(
-      '${directory.path}/library-workspace.json',
-    );
+    if (args.contains('--rollback-format2')) {
+      SqliteLibrary.rollback(directory);
+      stdout.writeln('已核验格式 2 原件与备份并归档新库，请使用旧版 Agent。');
+      return;
+    }
+    final repository = SqliteLibrary.open(directory);
     final NovelModel? model = fixture
         ? FixtureNovelModel()
         : configured
@@ -61,9 +64,11 @@ Future<void> main(List<String> args) async {
     );
     // Local session token is printed once; it is not a provider key.
     stdout.writeln('工作台会话令牌：$token');
+    stdout.writeln('格式 3 接口：GET /v3/index · POST /v3/action');
     stdout.writeln('格式 2 接口：GET /libraryWorkspace · POST /libraryAction');
     Future<void> stop() async {
       await server.close(force: true);
+      repository.close();
       // Process exit releases the directory lock; finally handles startup failure.
       exit(0);
     }
@@ -75,6 +80,7 @@ Future<void> main(List<String> args) async {
         handleLocalRequest(
           request,
           router: router,
+          scoped: (request) => handleScoped(request, repository, service),
           snapshot: service.snapshot,
           snapshotPath: '/libraryWorkspace',
           origin: origin,
@@ -82,8 +88,8 @@ Future<void> main(List<String> args) async {
         ),
       );
     }
-  } on FormatException {
-    stderr.writeln('工作区格式无效，拒绝启动；已有快照不会重置。');
+  } on FormatException catch (failure) {
+    stderr.writeln('工作区格式无效，拒绝启动；已有快照不会重置。${failure.message}');
     exitCode = 74;
   } on Object {
     stderr.writeln('Agent 启动或运行失败；请检查端口与工作区文件，已有快照不会重置。');

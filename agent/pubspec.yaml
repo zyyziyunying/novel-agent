@@ -10,6 +10,7 @@ dependencies:
   genkit_openai: 1.0.0
   schemantic: 1.0.0
   crypto: ^3.0.7
+  sqlite3: ^2.9.4
   novel_contracts:
     path: ../packages/novel_contracts
 dev_dependencies:

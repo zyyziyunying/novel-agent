@@ -224,12 +224,10 @@ void main() {
         expect((await server.request('/libraryAction', body: request)).$1, 400);
         expect((await load(server)).toJson(), before);
       }
-      final blocked = await Directory(
-        '${directory.path}/data/library-workspace.json.tmp',
-      ).create();
+      blockReceipts(directory, true);
       expect((await server.request('/libraryAction', body: add)).$1, 500);
       expect((await load(server)).toJson(), before);
-      await blocked.delete();
+      blockReceipts(directory, false);
       expect((await server.request('/libraryAction', body: add)).$1, 200);
       expect(
         (await server.request(

@@ -1,6 +1,6 @@
 # 项目架构
 
-更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，后文记录格式 2 多作品服务与工作台的现有实现。文末的 [0.3.0 S1 存储与契约决策](#030-s1-存储与契约决策)供后续实现使用。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
+更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。开发版当前以 [0.3.0 S2 历史与按需读写](#030-s2-历史与按需读写)为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
 
 ## 包与权威状态
 
@@ -266,7 +266,7 @@ Flutter Web 与鉴权本机 HTTP 的演示全链路已核对持续讨论、成�
 
 ## 0.3.0 S1 存储与契约决策
 
-2026-12-28。按 [S1 验收](../SPEC.md#s1-基线契约与正文存储选型)完成[独立原型实测](research/2026-12-28-s1-storage.md)。选用 A。下文约束 S2–S5 的实现，当前默认 Agent 仍读写格式 2 JSON，不需要 SQLite、Python 或 Git 才能启动。
+2026-12-28。按 [S1 验收](../SPEC.md#s1-基线契约与正文存储选型)完成[独立原型实测](research/2026-12-28-s1-storage.md)。选用 A。下文约束 S2–S5 的实现，S1 实验期间 Agent 仍读写格式 2 JSON，S2 已切换。
 
 ### 版本与读写边界
 
@@ -321,3 +321,112 @@ sequenceDiagram
 | 规划、起草、两类审查组合 | 32,000 | 5，含一次选材 |
 
 预算按实际序列化的单步应用输入计，另受模型上下文窗口与输出预留限制。先保留任务范围、作者约束与必读全文，再裁减可选内容。必要输入仍超限时列明原因并要求缩小范围或显式分批，不能静默截断。重试单列耗时和用量，后续调参须记录样例及理由。
+
+## 0.3.0 S2 历史与按需读写
+
+2026-12-28 · [阶段范围](../SPEC.md#s2-历史与按需读写) · [存储](../agent/lib/src/sqlite_library.dart) · [提交](../agent/lib/src/sqlite_changes.dart) · [本地 HTTP](../agent/lib/src/local_http.dart) · [工作台网关](../viewer/lib/src/library_gateway.dart)
+
+```mermaid
+flowchart LR
+    V[工作台 v3] -->|目录与明确目标| H[本机鉴权与来源检查]
+    X[旧工具 v2] -->|原命令与完整视图| H
+    H --> S[LibraryService]
+    S -->|保存和恢复| W[单写者事务]
+    S -->|固定来源后释放锁| M[写作或讨论]
+    M -->|重验修订与来源| W
+    W --> D[(SQLite WAL)]
+    D --> R[按作品、章和版本读取]
+    R --> V
+    D -->|重组格式 2| X
+    D -.-> T[待补建范围，S3 接入处理]
+```
+
+工作区目录锁覆盖迁移、服务运行和回退。每个目录只有一个活动数据库。SQLite 启用 WAL、同步级别 FULL 和外键校验。每次提交用 `BEGIN IMMEDIATE`，独立版本对象按 SHA-256 寻址，重复写入核对原文，读取重新计算摘要。损坏时报告目标并中止相关操作，日常启动不遍历历史正文。
+
+- `versions` 记录章内序号、父版本和对象摘要。`chapters` 保存当前指针和复查状态。`events` 链接前一次作品正文提交。恢复只改指针，随后保存追加新序号，父版本取恢复点。旧快照未记录的父关系留空。
+- `proposals` 只保留列表字段、候选对象、历史记录根引用和决定状态。把正文、资料和长文本抽成对象，章节清单和来源映射按原顺序每 32 项分块共享。容器显式编码，旧上下文里的任意键均按数据处理。生成输入与模型配置、用量分开保存。接受时核对完整正文、采用清单和复查状态。
+- 正文发生变化时，清空当前记忆指针，旧任务保留为已取代，未完成范围从最早受影响章开始。恢复可复用本库已重建且全量版本匹配的快照。格式 2 旧记忆仍能在兼容视图中回读，标记为历史，不供新生成使用。当前保留显式全量重建，尚无逐章自动提取。
+- 差异采用[最长公共前后缀之间的一次替换](../packages/novel_contracts/lib/src/text_change.dart)。按 UTF-16 边界处理，默认两侧各保留 32 个单元。若同时改动多处，首尾改动之间的文字会一并显示。工作台可展开全文，查看历史提案还可单独调取当时输入。
+
+### 接口和故障重试
+
+同一会话令牌保护下列路径。版本 3 使用普通 JSON，响应带 `apiVersion` 和工作区 `revision`。目录只列元数据。首次同步或资料、讨论变化时，工作台仍按组获取知识库历史与讨论记录。此处尚未按单份资料或单轮讨论分页。正文比较与提案预览均不需要加载整本历史。
+
+| 路径 | 作用 |
+| --- | --- |
+| GET `/v3/index` | 作品、章与版本 ID、复查与空章、提案摘要、记忆 ID、资料和讨论修订号 |
+| GET `/v3/resources` | 知识库及版本、讨论及其回执，资源修订一致时复用缓存 |
+| GET `/v3/chapter?work=…&chapter=…&version=…` | 单个不可变正文版本 |
+| GET `/v3/preview?work=…&id=…` | 指定提案的原版和候选正文 |
+| GET `/v3/proposal?work=…&id=…`、`/v3/memory?work=…&id=…` | 指定提案完整输入记录或指定记忆 |
+| POST `/v3/action` | 命令直接置于请求体，返回请求 ID、回执、复用标记和目标变化 |
+| GET `/v3/receipt?id=…` | 按请求 ID 核对回执，未提交时返回空回执 |
+
+版本 2 仍使用 `GET /libraryWorkspace` 和 `POST /libraryAction` 的 Genkit 包装，兼容响应需要重组整库。版本 3 的同义命令通过[共享契约](../packages/novel_contracts/lib/src/v2/command.dart)映射到原规范化请求身份，允许跨接口重放。新工作台依赖版本 3，须先升级 Agent。客户端按作品和章保留已打开编辑器，只在新打开或当前版本变化时取正文。
+
+```mermaid
+sequenceDiagram
+    participant V as 工作台
+    participant A as Agent
+    participant D as SQLite
+    V->>A: 保存正文，带请求 ID 和预期修订号
+    A->>D: 核对回执，再校验目标和修订
+    A->>D: 原子提交对象、版本、指针、复查、任务和回执
+    D-->>A: 已持久化
+    A--xV: 响应丢失
+    V->>A: 刷新目录，再查询在途请求回执
+    alt 回执比目录更新
+        V->>A: 重读目录
+    else 未见回执
+        V->>A: 保留原命令，可用原 ID 重试
+    end
+    V->>A: 按版本加载发生变化的已打开章节
+    V->>V: 核对目标和指纹，确认保存基线，保留后续输入或撤回
+```
+
+### 格式切换与回退操作
+
+```mermaid
+flowchart TD
+    A[取得目录独占锁] --> B{store-v3 已存在}
+    B -->|是| C[仅打开已发布库，损坏则停止]
+    B -->|否| D[校验格式 2 或创建空工作区]
+    D --> E[同目录临时库，原件逐字节备份]
+    E --> F[关闭重开，核对完整性、外键和格式 2 全量往返]
+    F -->|失败或中断| G[保留原件，下次独立重试]
+    F -->|通过| H[关闭后原子重命名为 store-v3]
+    H --> C
+    C --> I{人工回退，存在备份且无新提交}
+    I -->|是| J[核对原件和备份摘要，归档新库]
+    I -->|否| K[拒绝自动回退，保留全部历史]
+```
+
+1. 停止旧 Agent，备份整个数据目录。用相同的 `NOVEL_DATA_DIR` 运行 `dart run agent/bin/novel_agent.dart`。新库位于 `store-v3/library.sqlite`，旧原件保留，备份位于 `store-v3/format2.backup`。中断遗留的 `.import-*` 不参与启动。迁移不调用模型，原待回复讨论按原请求身份恢复为中断状态。
+2. 尚无新提交时，停服，在相同目录配置下执行 `dart run agent/bin/novel_agent.dart --rollback-format2`。校验成功后新库连同备份归档到 `archive-*`。用能读取该格式 2 快照的旧 Agent 启动。再次使用开发版会重新导入。
+3. 新库发生任何提交后，包括中断讨论的状态更新，回退命令均拒绝切换。停服备份须包含数据库和日志。此时直接使用原 JSON 会丢失新历史，需另行导出、逐项核验，保留格式 2 无法表达的内容。
+
+### S2 验证与复跑
+
+沿用 [S1 样本与限值](../tool/s1/protocol.json)。Apple M5 Pro、24 GiB、macOS 27.0.1、APFS，Dart 3.13.7、SQLite 3.54.0。每档三轮，首版由迁移导入，逐章通过服务执行十次修改。每轮重开和 VACUUM 后均顺序和随机回读全部版本，三档共核对 211,200 次。验证第 1、6、11 版互相比较，恢复第 1 版后第 12 版的父版本、其余章节与第 11 版不变。随后在同一隔离库执行首、中、末章各类操作共每类 100 次。保存计时包含提交与查验回执，历史和差异读取包含对象校验。计时不含 HTTP 与页面渲染。
+
+| 千章档 P95，毫秒 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 限值 |
+| --- | ---: | ---: | ---: | ---: |
+| 保存 | 1.080 | 0.933 | 0.942 | 300 |
+| 回读 | 0.073 | 0.074 | 0.068 | 200 |
+| 差异 | 0.146 | 0.142 | 0.129 | 300 |
+
+[九轮记录](research/runs/2026-12-28-s2/trials.jsonl)中三个操作的数对为中位数、P95。空间为活动库含日志的文件字节，不含旧格式备份。[千章进程中断记录](research/runs/2026-12-28-s2/crash.jsonl)覆盖写入前、事务中、提交后回包前和收到成功后四个 SIGKILL 点。每点两次独立 Dart 子进程重启并重放原请求，最慢 1,767.741 ms，低于 5 秒。测试使用真实事务写入进程和标准输出确认，未模拟断电。T4 分支仅保留在 S1 原型。
+
+从根目录运行下列验证。基准复用 [S1 Python 环境](research/2026-12-28-s1-storage.md#复核与重跑)，运行产品无需 Python 或 Git。
+
+```sh
+dart test agent/test packages/novel_contracts/test
+dart run viewer/tool/s2_roundtrip.dart
+mkdir -p .local/s2
+PYTHONPATH=tool/s1 .local/s1-venv/bin/python -B -c 'from bench import chapters; import json; print(json.dumps(list(chapters(1000)),ensure_ascii=False))' > .local/s2/texts.json
+dart run agent/tool/s2_bench.dart
+dart run agent/tool/s2_crash.dart
+(cd viewer && flutter test --no-pub && flutter build web --no-pub)
+```
+
+[迁移与事务回归](../agent/test/sqlite_library_test.dart)覆盖两种格式 2、失败重试、回退、同源提案、过期接受、回执冲突及缺失或损坏对象。[版本 3 组件测试](../viewer/test/scoped_gateway_test.dart)覆盖请求范围、局部比较、草稿隔离、撤回与迟到失败。回环脚本通过真实本机 HTTP 连接工作台网关与演示 Agent，不验证线上模型或写作质量。
