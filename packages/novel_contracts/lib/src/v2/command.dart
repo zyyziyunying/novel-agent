@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../workspace.dart';
+import '../story.dart';
 import 'catalog.dart';
 import 'knowledge.dart';
 import 'targets.dart';
@@ -43,6 +44,11 @@ class LibraryCommand {
   }
 
   void _validatePayload() {
+    if (storyOperations.contains(operation)) {
+      _requireTarget('work');
+      validateStoryCommand(operation, payload);
+      return;
+    }
     if (_workOperations.contains(operation)) {
       _requireTarget('work');
       NovelCommand(

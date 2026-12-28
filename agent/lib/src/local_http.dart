@@ -118,6 +118,12 @@ Future<bool> handleScoped(
           'resourcesRevision': store.resourceRevision,
           ...store.resources(),
         };
+      case ('GET', '/v3/story'):
+        result = store.story(
+          readText(params['work']),
+          int.parse(readText(params['number'])),
+          historical: params['node'],
+        );
       case ('GET', '/v3/memory'):
         result = {
           'work': readText(params['work']),

@@ -39,6 +39,7 @@ class LibraryService {
   Future<void> _tail = Future.value();
   final Map<String, (String, Future<Json>)> _inFlight = {};
   Future<void>? _initialization;
+  final _building = <String>{};
 
   Future<void> initialize() => _initialization ??= _locked(_recoverDiscussions);
 
@@ -69,6 +70,7 @@ class LibraryService {
   Future<Json> executeChange(LibraryCommand command) async {
     await initialize();
     final store = repository;
+    if (store is SqliteLibrary) store.checkRunId(command);
     if (store is SqliteLibrary &&
         command.operation != 'sendDiscussionMessage') {
       final prior = store.receipt(command.requestId);
@@ -99,10 +101,32 @@ class LibraryService {
       }
       return pending.$2;
     }
-    if (!_modelOperations.contains(command.operation) &&
+    final sql = repository;
+    final rebuilding =
+        sql is SqliteLibrary &&
+        {'rebuildMemory', 'reextractMemory'}.contains(command.operation);
+    if (!rebuilding &&
+        !_modelOperations.contains(command.operation) &&
         command.operation != 'sendDiscussionMessage') {
       return _locked(() async {
         final store = repository;
+        if (storyOperations.contains(command.operation)) {
+          if (store is! SqliteLibrary) {
+            throw const LibraryFailure(
+              'operation_unavailable',
+              '剧情功能需要 SQLite 工作区。',
+            );
+          }
+          final prior = store.receipt(command.requestId);
+          if (prior != null) {
+            if (prior.fingerprint != fingerprint) {
+              throw const LibraryFailure('request_conflict', '重复编号与原请求不符。');
+            }
+            return {'reused': true};
+          }
+          store.saveStory(command);
+          return {'reused': false};
+        }
         if (store is SqliteLibrary &&
             {
               'saveChapter',
@@ -124,7 +148,9 @@ class LibraryService {
         return _commit(base, command, fingerprint, works, libraries);
       });
     }
-    final future = command.operation == 'sendDiscussionMessage'
+    final future = rebuilding
+        ? _buildNodes(sql, command)
+        : command.operation == 'sendDiscussionMessage'
         ? _sendDiscussion(command, fingerprint)
         : _generate(command, fingerprint);
     _inFlight[command.requestId] = (fingerprint, future);
@@ -135,6 +161,28 @@ class LibraryService {
       ),
     );
     return future;
+  }
+
+  Future<Json> _buildNodes(SqliteLibrary store, LibraryCommand c) async {
+    final work = c.target.workId!;
+    final extractor = model;
+    if (extractor == null) {
+      throw const LibraryFailure('model_unavailable', '未配置模型，已保存的正文与规划不受影响。');
+    }
+    if (!_building.add(work)) {
+      throw const LibraryFailure('memory_busy', '本作品正在补建记忆。');
+    }
+    try {
+      // Start after earlier mutations, release the queue before awaiting the
+      // model. Every chapter commit still rechecks its source revision.
+      return await store.rebuild(
+        c,
+        extractor,
+        serialize: (step) => _locked(() async => step()),
+      );
+    } finally {
+      _building.remove(work);
+    }
   }
 
   bool _check(
@@ -172,6 +220,14 @@ class LibraryService {
       if (_check(current, command, fingerprint)) {
         return _result(current, reused: true);
       }
+      // A failed re-extraction can invalidate a memory without publishing a
+      // new business revision. Check its pointer independently.
+      final w = command.target.workId!;
+      if (repository is SqliteLibrary &&
+          base.workView(w).currentMemory?.id !=
+              current.workView(w).currentMemory?.id) {
+        throw const LibraryFailure('version_conflict', '生成期间记忆依据已改变。');
+      }
       return _commit(base, command, fingerprint, works, base.libraries);
     });
   }
@@ -181,10 +237,35 @@ class LibraryService {
     LibraryCommand command,
   ) async {
     final owner = base.work(command.target.workId!);
+    final sql = repository;
+    List<Json> plansFor(String? chapter) {
+      final number =
+          owner.chapters.where((c) => c.id == chapter).firstOrNull?.number ??
+          owner.chapters.length + 1;
+      return sql is SqliteLibrary ? sql.chosen(owner.id, number) : [];
+    }
+
     if (command.operation == 'acceptProposal') {
       final proposed = owner.proposals
           .where((p) => p.proposal.id == command.payload['proposalId'])
           .firstOrNull;
+      if (proposed != null &&
+          proposed.discussionSource == null &&
+          sql is SqliteLibrary) {
+        final p = proposed.proposal;
+        if (p.context.containsKey('selectedPlans') &&
+            p.context['memory']?['id'] !=
+                base.workView(owner.id).currentMemory?.id) {
+          throw const LibraryFailure('version_conflict', '章末记忆依据已变化，请重新生成。');
+        }
+        if (jsonEncode(p.context['selectedPlans'] ?? []) !=
+            jsonEncode(plansFor(p.chapterId))) {
+          throw const LibraryFailure(
+            'version_conflict',
+            '本章已选规划发生变化，请核对后重新生成。',
+          );
+        }
+      }
       if (proposed != null && !base.isBasisCurrent(proposed.basis)) {
         throw const LibraryFailure(
           'version_conflict',
@@ -200,6 +281,9 @@ class LibraryService {
       model,
       contextMetadata: {
         'workId': owner.id,
+        if (sql is SqliteLibrary &&
+            {'proposeChapter', 'proposeEdit'}.contains(command.operation))
+          'selectedPlans': plansFor(command.payload['chapterId']),
         'basis': base.captureBasis(owner.id).toJson(),
         'knowledgeDocuments': [
           for (final ref in owner.adoptedDocuments)

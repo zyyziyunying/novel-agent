@@ -32,7 +32,12 @@ extension LibraryChanges on SqliteLibrary {
       'INSERT INTO events VALUES(?,?,(SELECT max(revision) FROM events WHERE work=? AND revision<?),?,?,?,?)',
       [work, revision, work, revision, chapter, head, operation, request],
     );
-    _db.execute('UPDATE works SET memory=NULL WHERE id=?', [work]);
+    if (operation != 'import') {
+      _invalidate(work, number);
+      if (operation != 'restoreVersion') {
+        _bindPlans(work, chapter, head, number);
+      }
+    }
     final pending =
         _db.select(
               "SELECT min(firstChapter) AS start FROM tasks WHERE work=? AND status='pending'",
@@ -197,34 +202,7 @@ extension LibraryChanges on SqliteLibrary {
         command.operation,
         command.requestId,
       );
-      if (restore) {
-        final heads = <String, String>{
-          for (final row in _db.select(
-            'SELECT id,head FROM chapters WHERE work=?',
-            [work],
-          ))
-            row['id']: row['head'],
-        };
-        for (final row in _db.select(
-          'SELECT id,data FROM memories WHERE work=? AND legacy=0 ORDER BY rowid DESC',
-          [work],
-        )) {
-          if (sameHeads(
-            MemorySnapshot.fromJson(_json(row['data'])).sourceHeads,
-            heads,
-          )) {
-            _db.execute('UPDATE works SET memory=? WHERE id=?', [
-              row['id'],
-              work,
-            ]);
-            _db.execute(
-              "UPDATE tasks SET status='completed' WHERE work=? AND revision=?",
-              [work, next],
-            );
-            break;
-          }
-        }
-      }
+      if (restore) _restorePrefix(work);
     }
   }
 

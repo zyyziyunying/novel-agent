@@ -8,7 +8,11 @@ import 'package:sqlite3/sqlite3.dart';
 import 'library_repository.dart';
 import 'library_service.dart';
 
+import 'model.dart';
+
 part 'sqlite_changes.dart';
+part 'story_plans.dart';
+part 'story_nodes.dart';
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 Json _json(String encoded) => jsonDecode(encoded) as Json;
@@ -61,6 +65,7 @@ class SqliteLibrary implements LibraryRepository {
       try {
         store._transaction(() {
           store._db.execute(_schema);
+          store._db.execute(_storySchema);
           store._db.execute('INSERT INTO state VALUES(?,?,?,0)', [
             original.revision,
             original.revision,
@@ -90,6 +95,7 @@ class SqliteLibrary implements LibraryRepository {
     final result = _connect('${root.path}/$fileName');
     try {
       result.revision;
+      result._installStory();
       onOpen?.call(result._db);
       return result;
     } catch (_) {
@@ -348,12 +354,19 @@ class SqliteLibrary implements LibraryRepository {
               proposal(id, target),
           ],
           memories: [
-            if (full || current && w['memory'] != null)
+            if (full) ...[
               for (final m in _db.select(
-                'SELECT data FROM memories WHERE work=? ${full ? '' : 'AND id=?'} ORDER BY rowid',
-                [id, if (!full) w['memory']],
+                'SELECT data FROM memories WHERE work=? ORDER BY rowid',
+                [id],
               ))
                 MemorySnapshot.fromJson(_json(m['data'])),
+              for (final r in _db.select(
+                'SELECT node FROM published_nodes WHERE work=? ORDER BY rowid',
+                [id],
+              ))
+                _snapshot(id, r['node']),
+            ] else if (current && w['memory'] != null)
+              _snapshot(id, w['memory']),
           ],
           discussions: [
             for (final d in _db.select(
@@ -485,6 +498,7 @@ class SqliteLibrary implements LibraryRepository {
             {..._json(p['summary']), 'status': p['status']},
         ],
         'memoryId': w['memory'],
+        'covered': covered(id),
       });
     }
     return {
@@ -500,6 +514,12 @@ class SqliteLibrary implements LibraryRepository {
   }
 
   Json memory(String work, String id) {
+    if (_db.select('SELECT 1 FROM published_nodes WHERE work=? AND node=?', [
+      work,
+      id,
+    ]).isNotEmpty) {
+      return _snapshot(work, id).toJson();
+    }
     final row = _db.select('SELECT data FROM memories WHERE work=? AND id=?', [
       work,
       id,

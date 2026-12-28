@@ -29,7 +29,7 @@ final class ChapterEvidence {
 
   Json toJson() => {'start': start, 'end': end, 'text': text};
 
-  void _verify(String body) {
+  void verify(String body) {
     bool splitsPair(int i) =>
         i > 0 &&
         i < body.length &&
@@ -130,7 +130,7 @@ final class MemoryNodeBasis {
         throw const FormatException('记忆来源版本不存在或正文为空');
       }
       for (final item in node.evidence) {
-        item._verify(version.body);
+        item.verify(version.body);
       }
       previous = node.id;
     }
