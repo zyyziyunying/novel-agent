@@ -3,6 +3,57 @@ part of 'sqlite_library.dart';
 const _rule = 'chapter-events-v1';
 
 extension ChapterMemory on SqliteLibrary {
+  // Upgrade only derived data. The old three-field slot collapsed distinct
+  // possessions. Replaying checkpoints in order keeps every historical chain
+  // on its own parent, including branches made by restoring older revisions.
+  void _upgradeInventory() {
+    if (_db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_projection'",
+        )
+        .isNotEmpty) {
+      return;
+    }
+    _db.execute(
+      'CREATE TABLE inventory_projection(work TEXT PRIMARY KEY,first INTEGER)',
+    );
+    final affected = <String, int>{};
+    for (final row in _db.select(
+      "SELECT work,id FROM nodes WHERE instr(data,'持有物')>0 ORDER BY number",
+    )) {
+      final w = row['work'] as String;
+      final node = _node(w, row['id']);
+      for (final (i, event) in node.events.indexed) {
+        if (event.property != '持有物') continue;
+        affected.putIfAbsent(w, () => node.number);
+        _db.execute(
+          r'''UPDATE impact_proofs SET data=json_set(data,'$.slot',?)
+          WHERE work=? AND node=? AND idx=? AND fact=?''',
+          [event.key, w, node.basis.id, i, factId(w, event)],
+        );
+      }
+    }
+    for (final entry in affected.entries) {
+      final w = entry.key;
+      _db.execute('INSERT INTO inventory_projection VALUES(?,?)', [
+        w,
+        entry.value,
+      ]);
+      for (final row in _db.select(
+        'SELECT id,parent FROM nodes WHERE work=? AND number>=? AND number%10=0 ORDER BY number',
+        [w, entry.value],
+      )) {
+        final state = _state(w, row['parent']);
+        _node(w, row['id']).apply(state);
+        _db.execute('UPDATE nodes SET checkpoint=? WHERE work=? AND id=?', [
+          jsonEncode(state),
+          w,
+          row['id'],
+        ]);
+      }
+    }
+  }
+
   String? _active(String work, int number) =>
       _db.select('SELECT node FROM active_nodes WHERE work=? AND number=?', [
             work,

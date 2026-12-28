@@ -176,7 +176,10 @@ final class Occurrence {
   final String? observer;
   final ChapterEvidence evidence;
   final List<String> actors, dependencies;
-  String get key => jsonEncode([subject, property, observer]);
+  // A person may hold several items. The inverse property 持有者 still
+  // describes a single item's current owner, just as 位置 is single-valued.
+  String get key =>
+      jsonEncode([subject, property, observer, if (property == '持有物') value]);
   Json toJson() => {
     'subject': subject,
     'property': property,

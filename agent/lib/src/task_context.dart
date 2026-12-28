@@ -64,6 +64,12 @@ extension TaskContexts on SqliteLibrary {
 
   String _policyKey(String w, int n, List<String> concealed) {
     final ids = <String>[
+      // A pre-upgrade proposal may have been written without one of the items.
+      if (_db.select(
+        'SELECT 1 FROM inventory_projection WHERE work=? AND first<=?',
+        [w, n],
+      ).isNotEmpty)
+        'inventory-v2',
       for (final r in _db.select(
         '''SELECT r.id FROM impact_rules r JOIN plans p
         ON p.work=r.work AND r.target='plan:'||p.version

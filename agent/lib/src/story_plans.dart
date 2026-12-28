@@ -22,6 +22,7 @@ extension StoryPlans on SqliteLibrary {
       _db.execute(_storySchema);
       _db.execute(_taskSchema);
       _installImpact();
+      _upgradeInventory();
       _installWorkflows();
       // Pre-node snapshots remain available through the legacy history API.
       _db.execute(
