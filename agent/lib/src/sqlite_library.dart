@@ -13,6 +13,7 @@ import 'model.dart';
 part 'sqlite_changes.dart';
 part 'story_plans.dart';
 part 'story_nodes.dart';
+part 'summaries.dart';
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 Json _json(String encoded) => jsonDecode(encoded) as Json;
@@ -22,6 +23,9 @@ Json _json(String encoded) => jsonDecode(encoded) as Json;
 class SqliteLibrary implements LibraryRepository {
   SqliteLibrary._(this._db);
   final Database _db;
+  (String, int?, int)? _scopeKey;
+  Map<String, _Scope> _scopes = {};
+  final _generating = <(String, String), Future<String>>{};
   static const fileName = 'store-v3/library.sqlite';
   static SqliteLibrary _connect(String file, {bool create = false}) {
     final db = sqlite3.open(

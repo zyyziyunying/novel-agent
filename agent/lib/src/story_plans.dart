@@ -1,6 +1,9 @@
 part of 'sqlite_library.dart';
 
 const _storySchema = '''
+CREATE TABLE IF NOT EXISTS summaries(work TEXT,source TEXT,slot TEXT,inputs TEXT,rule TEXT,content TEXT,PRIMARY KEY(work,source));
+CREATE INDEX IF NOT EXISTS summary_slots ON summaries(work,slot);
+CREATE TABLE IF NOT EXISTS blurbs(work TEXT PRIMARY KEY,source TEXT,content TEXT);
 CREATE TABLE IF NOT EXISTS plans(work TEXT,version TEXT,point TEXT,first INTEGER,last INTEGER,status TEXT,data TEXT,PRIMARY KEY(work,version));
 CREATE UNIQUE INDEX IF NOT EXISTS chosen_plan ON plans(work,point) WHERE status='selected';
 CREATE TABLE IF NOT EXISTS bindings(work TEXT,chapter TEXT,version TEXT,plan TEXT,PRIMARY KEY(work,chapter,version,plan),FOREIGN KEY(work,plan) REFERENCES plans(work,version));
@@ -61,9 +64,16 @@ extension StoryPlans on SqliteLibrary {
     return ChapterPlan.fromJson(_json(row['data']));
   }
 
+  Iterable<ChapterPlan> _volumes(String work) => _db
+      .select(
+        "SELECT data FROM plans WHERE work=? AND status='selected' AND json_extract(data,'\$.level')='volume' ORDER BY first",
+        [work],
+      )
+      .map((r) => ChapterPlan.fromJson(_json(r['data'])));
+
   List<Json> chosen(String work, int number) => [
     for (final row in _db.select(
-      "SELECT data FROM plans WHERE work=? AND first<=? AND last>=? AND status='selected' ORDER BY version",
+      "SELECT data FROM plans WHERE work=? AND first<=? AND last>=? AND status='selected' AND coalesce(json_extract(data,'\$.level'),'chapter') IN ('chapter','scene') ORDER BY coalesce(json_extract(data,'\$.order'),0),version",
       [work, number, number],
     ))
       _json(row['data']),
@@ -79,6 +89,11 @@ extension StoryPlans on SqliteLibrary {
   void saveStory(LibraryCommand c) => _transaction(() {
     final w = _target(c);
     final j = c.payload;
+    if (c.operation == 'saveBlurb') {
+      _saveBlurb(w, j);
+      _finish(c);
+      return;
+    }
     final version = j['version'] as String;
     if (c.operation == 'savePlan') {
       final p = ChapterPlan.fromJson(j);
@@ -87,6 +102,20 @@ extension StoryPlans on SqliteLibrary {
         version,
       ]).isNotEmpty) {
         throw const LibraryFailure('version_conflict', '规划版本编号已使用。');
+      }
+      final prior = _db.select(
+        'SELECT data FROM plans WHERE work=? AND point=? LIMIT 1',
+        [w, p.point],
+      ).firstOrNull;
+      if (prior != null &&
+          ChapterPlan.fromJson(_json(prior['data'])).level != p.level) {
+        throw const FormatException('同一关键点不能更换层级');
+      }
+      if (p.parent case final parent?) {
+        final upper = _plan(w, parent);
+        if (!upper.accepts(p) || p.point == upper.point) {
+          throw const FormatException('上级规划层级或章节范围不匹配');
+        }
       }
       for (final dep in p.dependencies) {
         final earlier = _plan(w, dep);
@@ -106,6 +135,16 @@ extension StoryPlans on SqliteLibrary {
       final p = _plan(w, version);
       switch (c.operation) {
         case 'choosePlan':
+          if (p.level == 'volume') {
+            for (final v in _volumes(w)) {
+              if (v.point != p.point &&
+                  v.last >= p.first &&
+                  v.first <= p.last &&
+                  (v.first != p.first || v.last != p.last)) {
+                throw const FormatException('分卷范围不能交叉，同卷目标请使用相同起止章号');
+              }
+            }
+          }
           _db.execute(
             "UPDATE plans SET status='replaced' WHERE work=? AND point=? AND status='selected'",
             [w, p.point],
@@ -186,5 +225,57 @@ extension StoryPlans on SqliteLibrary {
         }
       }
     }
+  }
+}
+
+// Parent versions are pinned. A new selection can route the author back to
+// the same point, but must never silently re-parent an earlier edition.
+void _progressTree(List<Json> rows) {
+  final byVersion = {for (final r in rows) r['plan']['version']: r};
+  final selected = {
+    for (final r in rows)
+      if (r['status'] == 'selected') r['plan']['point']: r,
+  };
+  final children = <String, List<Json>>{};
+  for (final r in rows) {
+    final p = r['plan'];
+    final upper = byVersion[p['parent']];
+    if (upper == null) continue;
+    final current = selected[upper['plan']['point']];
+    r['parentChanged'] = current != upper;
+    if (current != null) r['currentParent'] = current['plan']['version'];
+    if (r['status'] == 'selected') {
+      (children[(current ?? upper)['plan']['version']] ??= []).add(r);
+    }
+  }
+  Set<(String, int)> rollup(Json r) {
+    final p = r['plan'];
+    final events = <(String, int)>{
+      for (final l in r['links']) (l['node'], l['event']),
+    };
+    final sub = children[p['version']] ?? [];
+    sub.sort((a, b) {
+      final x = a['plan'], y = b['plan'];
+      final n = (x['first'] as int).compareTo(y['first']);
+      return n != 0 ? n : ((x['order'] ?? 0) as int).compareTo(y['order'] ?? 0);
+    });
+    r['children'] = [for (final c in sub) c['plan']['version']];
+    // A child's completion is never enough to infer the parent's outcome.
+    // Only explicit links to that goal count towards its required results.
+    final done = {for (final l in r['links']) l['outcome']};
+    r['missing'] = [
+      for (final (i, v) in (p['outcomes'] as List).indexed)
+        if (!done.contains(i)) v,
+    ];
+    for (final c in sub) {
+      final nested = rollup(c);
+      if (c['parentChanged'] != true) events.addAll(nested);
+    }
+    r['eventCount'] = events.length;
+    return events;
+  }
+
+  for (final r in rows) {
+    if (r['plan']['parent'] == null || r['status'] != 'selected') rollup(r);
   }
 }

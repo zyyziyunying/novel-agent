@@ -387,6 +387,7 @@ extension ChapterMemory on SqliteLibrary {
             : 'pending',
       });
     }
+    _progressTree(plans);
     return {
       'work': w,
       'number': number,

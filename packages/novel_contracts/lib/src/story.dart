@@ -9,20 +9,31 @@ import 'workspace.dart';
 final class ChapterPlan {
   ChapterPlan.fromJson(Object? value)
     : this._(
-        object(value, {
-          'point',
-          'version',
-          'title',
-          'actors',
-          'requires',
-          'outcomes',
-          'first',
-          'last',
-          'dependencies',
-        }),
+        objectWithOptional(
+          value,
+          {
+            'point',
+            'version',
+            'title',
+            'actors',
+            'requires',
+            'outcomes',
+            'first',
+            'last',
+            'dependencies',
+          },
+          {'level', 'parent', 'order', 'turn'},
+        ),
       );
   ChapterPlan._(Json j)
-    : point = identifier(j['point']),
+    : level = choice(
+        j.containsKey('level') ? j['level'] : 'chapter',
+        planLevels.keys.toSet(),
+      ),
+      parent = optionalIdentifier(j['parent']),
+      order = integer(j.containsKey('order') ? j['order'] : 0),
+      turn = readText(j.containsKey('turn') ? j['turn'] : '', allowEmpty: true),
+      point = identifier(j['point']),
       version = identifier(j['version']),
       title = readText(j['title']),
       actors = items(j['actors'], identifier),
@@ -31,6 +42,16 @@ final class ChapterPlan {
       first = integer(j['first'], minimum: 1),
       last = integer(j['last'], minimum: 1),
       dependencies = items(j['dependencies'], identifier) {
+    if (parent == version ||
+        level == 'book' && parent != null ||
+        (level == 'scene'
+            ? parent == null ||
+                  first != last ||
+                  order < 1 ||
+                  turn.trim().isEmpty
+            : order != 0 || turn.isNotEmpty)) {
+      throw const FormatException('场景需要所属章节关键点、单章位置、顺序和转折，其他层级不能设置场景字段');
+    }
     uniqueIds(actors);
     uniqueIds(outcomes);
     uniqueIds(dependencies);
@@ -38,11 +59,21 @@ final class ChapterPlan {
       throw const FormatException('规划章节范围、预期结果或前置版本无效');
     }
   }
+  final String level, turn;
+  final int order;
+  final String? parent;
+  bool accepts(ChapterPlan child) =>
+      covers(child.first) &&
+      covers(child.last) &&
+      allowedParents[child.level]!.contains(level);
   final String point, version, title, requires;
   final List<String> actors, outcomes, dependencies;
   final int first, last;
   bool covers(int number) => first <= number && number <= last;
   Json toJson() => {
+    if (level != 'chapter') 'level': level,
+    'parent': ?parent,
+    if (level == 'scene') ...{'order': order, 'turn': turn},
     'point': point,
     'version': version,
     'title': title,
@@ -55,7 +86,21 @@ final class ChapterPlan {
   };
 }
 
+const planLevels = {
+  'book': '全书目标与结局',
+  'volume': '分卷目标',
+  'chapter': '章节关键点',
+  'scene': '场景卡',
+};
+const allowedParents = {
+  'book': <String>{},
+  'volume': {'book'},
+  'chapter': {'book', 'volume'},
+  'scene': {'chapter'},
+};
+
 const storyOperations = {
+  'saveBlurb',
   'savePlan',
   'choosePlan',
   'archivePlan',
@@ -65,6 +110,10 @@ const storyOperations = {
 };
 void validateStoryCommand(String operation, Json payload) {
   switch (operation) {
+    case 'saveBlurb':
+      object(payload, {'source', 'text'});
+      identifier(payload['source']);
+      readText(payload['text']);
     case 'savePlan':
       ChapterPlan.fromJson(payload);
     case 'choosePlan':

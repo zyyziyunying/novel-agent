@@ -118,6 +118,17 @@ Future<bool> handleScoped(
           'resourcesRevision': store.resourceRevision,
           ...store.resources(),
         };
+      case ('GET', '/v3/summaries'):
+        result = store.summaries(
+          readText(params['work']),
+          until: params['until'] == null
+              ? null
+              : integer(int.parse(params['until']!), minimum: 1),
+        );
+      case ('POST', '/v3/derive'):
+        final data = jsonDecode(await utf8.decoder.bind(request).join());
+        if (data is! Json) throw const FormatException('需要摘要请求');
+        result = await store.derive(data, service.model);
       case ('GET', '/v3/story'):
         result = store.story(
           readText(params['work']),
