@@ -117,6 +117,8 @@ Agent／契约测试覆盖格式 2、持久化、无模型 HTTP、事务去重�
 
 ## 阅读入口
 
+0.3.0 S1 已完成[正文存储原型对照](docs/research/2026-12-28-s1-storage.md)。从根目录执行 `python3 -B tool/s1/report.py docs/research/runs/2026-12-28-s1` 可复核归档，完整复跑见[实验命令](docs/research/2026-12-28-s1-storage.md#复核与重跑)。这些工具仅用于实验，默认 Agent 仍使用格式 2 JSON。
+
 | 文档 | 内容 |
 | --- | --- |
 | [SPEC.md](SPEC.md) | 已确认需求、阶段、待决事项与验收 |
