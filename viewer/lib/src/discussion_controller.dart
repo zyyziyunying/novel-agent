@@ -9,6 +9,10 @@ class DiscussionRequestState {
 String discussionFailure(String? code) => switch (code) {
   'model_unavailable' => '未配置模型，记录可查看，成果仍可保存到知识库。',
   'model_failed' => '模型调用失败或回复无效，请重试本轮。',
+  'input_budget' => '本轮输入或补读超过预算，请缩小范围或另开讨论。',
+  'invalid_selection' => '模型选择了未授权或重复的来源，本轮未生成。',
+  'visibility_conflict' => '本轮输入含暂不披露的信息，请调整范围或采用资料。',
+  'request_conflict' => '任务输入已固定，请重新发起讨论。',
   'interrupted' => '本轮已中断，请重试本轮以继续原请求。',
   'version_conflict' => '正文或资料来源已变化，回复未采用。请发起新一轮讨论。',
   _ => '结果尚未确认，请刷新或用原请求重试。',

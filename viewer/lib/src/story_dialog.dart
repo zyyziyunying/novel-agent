@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
+import 'task_details.dart';
+
 import 'controller.dart';
 import 'gateway.dart';
 import 'summary_dialog.dart';
@@ -316,6 +318,15 @@ class _StoryDialogState extends State<StoryDialog> {
                     },
             ),
           ),
+        if (!old && number <= data['covered'])
+          TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) =>
+                  PointQuery(details: owner.details!, until: number),
+            ),
+            child: const Text('按人物与时点查询'),
+          ),
         if ((data['history'] as List).isNotEmpty)
           DropdownButtonFormField<String>(
             initialValue: historical ?? '',
@@ -524,6 +535,7 @@ class _StoryDialogState extends State<StoryDialog> {
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SelectableText('关键点 ${p.point}\n规划版本 ${p.version}'),
+          if (p.conceal.isNotEmpty) Text('目标章之前禁用 · ${p.conceal.join("、")}'),
           if (p.turn.isNotEmpty) Text('转折 · ${p.turn}'),
           if (row['eventCount'] != null)
             Text(
@@ -690,6 +702,9 @@ class _PlanForm extends StatefulWidget {
 
 class _PlanFormState extends State<_PlanForm> {
   late final title = TextEditingController(text: widget.plan?.title);
+  late final conceal = TextEditingController(
+    text: widget.plan?.conceal.join('、'),
+  );
   late final actors = TextEditingController(
     text: widget.plan?.actors.join('、'),
   );
@@ -716,6 +731,7 @@ class _PlanFormState extends State<_PlanForm> {
     for (final c in [
       title,
       actors,
+      conceal,
       first,
       last,
       requires,
@@ -746,6 +762,7 @@ class _PlanFormState extends State<_PlanForm> {
         'point': widget.plan?.point ?? 'point-$id',
         'version': 'plan-$id',
         'title': title.text,
+        'conceal': parts(conceal.text, RegExp('[、,，]')),
         'actors': parts(actors.text, RegExp('[、,，]')),
         'first': int.parse(first.text),
         'last': int.parse(
@@ -833,6 +850,7 @@ class _PlanFormState extends State<_PlanForm> {
               (first, '目标章号'),
               if (level != 'scene') (last, '结束章号（单章可留空）'),
               (requires, '前置条件'),
+              (conceal, '目标章前禁用词（顿号分隔）'),
               (outcomes, '预期结果（每行一项）'),
             ])
               TextField(

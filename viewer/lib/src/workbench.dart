@@ -4,6 +4,8 @@ import 'dart:ui' show SemanticsRole;
 import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
+import 'task_details.dart';
+
 import 'controller.dart';
 import 'story_dialog.dart';
 import 'chapter_dialog.dart';
@@ -736,13 +738,14 @@ class _ChapterEditorState extends State<ChapterEditor> {
       context,
       '改写选段',
       '按我的要求改写所选段落，保持选段外的正文和已有设定一致。',
+      scoped: widget.controller.details != null,
     );
     if (instruction == null || !mounted) return;
     await widget.controller.act('proposeEdit', {
       'chapterId': widget.chapter.id,
       'start': selection.start,
       'end': selection.end,
-      'instruction': instruction,
+      ...instruction,
     });
   }
 }
@@ -809,11 +812,10 @@ class WorkspaceInspector extends StatelessWidget {
                     workspace.chapters.isEmpty
                         ? '根据知识库中的设定起草第一章。请补充故事类型、主角和开篇场景。'
                         : '根据已有正文和知识库续写下一章，遵守人物的知情范围。',
+                    scoped: controller.details != null,
                   );
                   if (instruction != null) {
-                    await controller.act('proposeChapter', {
-                      'instruction': instruction,
-                    });
+                    await controller.act('proposeChapter', {...instruction});
                   }
                 }
               : null,
@@ -1029,9 +1031,21 @@ class WorkspaceInspector extends StatelessWidget {
       )
     else
       Text('作者要求：${proposal.context['authorInstruction']}'),
-    if (proposal.baseHeads.isEmpty) const Text('正文版本：无已有章节'),
-    for (final entry in proposal.baseHeads.entries)
-      Text('正文版本：${_chapterVersionLabel(workspace, entry.key, entry.value)}'),
+    if (controller.details case final WorkDetails details)
+      if (proposal.context['taskRequest'] case final String request)
+        TaskDetails(
+          gateway: details.gateway,
+          work: details.work,
+          request: request,
+          id: proposal.context['taskSnapshotId'],
+        ),
+    if (proposal.context.containsKey('taskSnapshotId'))
+      Text('完整校验来源 · ${proposal.baseHeads.length} 章，实际发送片段见任务快照')
+    else ...[
+      if (proposal.baseHeads.isEmpty) const Text('正文版本：无已有章节'),
+      for (final entry in proposal.baseHeads.entries)
+        Text('正文版本：${_chapterVersionLabel(workspace, entry.key, entry.value)}'),
+    ],
     Text('记忆：${(proposal.context['memory'] as Json?)?['id'] ?? '未使用可用记忆'}'),
     if (proposal.context['knowledgeCatalog'] case final List catalog)
       KnowledgeReadSummary(
@@ -1171,17 +1185,24 @@ void _viewDocument(BuildContext context, SourceDocument document) =>
       ),
     );
 
-Future<String?> askInstruction(
+Future<Json?> askInstruction(
   BuildContext context,
   String title,
-  String initial,
-) => showDialog<String>(
+  String initial, {
+  bool scoped = false,
+}) => showDialog<Json>(
   context: context,
-  builder: (_) => _InstructionDialog(title: title, initial: initial),
+  builder: (_) =>
+      _InstructionDialog(title: title, initial: initial, scoped: scoped),
 );
 
 class _InstructionDialog extends StatefulWidget {
-  const _InstructionDialog({required this.title, required this.initial});
+  const _InstructionDialog({
+    required this.title,
+    required this.initial,
+    required this.scoped,
+  });
+  final bool scoped;
   final String title;
   final String initial;
   @override
@@ -1190,6 +1211,7 @@ class _InstructionDialog extends StatefulWidget {
 
 class _InstructionDialogState extends State<_InstructionDialog> {
   late final TextEditingController field;
+  final viewpoint = TextEditingController(), withhold = TextEditingController();
   @override
   void initState() {
     super.initState();
@@ -1199,6 +1221,8 @@ class _InstructionDialogState extends State<_InstructionDialog> {
   @override
   void dispose() {
     field.dispose();
+    viewpoint.dispose();
+    withhold.dispose();
     super.dispose();
   }
 
@@ -1207,12 +1231,30 @@ class _InstructionDialogState extends State<_InstructionDialog> {
     title: Text(widget.title),
     content: SizedBox(
       width: 520,
-      child: TextField(
-        controller: field,
-        minLines: 3,
-        maxLines: 6,
-        autofocus: true,
-        decoration: const InputDecoration(labelText: '作者要求'),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.scoped) const Text('使用已保存版本。未保存草稿不发送。'),
+            TextField(
+              controller: field,
+              minLines: 3,
+              maxLines: 6,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '作者要求'),
+            ),
+            if (widget.scoped) ...[
+              TextField(
+                controller: viewpoint,
+                decoration: const InputDecoration(labelText: '人物视角（可选）'),
+              ),
+              TextField(
+                controller: withhold,
+                decoration: const InputDecoration(labelText: '本次禁止揭示的词（顿号分隔）'),
+              ),
+            ],
+          ],
+        ),
       ),
     ),
     actions: [
@@ -1223,7 +1265,13 @@ class _InstructionDialogState extends State<_InstructionDialog> {
       FilledButton(
         onPressed: () {
           if (field.text.trim().isNotEmpty) {
-            Navigator.pop(context, field.text.trim());
+            Navigator.pop(context, <String, dynamic>{
+              'instruction': field.text.trim(),
+              if (viewpoint.text.trim().isNotEmpty)
+                'viewpoint': viewpoint.text.trim(),
+              if (withhold.text.trim().isNotEmpty)
+                'withhold': withhold.text.trim(),
+            });
           }
         },
         child: const Text('生成提案'),

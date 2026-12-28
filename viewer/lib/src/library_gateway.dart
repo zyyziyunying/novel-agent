@@ -188,6 +188,36 @@ class ScopedGateway extends HttpLibraryGateway {
     return (data['before'] as String?, readText(data['after']));
   }
 
+  Future<Json> taskDetails(String work, String request, {String? id}) async {
+    final data = await _call('task', query: {'work': work, 'request': request});
+    final snapshot = TaskSnapshot.fromJson(data['snapshot']);
+    if (data['work'] != work ||
+        data['request'] != request ||
+        snapshot.basis.workId != work ||
+        snapshot.data['request'] != request ||
+        id != null && id != snapshot.id) {
+      throw const GatewayFailure('返回的任务来源不匹配。');
+    }
+    return data;
+  }
+
+  Future<Json> inspectPoint(
+    String work,
+    int until,
+    Map<String, String> query,
+  ) async {
+    final data = await _call(
+      'point',
+      query: {...query, 'work': work, 'until': '$until'},
+    );
+    if (data['work'] != work ||
+        data['until'] != until ||
+        data['viewpoint'] != query['viewpoint']) {
+      throw const GatewayFailure('返回的叙事时点或视角不匹配。');
+    }
+    return data;
+  }
+
   Future<Json> summaries(String work, int? until) async {
     final data = await _call(
       'summaries',

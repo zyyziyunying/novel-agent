@@ -100,6 +100,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
     validation = null;
   }
 
+  final briefInstruction = TextEditingController();
   bool generating = false;
   Future<void> _preview(ScopedGateway gateway) async {
     setState(() {
@@ -113,6 +114,8 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
         'library': widget.library.id,
         'document': documentId,
         'version': base,
+        if (briefInstruction.text.trim().isNotEmpty)
+          'instruction': briefInstruction.text.trim(),
       });
       if (!mounted) return;
       if (await previewIntro(context, '资料简介候选 · 仅填入草稿', candidate) && mounted) {
@@ -195,6 +198,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
     title.dispose();
     body.dispose();
     description.dispose();
+    briefInstruction.dispose();
     tags.dispose();
     formScroll.dispose();
     for (final source in sources) {
@@ -288,7 +292,15 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
                     ),
                     const SizedBox(height: 16),
                     if (baseVersionId != null)
-                      if (controller.gateway case final ScopedGateway gateway)
+                      if (controller.gateway
+                          case final ScopedGateway gateway) ...[
+                        TextField(
+                          controller: briefInstruction,
+                          enabled: editable && !stale,
+                          decoration: const InputDecoration(
+                            labelText: '生成简介的要求（可选，不保存）',
+                          ),
+                        ),
                         TextButton.icon(
                           icon: const Icon(Icons.short_text),
                           label: Text(generating ? '生成中…' : '从已保存版本生成简介（不含草稿）'),
@@ -296,6 +308,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
                               ? () => _preview(gateway)
                               : null,
                         ),
+                      ],
                     KnowledgeMetadataEditor(
                       description: description,
                       tags: tags,

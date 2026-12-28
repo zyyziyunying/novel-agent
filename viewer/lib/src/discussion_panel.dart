@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
+import 'task_details.dart';
+
 import 'discussion_dialogs.dart';
 import 'knowledge_details.dart';
 import 'knowledge_metadata.dart';
 import 'library_controller.dart';
+import 'library_gateway.dart';
 
 class DiscussionPanel extends StatefulWidget {
   const DiscussionPanel({
@@ -244,6 +247,12 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
             ExpansionTile(
               title: const Text('查看本轮引用与版本'),
               children: [
+                if (catalog.gateway case final ScopedGateway gateway)
+                  TaskDetails(
+                    gateway: gateway,
+                    work: work.id,
+                    request: turn.requestId,
+                  ),
                 for (final entry in turn.basis.chapterHeads.entries)
                   Align(
                     alignment: Alignment.centerLeft,
