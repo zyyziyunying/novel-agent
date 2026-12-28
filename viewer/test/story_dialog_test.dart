@@ -9,12 +9,15 @@ import 'package:novel_workbench/src/library_controller.dart';
 import 'package:novel_workbench/src/library_gateway.dart';
 import 'package:novel_workbench/src/library_workbench.dart';
 
+import 'knowledge_workbench_test.dart' show seeded;
+
 void main() {
   late List<LibraryCommand> commands;
   late List<Uri> reads;
   Future<void> mount(
     WidgetTester tester, {
     bool withText = false,
+    bool knowledge = false,
     double width = 1440,
   }) async {
     commands = [];
@@ -25,6 +28,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     var revision = 1;
     final plans = <Json>[];
+    final ready = <String>{};
+    String? blurb;
     const evidence = {'text': '交信', 'start': 2, 'end': 4};
     final node = {
       'number': 1,
@@ -95,12 +100,57 @@ void main() {
           case '/v3/resources':
             return ok({
               'resourcesRevision': 0,
-              'libraries': [],
+              'libraries': [
+                if (knowledge) seeded().workspace.libraries.first.toJson(),
+              ],
               'discussions': {},
               'receipts': {},
             });
           case '/v3/chapter':
             return ok({...q, 'body': '🚢交信。'});
+          case '/v3/summaries':
+            return ok({
+              'work': 'a',
+              'until': null,
+              'root': 'book',
+              if (blurb != null) 'blurb': {'text': blurb, 'current': true},
+              'nodes': [
+                for (final (kind, input) in [
+                  ('chapter', null),
+                  ('range', 'chapter'),
+                  ('book', 'range'),
+                ])
+                  {
+                    'kind': kind,
+                    'source': kind,
+                    'inputs': [?input],
+                    'first': 1,
+                    'last': 1,
+                    'rule': 's4',
+                    'status': ready.contains(kind) ? 'ready' : 'missing',
+                    if (input == null) ...{'chapter': 'c', 'version': 'v1'},
+                  },
+              ],
+            });
+          case '/v3/derive':
+            final data = jsonDecode(r.body) as Json;
+            if (data['kind'] == 'document') {
+              expect(data, {
+                'kind': 'document',
+                'library': 'k1',
+                'document': 'd1',
+                'version': 'v2',
+              });
+              return ok({...data, 'text': '模型简介'});
+            }
+            if (data['kind'] == 'summary') {
+              if (data['source'] == 'book') expect(ready, {'chapter', 'range'});
+              ready.add(data['source']);
+            }
+            return ok({
+              ...data,
+              'text': data['kind'] == 'blurb' ? '候选文案' : '进展概述',
+            });
           case '/v3/story':
             return ok({
               'work': 'a',
@@ -127,6 +177,8 @@ void main() {
             final c = LibraryCommand.fromV3(jsonDecode(r.body));
             commands.add(c);
             switch (c.operation) {
+              case 'saveBlurb':
+                blurb = c.payload['text'];
               case 'savePlan':
                 plans.add({
                   'plan': c.payload,
@@ -162,6 +214,11 @@ void main() {
       MaterialApp(home: LibraryWorkbench(controller: controller)),
     );
     await tester.pumpAndSettle();
+    if (knowledge) {
+      await tester.tap(find.byTooltip('管理知识库'));
+      await tester.pumpAndSettle();
+      return;
+    }
     if (width < 1120) {
       await tester.tap(find.byTooltip('知识库与写作助手'));
       await tester.pumpAndSettle();
@@ -176,6 +233,64 @@ void main() {
     await tester.tap(f);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('资料简介仅发送指定版本，拒绝保留手写内容，接受仅更新草稿', (tester) async {
+    await mount(tester, knowledge: true);
+    await tap(tester, '编辑资料');
+    final description = find.byKey(const ValueKey(('description', true)));
+    await tester.enterText(description, '作者草稿');
+    const generate = '从已保存版本生成简介（不含草稿）';
+    await tap(tester, generate);
+    await tap(tester, '拒绝');
+    expect(tester.widget<TextField>(description).controller!.text, '作者草稿');
+    await tap(tester, generate);
+    await tap(tester, '接受简介');
+    expect(tester.widget<TextField>(description).controller!.text, '模型简介');
+    expect(commands, isEmpty);
+    expect(reads.where((r) => r.path == '/v3/chapter'), isEmpty);
+  });
+
+  testWidgets('手动拆解场景卡，保留顺序、转折与上级版本', (tester) async {
+    await mount(tester);
+    await tap(tester, '新建关键点');
+    await tester.enterText(find.byKey(const ValueKey('关键点')), '拆信');
+    await tester.enterText(find.byKey(const ValueKey('预期结果（每行一项）')), '得知秘密');
+    await tap(tester, '保存候选');
+    await tap(tester, '拆信');
+    await tap(tester, '选用此版');
+    await tap(tester, '新建关键点');
+    await tap(tester, '章节关键点');
+    await tap(tester, '场景卡');
+    await tap(tester, '请先选定章节关键点');
+    await tap(tester, '拆信 · 第 1–1 章');
+    await tester.enterText(find.byKey(const ValueKey('关键点')), '核对邮戳');
+    await tester.enterText(find.byKey(const ValueKey('场景顺序')), '2');
+    await tester.enterText(find.byKey(const ValueKey('场景转折')), '日期不对');
+    await tester.enterText(find.byKey(const ValueKey('预期结果（每行一项）')), '发现伪造');
+    await tap(tester, '保存候选');
+    expect(commands.last.payload, containsPair('level', 'scene'));
+    expect(commands.last.payload['order'], 2);
+    expect(commands.last.payload['turn'], '日期不对');
+    expect(commands.last.payload['parent'], commands.first.payload['version']);
+    expect(reads.any((u) => u.path == '/v3/derive'), false);
+  });
+
+  testWidgets('打开摘要零生成，显式补建后预览作品简介，拒绝无写入，接受才保存', (tester) async {
+    await mount(tester, withText: true);
+    await tap(tester, '分层摘要与作品简介');
+    expect(reads.where((r) => r.path == '/v3/derive'), isEmpty);
+    await tap(tester, '按需补建 3 项');
+    expect(find.text('进展概述'), findsOneWidget);
+    expect(reads.where((r) => r.path == '/v3/derive'), hasLength(3));
+    await tap(tester, '从有效作品摘要生成简介候选');
+    await tap(tester, '拒绝');
+    expect(commands, isEmpty);
+    await tap(tester, '从有效作品摘要生成简介候选');
+    await tap(tester, '接受简介');
+    expect(commands.single.operation, 'saveBlurb');
+    expect(commands.single.payload, {'source': 'book', 'text': '候选文案'});
+    expect(find.text('已接受的作品简介'), findsOneWidget);
+  });
 
   testWidgets('空作品规划未来章，保存候选、选择和归档不产生正文请求', (tester) async {
     await mount(tester);

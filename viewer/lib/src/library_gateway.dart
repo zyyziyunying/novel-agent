@@ -148,15 +148,16 @@ class ScopedGateway extends HttpLibraryGateway {
     String name, {
     Map<String, String>? query,
     LibraryCommand? command,
+    Json? request,
   }) async {
     final uri = endpoint.resolve('/v3/$name').replace(queryParameters: query);
     final data = await _request(
-      () => command == null
+      () => command == null && request == null
           ? _client.get(uri, headers: _headers)
           : _client.post(
               uri,
               headers: _headers,
-              body: jsonEncode(command.toV3()),
+              body: jsonEncode(request ?? command!.toV3()),
             ),
       action: command != null,
     );
@@ -185,6 +186,27 @@ class ScopedGateway extends HttpLibraryGateway {
       throw const GatewayFailure('返回的提案不匹配。');
     }
     return (data['before'] as String?, readText(data['after']));
+  }
+
+  Future<Json> summaries(String work, int? until) async {
+    final data = await _call(
+      'summaries',
+      query: {'work': work, if (until != null) 'until': '$until'},
+    );
+    if (data['work'] != work || data['until'] != until) {
+      throw const GatewayFailure('返回的作品或截止章不匹配。');
+    }
+    return data;
+  }
+
+  Future<String> derive(Json request) async {
+    final data = await _call('derive', request: request);
+    if (request.entries.any(
+      (e) => !data.containsKey(e.key) || data[e.key] != e.value,
+    )) {
+      throw const GatewayFailure('摘要来源不匹配。');
+    }
+    return readText(data['text']);
   }
 
   Future<Json> story(String work, int number, {String? node}) async {

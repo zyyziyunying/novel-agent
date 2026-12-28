@@ -5,6 +5,9 @@ import 'connection_settings.dart';
 import 'knowledge_details.dart';
 import 'knowledge_metadata.dart';
 import 'library_controller.dart';
+import 'gateway.dart';
+import 'library_gateway.dart';
+import 'summary_dialog.dart';
 
 void editKnowledge(
   BuildContext context,
@@ -97,6 +100,35 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
     validation = null;
   }
 
+  bool generating = false;
+  Future<void> _preview(ScopedGateway gateway) async {
+    setState(() {
+      generating = true;
+      validation = null;
+    });
+    final base = baseVersionId;
+    try {
+      final candidate = await gateway.derive({
+        'kind': 'document',
+        'library': widget.library.id,
+        'document': documentId,
+        'version': base,
+      });
+      if (!mounted) return;
+      if (await previewIntro(context, '资料简介候选 · 仅填入草稿', candidate) && mounted) {
+        if (stale || base != baseVersionId) {
+          validation = '资料版本已变化，请刷新后重新生成。';
+        } else {
+          description.text = candidate;
+        }
+      }
+    } catch (e) {
+      validation = e is GatewayFailure ? e.message : '无法生成资料简介。';
+    } finally {
+      if (mounted) setState(() => generating = false);
+    }
+  }
+
   Future<void> save() async {
     if (title.text.trim().isEmpty || body.text.trim().isEmpty) {
       setState(() => validation = '资料标题和正文不能为空。');
@@ -175,7 +207,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
-      final editable = !controller.busy && requestId == null;
+      final editable = !generating && !controller.busy && requestId == null;
       final connection = AgentConnectionSettings.maybeOf(context);
       final operationError = controller.errorForWork(associatedWorkId);
       final messages = [
@@ -255,6 +287,15 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
                           : null,
                     ),
                     const SizedBox(height: 16),
+                    if (baseVersionId != null)
+                      if (controller.gateway case final ScopedGateway gateway)
+                        TextButton.icon(
+                          icon: const Icon(Icons.short_text),
+                          label: Text(generating ? '生成中…' : '从已保存版本生成简介（不含草稿）'),
+                          onPressed: editable && !stale
+                              ? () => _preview(gateway)
+                              : null,
+                        ),
                     KnowledgeMetadataEditor(
                       description: description,
                       tags: tags,

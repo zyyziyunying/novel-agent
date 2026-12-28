@@ -3,6 +3,7 @@ import 'package:novel_contracts/novel_contracts.dart';
 
 import 'controller.dart';
 import 'gateway.dart';
+import 'summary_dialog.dart';
 
 class StoryDialog extends StatefulWidget {
   const StoryDialog({
@@ -25,6 +26,12 @@ class _StoryDialogState extends State<StoryDialog> {
   bool writing = false;
   String? error;
   int tab = 0;
+  String? focusPlan;
+  void _go(Json row) {
+    focusPlan = row['plan']['version'];
+    _refresh(at: row['plan']['first']);
+  }
+
   Future<Json> _read() {
     final d = owner.details!;
     return d.gateway.story(d.work, number, node: historical);
@@ -57,6 +64,7 @@ class _StoryDialogState extends State<StoryDialog> {
     if (operation == 'savePlan') {
       draft = failure == null ? null : ChapterPlan.fromJson(payload);
       tab = 0;
+      focusPlan = null;
       if (failure == null) number = payload['first'];
     }
     _refresh();
@@ -69,6 +77,10 @@ class _StoryDialogState extends State<StoryDialog> {
       builder: (_) => _PlanForm(
         plan: plan,
         number: number,
+        selected: {
+          for (final r in data['plans'])
+            if (r['status'] == 'selected') r['plan']['version'] as String,
+        },
         plans: items(
           data['plans'],
           (r) => ChapterPlan.fromJson((r as Json)['plan']),
@@ -210,7 +222,19 @@ class _StoryDialogState extends State<StoryDialog> {
 
   Widget _body(Json data) {
     final chapters = owner.workspace!.chapters;
-    final plans = items(data['plans'], (v) => v as Json);
+    final plans = items(data['plans'], (v) => v as Json).toList();
+    final levels = planLevels.keys.toList();
+    plans.sort((a, b) {
+      final x = a['plan'], y = b['plan'];
+      final order = levels
+          .indexOf(x['level'] ?? 'chapter')
+          .compareTo(levels.indexOf(y['level'] ?? 'chapter'));
+      if (order != 0) return order;
+      return ((x['order'] ?? 0) as int).compareTo(y['order'] ?? 0);
+    });
+    final byVersion = {
+      for (final r in plans) r['plan']['version'] as String: r,
+    };
     final positions = <int>{
       number,
       chapters.length + 1,
@@ -247,7 +271,10 @@ class _StoryDialogState extends State<StoryDialog> {
           onChanged: writing
               ? null
               : (v) {
-                  if (v != null) _refresh(at: v);
+                  if (v != null) {
+                    focusPlan = null;
+                    _refresh(at: v);
+                  }
                 },
         ),
         const SizedBox(height: 8),
@@ -270,6 +297,25 @@ class _StoryDialogState extends State<StoryDialog> {
               ),
           ],
         ),
+        if (!old)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: const Text('分层摘要与作品简介'),
+              onPressed: writing
+                  ? null
+                  : () async {
+                      await showDialog<void>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) =>
+                            SummaryDialog(controller: owner, number: number),
+                      );
+                      if (mounted) _refresh();
+                    },
+            ),
+          ),
         if ((data['history'] as List).isNotEmpty)
           DropdownButtonFormField<String>(
             initialValue: historical ?? '',
@@ -321,8 +367,17 @@ class _StoryDialogState extends State<StoryDialog> {
               onPressed: writing ? null : () => _edit(data, draft),
               child: const Text('继续编辑未保存的规划'),
             ),
+          if (!old && plans.any((r) => r['status'] == 'selected'))
+            _outline(plans),
           if (active.isEmpty) const Text('本章尚无规划，可直接手写。'),
-          for (final p in active) _plan(data, p, node),
+          if (focusPlan != null)
+            TextButton(
+              onPressed: () => setState(() => focusPlan = null),
+              child: const Text('显示本章全部规划'),
+            ),
+          for (final p in active)
+            if (focusPlan == null || p['plan']['version'] == focusPlan)
+              _plan(data, p, node, byVersion),
           if (plans.length != active.length)
             ExpansionTile(
               title: const Text('其他章节与延后目标'),
@@ -333,7 +388,7 @@ class _StoryDialogState extends State<StoryDialog> {
                     subtitle: Text(
                       '第 ${p['plan']['first']} 章 · ${_status[p['status']]}',
                     ),
-                    onTap: () => _refresh(at: p['plan']['first']),
+                    onTap: () => _go(p),
                   ),
               ],
             ),
@@ -400,22 +455,88 @@ class _StoryDialogState extends State<StoryDialog> {
     'unmet': '未实现',
   };
 
-  Widget _plan(Json data, Json row, ChapterNode? node) {
+  Widget _outline(List<Json> plans) {
+    final groups = <int, List<Json>>{};
+    for (final r in plans) {
+      if (r['status'] != 'selected') continue;
+      final p = ChapterPlan.fromJson(r['plan']);
+      final key = switch (p.level) {
+        'book' => -2,
+        'volume' => -1,
+        _ => (p.first - 1) ~/ 10,
+      };
+      (groups[key] ??= []).add(r);
+    }
+    return ExpansionTile(
+      title: const Text('已选规划总览'),
+      subtitle: Text('按起始章分组，进度截至第 $number 章'),
+      children: [
+        for (final k in groups.keys.toList()..sort())
+          ExpansionTile(
+            title: Text(switch (k) {
+              -2 => '全书目标',
+              -1 => '分卷目标',
+              _ => '第 ${10 * k + 1}–${10 * k + 10} 章',
+            }),
+            subtitle: Text(
+              '${groups[k]!.where((r) => r['progress'] == 'complete').length} / ${groups[k]!.length} 项已实现',
+            ),
+            children: [
+              for (final r in groups[k]!)
+                ListTile(
+                  title: Text(r['plan']['title']),
+                  subtitle: Text(
+                    "第 ${r['plan']['first']} 章 · ${_progress[r['progress']]}${r['parentChanged'] == true ? ' · 上级已变更' : ''}",
+                  ),
+                  onTap: writing ? null : () => _go(r),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _plan(
+    Json data,
+    Json row,
+    ChapterNode? node,
+    Map<String, Json> byVersion,
+  ) {
     final p = ChapterPlan.fromJson(row['plan']);
     final links = row['links'] as List;
+    Widget link(String label, Json target) => TextButton(
+      onPressed: writing ? null : () => _go(target),
+      child: Text(
+        "$label · 第 ${target['plan']['first']} 章 · ${target['plan']['title']}${target['parentChanged'] == true ? '（待核对）' : ''}",
+      ),
+    );
     final bound = (data['bound'] as List).contains(p.version);
     final enabled = !writing && historical == null;
     return Card(
       child: ExpansionTile(
-        key: ValueKey(p.version),
+        key: ValueKey((p.version, focusPlan)),
+        initiallyExpanded: focusPlan == p.version,
         title: Text(p.title),
         subtitle: Text(
-          '${_status[row['status']]} · ${_progress[row['progress']]} · 第 ${p.first}–${p.last} 章${bound ? " · 成稿依据" : ""}',
+          '${planLevels[p.level]}${p.level == 'scene' ? ' #${p.order}' : ''} · ${row['parentChanged'] == true ? '上级已变更，待核对 · ' : ''}${_status[row['status']]} · ${_progress[row['progress']]} · 第 ${p.first}–${p.last} 章${bound ? " · 成稿依据" : ""}',
         ),
         childrenPadding: const EdgeInsets.all(12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SelectableText('关键点 ${p.point}\n规划版本 ${p.version}'),
+          if (p.turn.isNotEmpty) Text('转折 · ${p.turn}'),
+          if (row['eventCount'] != null)
+            Text(
+              '截至第 $number 章 · 关联 ${row['eventCount']} 个不同事件 · 缺 ${row['missing'].length} 项结果',
+            ),
+          if (historical == null)
+            if (byVersion[p.parent] case final Json upper) link('原定上级', upper),
+          if (historical == null &&
+              row['parentChanged'] == true &&
+              row['currentParent'] != null)
+            link('当前上级', byVersion[row['currentParent']]!),
+          if (historical == null)
+            for (final id in row['children'] ?? []) link('下级', byVersion[id]!),
           if (p.actors.isNotEmpty) Text('涉及 ${p.actors.join("、")}'),
           if (p.requires.isNotEmpty) Text('前提 · ${p.requires}'),
           if (p.dependencies.isNotEmpty)
@@ -553,7 +674,13 @@ class _StoryDialogState extends State<StoryDialog> {
 }
 
 class _PlanForm extends StatefulWidget {
-  const _PlanForm({required this.number, required this.plans, this.plan});
+  const _PlanForm({
+    required this.number,
+    required this.plans,
+    required this.selected,
+    this.plan,
+  });
+  final Set<String> selected;
   final int number;
   final ChapterPlan? plan;
   final List<ChapterPlan> plans;
@@ -578,11 +705,24 @@ class _PlanFormState extends State<_PlanForm> {
   late final outcomes = TextEditingController(
     text: widget.plan?.outcomes.join('\n'),
   );
+  late String level = widget.plan?.level ?? 'chapter';
+  late String? parent = widget.plan?.parent;
+  late final order = TextEditingController(text: '${widget.plan?.order ?? 1}');
+  late final turn = TextEditingController(text: widget.plan?.turn);
   late final deps = {...?widget.plan?.dependencies};
   String? error;
   @override
   void dispose() {
-    for (final c in [title, actors, first, last, requires, outcomes]) {
+    for (final c in [
+      title,
+      actors,
+      first,
+      last,
+      requires,
+      outcomes,
+      order,
+      turn,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -597,19 +737,32 @@ class _PlanFormState extends State<_PlanForm> {
         .toList();
     try {
       final p = ChapterPlan.fromJson({
+        'level': level,
+        'parent': ?parent,
+        if (level == 'scene') ...{
+          'order': int.parse(order.text),
+          'turn': turn.text,
+        },
         'point': widget.plan?.point ?? 'point-$id',
         'version': 'plan-$id',
         'title': title.text,
         'actors': parts(actors.text, RegExp('[、,，]')),
         'first': int.parse(first.text),
-        'last': int.parse(last.text.isEmpty ? first.text : last.text),
+        'last': int.parse(
+          level == 'scene' || last.text.isEmpty ? first.text : last.text,
+        ),
         'requires': requires.text,
         'outcomes': parts(outcomes.text, '\n'),
         'dependencies': deps.toList(),
       });
+      if (parent != null &&
+          !widget.plans.firstWhere((x) => x.version == parent).accepts(p)) {
+        setState(() => error = '章节位置超出上级范围，请调整章号或上级。');
+        return;
+      }
       Navigator.pop(context, p.toJson());
     } on FormatException {
-      setState(() => error = '请填写关键点和预期结果，检查章号、范围和重复项。');
+      setState(() => error = '请填写关键点和预期结果，检查章号、范围和重复项。场景还需要上级、正整数顺序和转折。');
     }
   }
 
@@ -623,11 +776,62 @@ class _PlanFormState extends State<_PlanForm> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            DropdownButtonFormField<String>(
+              initialValue: level,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: '规划层级'),
+              items: [
+                for (final e in planLevels.entries)
+                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              onChanged: widget.plan != null
+                  ? null
+                  : (v) => setState(() {
+                      level = v!;
+                      parent = null;
+                    }),
+            ),
+            if (level != 'book')
+              DropdownButtonFormField<String>(
+                key: ValueKey(level),
+                initialValue: parent ?? '',
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '所属上级规划'),
+                items: [
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(level == 'scene' ? '请先选定章节关键点' : '无上级'),
+                  ),
+                  for (final p in widget.plans)
+                    if (allowedParents[level]!.contains(p.level) &&
+                        (widget.selected.contains(p.version) ||
+                            parent == p.version))
+                      DropdownMenuItem(
+                        value: p.version,
+                        child: Text(
+                          '${p.title} · 第 ${p.first}–${p.last} 章${widget.selected.contains(p.version) ? "" : "（旧版）"}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                ],
+                onChanged: (v) => setState(() {
+                  parent = v == '' ? null : v;
+                  if (parent != null) {
+                    final p = widget.plans.firstWhere(
+                      (p) => p.version == parent,
+                    );
+                    if (!p.covers(int.tryParse(first.text) ?? 0)) {
+                      first.text = '${p.first}';
+                    }
+                  }
+                }),
+              ),
             for (final (c, label) in [
+              if (level == 'scene') ...[(order, '场景顺序'), (turn, '场景转折')],
               (title, '关键点'),
               (actors, '人物或物件（用顿号分隔）'),
               (first, '目标章号'),
-              (last, '结束章号（单章可留空）'),
+              if (level != 'scene') (last, '结束章号（单章可留空）'),
               (requires, '前置条件'),
               (outcomes, '预期结果（每行一项）'),
             ])
