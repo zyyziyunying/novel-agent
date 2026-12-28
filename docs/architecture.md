@@ -1,6 +1,6 @@
 # 项目架构
 
-更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。开发版以 [S2 历史与按需读写](#030-s2-历史与按需读写)、[S3 规划与章末记忆](architecture/s3.md) 和 [S4 分层规划与摘要](architecture/s4.md) 为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
+更新日期：2026-12-28。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。开发版以 [S2 历史与按需读写](#030-s2-历史与按需读写)、[S3 规划与章末记忆](architecture/s3.md)、[S4 分层规划与摘要](architecture/s4.md) 和 [S5 任务上下文](architecture/s5.md) 为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
 
 ## 包与权威状态
 
