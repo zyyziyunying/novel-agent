@@ -1,0 +1,197 @@
+{
+  "commit": "28dc9d5c616d0f5da5ba251055663e9653fb517a",
+  "sdk": {
+    "dart": "3.13.7",
+    "genkit": "1.0.0",
+    "genkit_openai": "1.0.0",
+    "schemantic": "1.0.0",
+    "openai_dart": "8.1.0"
+  },
+  "inputVersion": "ferry-v1",
+  "templateVersion": "v0.3.0",
+  "schemaVersion": "v0.3.0",
+  "command": {
+    "apiVersion": 2,
+    "requestId": "s1-write",
+    "expectedRevision": 7,
+    "target": {
+      "kind": "work",
+      "workId": "ferry"
+    },
+    "operation": "proposeChapter",
+    "payload": {
+      "instruction": "写林舟登船。"
+    }
+  },
+  "fingerprint": "96953dd5e2404711330e779ebfa5eebae7b41f9cb6fcf469ea5e0b6930603635",
+  "roles": {
+    "plan": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 4096,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "plan",
+      "messagesSha256": "49814fb68b1fdd93060e2669bbf2960d52e3678edb011487b58e46ccdc35b10e"
+    },
+    "selection": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 4096,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 20000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "keys",
+      "messagesSha256": "49ed963213436bec0b950480431bb708d1c16578e28c0dae1c4fbff71d2381f0"
+    },
+    "write": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 8192,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": 90000,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "0244227a9b45acc8991ce8bbf31ef2a6c7c2482e22f58e1d98b9f327873b7db4"
+    },
+    "edit": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 8192,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": 90000,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "453304fbef227d911a26a33935839c7588d15ef36d09d62cee80e8d2131c6367"
+    },
+    "continuity": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 4096,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "review",
+      "messagesSha256": "c6d0bc73213fc51dd60dd9577f8233c7cb6cd8a96ece84db5dadedc6122ba89f"
+    },
+    "style": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 4096,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "review",
+      "messagesSha256": "47f89251074067fcb9271620d98c9bb85988cc91fdc173157c2dccd8dd453bc6"
+    },
+    "memory": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 8192,
+        "inputLimitUnits": 24000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "chapterJson",
+      "schema": "events",
+      "messagesSha256": "74057d0b0d3b5908ed16b9b90cc80f3fd11079218a126bea3627a07d8d65ac6d"
+    },
+    "impactAdvice": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 4096,
+        "inputLimitUnits": 24000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "b28a8c019ea72e816a7f082915beb705efdbd755bb8ac810d2b0fb3b1fa28cae"
+    },
+    "summary": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 2048,
+        "inputLimitUnits": 16000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "d8625e7639489cda11b0d848b69bd07cb0b078b6a075fe76928d641d848cb7cc"
+    },
+    "blurb": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 2048,
+        "inputLimitUnits": 16000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "c702012916332bb65b418dec61c33593dde71cb1366e6ca91cb5563fe1736a91"
+    },
+    "document": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 2048,
+        "inputLimitUnits": 16000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": null,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "c72001f5fd9fd9b18940337b792959d786699dbf5e2e51a90cff5aea04488136"
+    },
+    "discussion": {
+      "parameters": {
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "thinking": "off",
+        "maxOutputTokens": 8192,
+        "inputLimitUnits": 32000,
+        "timeoutMs": 90000
+      },
+      "operationTimeoutMs": 90000,
+      "meter": "systemAndPrompt",
+      "schema": "draft",
+      "messagesSha256": "f2bf8910d44610c5628cf45dfec43f2e322abbc0a7078e9c92e40b246766edd3"
+    }
+  }
+}

@@ -13,3 +13,4 @@ export 'src/summary.dart';
 export 'src/task_snapshot.dart';
 export 'src/impact.dart';
 export 'src/workflow.dart';
+export 'src/model_settings.dart';
