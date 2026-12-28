@@ -192,6 +192,48 @@ class ScopedGateway extends HttpLibraryGateway {
     return (data['before'] as String?, readText(data['after']));
   }
 
+  Future<Json> workflows(
+    String work, {
+    String? task,
+    WorkflowRequest? command,
+  }) async {
+    if (command != null && (command.work != work || command.id != task)) {
+      throw const GatewayFailure('请求不属于当前作品或任务。');
+    }
+    final page = await _call(
+      'workflow',
+      query: command == null ? {'work': work, 'task': ?task} : null,
+      request: command?.data,
+    );
+    if (page['work'] != work ||
+        page['task'] != task ||
+        page['runs'] is! List ||
+        page['count'] is! int ||
+        page['covered'] is! int) {
+      throw const GatewayFailure('创作任务来源不匹配。');
+    }
+    final runs = items(page['runs'], (v) => v as Json);
+    if (task != null &&
+        (runs.length != 1 ||
+            runs.single['id'] != task ||
+            runs.single['request']['work'] != work ||
+            runs.single['request']['id'] != task)) {
+      throw const GatewayFailure('返回的任务与目标不匹配。');
+    }
+    for (final run in runs) {
+      if (!workflowKinds.containsKey(run['kind']) ||
+          run['steps'] is! List ||
+          (run['steps'] as List).any(
+            (s) =>
+                !workflowRoles.containsKey(s['role']) ||
+                !workflowStatuses.containsKey(s['status']),
+          )) {
+        throw const GatewayFailure('创作步骤格式不兼容。');
+      }
+    }
+    return page;
+  }
+
   Future<Json> impact(String work, {String? trial}) async {
     final page = await _call('impact', query: {'work': work, 'trial': ?trial});
     if (page['work'] != work ||

@@ -9,6 +9,7 @@ import 'task_details.dart';
 import 'controller.dart';
 import 'story_dialog.dart';
 import 'impact_dialog.dart';
+import 'workflow_dialog.dart';
 import 'chapter_dialog.dart';
 import 'library_controller.dart';
 import 'library_gateway.dart';
@@ -592,6 +593,23 @@ class _ChapterEditorState extends State<ChapterEditor> {
               icon: const Icon(Icons.auto_fix_high_outlined),
               label: const Text('改写选段'),
             ),
+            if (widget.controller.details != null &&
+                !_body.selection.isCollapsed &&
+                _body.selection.isValid)
+              TextButton(
+                onPressed: enabled && !dirty && !conflict
+                    ? () => showWorkflows(
+                        context,
+                        widget.controller,
+                        selection: {
+                          'chapterId': widget.chapter.id,
+                          'start': _body.selection.start,
+                          'end': _body.selection.end,
+                        },
+                      )
+                    : null,
+                child: const Text('选段改稿与审查'),
+              ),
             if (widget.chapter.versions.length > 1)
               PopupMenuButton<String>(
                 tooltip: '对比历史版本',
@@ -815,6 +833,13 @@ class WorkspaceInspector extends StatelessWidget {
             icon: const Icon(Icons.alt_route),
             label: const Text('影响分析与复查'),
           ),
+          OutlinedButton.icon(
+            onPressed: enabled
+                ? () => showWorkflows(context, controller)
+                : null,
+            icon: const Icon(Icons.account_tree),
+            label: const Text('创作任务与进度'),
+          ),
           for (final reason in blockers)
             Text(
               reason,
@@ -906,6 +931,17 @@ class WorkspaceInspector extends StatelessWidget {
                   Wrap(
                     spacing: 8,
                     children: [
+                      if (controller.details != null)
+                        TextButton(
+                          onPressed: enabled
+                              ? () => showWorkflows(
+                                  context,
+                                  controller,
+                                  proposal: proposal.id,
+                                )
+                              : null,
+                          child: const Text('审查提案'),
+                        ),
                       FilledButton(
                         onPressed: canAccept(proposal)
                             ? () => controller.act('acceptProposal', {
