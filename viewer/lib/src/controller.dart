@@ -12,6 +12,7 @@ class WorkspaceController extends ChangeNotifier {
   String? error;
   bool busy = false;
   NovelCommand? pending;
+  NovelCommand? _inFlightSave;
   NovelCommand? lastConfirmedCommand;
   final Map<String, ({String requestId, String body, String? head})>
   _chapterSaves = {};
@@ -51,6 +52,7 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   Future<void> _submit(NovelCommand command) async {
+    if (command.operation == 'saveChapter') _inFlightSave = command;
     try {
       _apply(await gateway.execute(command));
       _confirm(command);
@@ -65,10 +67,13 @@ class WorkspaceController extends ChangeNotifier {
       }
       pending = failure.uncertain ? command : null;
       rethrow;
+    } finally {
+      _inFlightSave = null;
     }
   }
 
   void _confirm(NovelCommand command) {
+    if (lastConfirmedCommand?.requestId == command.requestId) return;
     lastConfirmedCommand = command;
     if (command.operation != 'saveChapter') return;
     final chapter = workspace!.chapters
@@ -94,9 +99,11 @@ class WorkspaceController extends ChangeNotifier {
   /// Refresh a work-local view without replacing its draft or request state.
   void update(WorkspaceResult result) {
     _apply(result);
-    if (pending != null &&
-        workspace!.receipts.containsKey(pending!.requestId)) {
-      _confirm(pending!);
+    // A catalog refresh can see the save before its own response arrives.
+    // Confirm it before editors compare their drafts to the new baseline.
+    final command = pending ?? _inFlightSave;
+    if (command != null && workspace!.receipts.containsKey(command.requestId)) {
+      _confirm(command);
       pending = null;
       error = null;
     }

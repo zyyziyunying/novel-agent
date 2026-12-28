@@ -444,6 +444,66 @@ void main() {
     expect(gateway.commands.length, 1);
   });
 
+  for (final outcome in ['迟到成功', '迟到超时', '已有外部新版']) {
+    testWidgets('在途保存时撤回到原文，刷新先读到回执仍保留撤回草稿（$outcome）', (tester) async {
+      final delayed = Completer<LibraryResult>();
+      final gateway = FakeLibraryGateway()..response = delayed;
+      await mount(tester, gateway);
+      final original = body(tester).text;
+      final field = find.byKey(const ValueKey('body-chapter-1'));
+      await tester.enterText(field, '已提交的正文');
+      await tester.pump();
+      await tester.tap(find.text('保存正文').first);
+      await tester.pump();
+      final saved = gateway.result();
+      expect(saved.workspace.work('work-a').chapters.first.body, '已提交的正文');
+      await tester.enterText(field, original);
+      await tester.pump();
+      gateway.response = null;
+      final external = outcome == '已有外部新版';
+      if (external) {
+        await gateway.execute(
+          LibraryCommand(
+            requestId: 'external',
+            expectedRevision: saved.workspace.revision,
+            target: CommandTarget.work('work-a'),
+            operation: 'saveChapter',
+            payload: {'chapterId': 'chapter-1', 'body': '其他客户端的新版'},
+          ),
+        );
+      }
+      await tester.tap(find.byTooltip('刷新作品'));
+      await tester.pump();
+      expect(body(tester).text, original);
+      expect(find.text('有未保存草稿'), findsOneWidget);
+      if (outcome == '迟到超时') {
+        delayed.completeError(const GatewayFailure('连接超时', uncertain: true));
+      } else {
+        delayed.complete(saved);
+      }
+      await tester.pumpAndSettle();
+      expect(body(tester).text, original);
+      expect(find.text('有未保存草稿'), findsOneWidget);
+      expect(find.text('重试上次操作'), findsNothing);
+      final conflict = find.text('服务端正文版本已变化，本地草稿已保留。');
+      if (external) {
+        expect(conflict, findsOneWidget);
+        final save = find.widgetWithText(FilledButton, '保存正文').first;
+        expect(tester.widget<FilledButton>(save).onPressed, isNull);
+        expect(
+          gateway.workspace.work('work-a').chapters.first.body,
+          '其他客户端的新版',
+        );
+      } else {
+        expect(conflict, findsNothing);
+        await tester.tap(find.text('保存正文').first);
+        await tester.pumpAndSettle();
+        expect(gateway.workspace.work('work-a').chapters.first.body, original);
+        expect(find.text('有未保存草稿'), findsNothing);
+      }
+    });
+  }
+
   testWidgets('刷新确认在途保存后原连接超时，保留 A 后续草稿并能继续保存 B', (tester) async {
     final delayed = Completer<LibraryResult>();
     final gateway = FakeLibraryGateway()..response = delayed;
