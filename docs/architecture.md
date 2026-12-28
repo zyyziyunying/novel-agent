@@ -147,7 +147,7 @@ M2 已注册上述本地鉴权 HTTP 入口；M6 的外部工具调用复用此�
 
 外部客户端提交资料原文、明确目标、身份与结构化来源，服务不按客户端传入的路径读取本机文件。写入不执行资料中的指令、不自动抓取链接或调用模型；新增与更新经过同一资料操作和去重规则，更新显式提供预期旧版本。相同内容是否另存一份由作者决定，不做隐式内容合并；作品采用资料版本仍是作者的另一操作。
 
-工作台文件导入已按 [SPEC 的 M6 范围调整](../SPEC.md#m6外部资料写入与行为验收) 移出 0.2.0。现有契约仍可记录文件原始来源和 `import` 写入者身份，这些字段不表示已提供文件读取或导入入口。
+工作台文件导入已按 [SPEC 的 M6 范围调整](spec/0.2.0/M6.md) 移出 0.2.0。现有契约仍可记录文件原始来源和 `import` 写入者身份，这些字段不表示已提供文件读取或导入入口。
 
 ### M1 验证依据
 
@@ -266,7 +266,7 @@ Flutter Web 与鉴权本机 HTTP 的演示全链路已核对持续讨论、成�
 
 ## 0.3.0 S1 存储与契约决策
 
-2026-12-28。按 [S1 验收](../SPEC.md#s1-基线契约与正文存储选型)完成[独立原型实测](research/2026-12-28-s1-storage.md)。选用 A。下文约束 S2–S5 的实现，S1 实验期间 Agent 仍读写格式 2 JSON，S2 已切换。
+2026-12-28。按 [S1 验收](spec/0.3.0/S1.md)完成[独立原型实测](research/2026-12-28-s1-storage.md)。选用 A。下文约束 S2–S5 的实现，S1 实验期间 Agent 仍读写格式 2 JSON，S2 已切换。
 
 ### 版本与读写边界
 
@@ -324,7 +324,7 @@ sequenceDiagram
 
 ## 0.3.0 S2 历史与按需读写
 
-2026-12-28 · [阶段范围](../SPEC.md#s2-历史与按需读写) · [存储](../agent/lib/src/sqlite_library.dart) · [提交](../agent/lib/src/sqlite_changes.dart) · [本地 HTTP](../agent/lib/src/local_http.dart) · [工作台网关](../viewer/lib/src/library_gateway.dart)
+2026-12-28 · [阶段范围](spec/0.3.0/S2.md) · [存储](../agent/lib/src/sqlite_library.dart) · [提交](../agent/lib/src/sqlite_changes.dart) · [本地 HTTP](../agent/lib/src/local_http.dart) · [工作台网关](../viewer/lib/src/library_gateway.dart)
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,6 @@
 # Novel Agent Lab
 
-面向小说作者的知识库与写作工作台。作者主导创作，Agent 辅助续写和改稿。采用 Flutter Web、Dart Agent、Genkit Dart 1.0.0 与 DeepSeek 插件。开发版工作台使用版本 3 接口，支持多作品、独立知识库、资料版本采用与持续讨论；[外部工具写入流程](docs/external-write.md) 与 [M7 整体验收](SPEC.md#m7整体验收与发布) 已完成。
+面向小说作者的知识库与写作工作台。作者主导创作，Agent 辅助续写和改稿。采用 Flutter Web、Dart Agent、Genkit Dart 1.0.0 与 DeepSeek 插件。开发版工作台使用版本 3 接口，支持多作品、独立知识库、资料版本采用与持续讨论；[外部工具写入流程](docs/external-write.md) 与 [M7 整体验收](docs/spec/0.2.0/M7.md) 已完成。
 
 软件版本以 [VERSION](VERSION) 为准，当前为 0.2.0，已完成本地发布登记，发布提交由本地注释标签 `v0.2.0` 标识。版本规则见 [版本管理](docs/versioning.md)，变更及格式 1 的兼容影响见 [CHANGELOG](CHANGELOG.md)，实现边界见 [架构说明](docs/architecture.md#030-s2-历史与按需读写)。
 
@@ -123,7 +123,7 @@ Agent／契约测试覆盖格式 2、持久化、无模型 HTTP、事务去重�
 
 | 文档 | 内容 |
 | --- | --- |
-| [SPEC.md](SPEC.md) | 已确认需求、阶段、待决事项与验收 |
+| [SPEC.md](SPEC.md) | 跨版本约束、待决事项及[分阶段规格](docs/spec/0.3.0/README.md)入口 |
 | [版本管理](docs/versioning.md) | 版本来源、检查与发布标签规则 |
 | [CHANGELOG.md](CHANGELOG.md) | 已实现变更与版本基线 |
 | [架构说明](docs/architecture.md) | 包边界、事务、契约与实现限制 |
