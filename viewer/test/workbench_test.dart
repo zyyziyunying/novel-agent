@@ -293,6 +293,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('辅助功能下跨越布局断点后空更新不丢草稿，仍能选段与全选重写', (tester) async {
+    final gateway = FakeGateway();
+    await mount(tester, gateway, size: const Size(1095, 800));
+    final field = find.byKey(const ValueKey('body-chapter-1'));
+    final body = tester.widget<TextField>(field).controller!;
+    const draft = '林舟走上渡口。\n他读到了陈默的名字。\n草稿仍在。';
+    await tester.enterText(field, draft);
+    await tester.pumpAndSettle();
+    final start = draft.indexOf('陈默');
+    final end = draft.indexOf('。', start);
+    const empty = TextEditingValue(
+      selection: TextSelection.collapsed(offset: 0),
+    );
+    for (final selection in [
+      TextSelection.collapsed(offset: draft.length),
+      TextSelection(baseOffset: end, extentOffset: start),
+    ]) {
+      body.selection = selection;
+      await tester.pump();
+      for (final width in [1150.0, 1095.0]) {
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        // Replay the empty platform update observed when the Web editor
+        // regains its accessible input after the viewport changes.
+        tester.testTextInput.updateEditingValue(empty);
+        await tester.pump();
+        expect(body.text, draft);
+        expect(body.selection, selection);
+        expect(find.text('正文不能为空。'), findsNothing);
+      }
+    }
+    final shortened = draft.replaceRange(start, end, '');
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: shortened,
+        selection: TextSelection.collapsed(offset: start),
+      ),
+    );
+    await tester.pump();
+    expect(body.text, shortened);
+    body.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: shortened.length,
+    );
+    await tester.pump();
+    tester.view.physicalSize = const Size(1150, 800);
+    await tester.pumpAndSettle();
+    tester.testTextInput.updateEditingValue(empty);
+    await tester.pump();
+    expect(find.text('正文不能为空。'), findsOneWidget);
+    await tester.enterText(field, '重新输入的草稿。');
+    await tester.pump();
+    expect(body.text, '重新输入的草稿。');
+    expect(gateway.commands, isEmpty);
+  });
+
   testWidgets('选段改稿先显示提案，拒绝后原文保持不变', (tester) async {
     final gateway = FakeGateway();
     await mount(tester, gateway);

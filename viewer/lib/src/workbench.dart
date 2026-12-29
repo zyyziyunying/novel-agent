@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsBinding;
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'task_details.dart';
@@ -508,6 +510,36 @@ class ChapterEditor extends StatefulWidget {
 
 class _ChapterEditorState extends State<ChapterEditor> {
   late final TextEditingController _body;
+  Size? _viewport;
+  bool _checkAfterResize = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    if (_viewport != null && _viewport != size) {
+      _checkAfterResize =
+          _body.selection.isValid && SemanticsBinding.instance.semanticsEnabled;
+    }
+    _viewport = size;
+  }
+
+  // A Web accessibility field can send an empty edit after a resize.
+  // A partial selection or a single line deletion cannot erase a whole draft.
+  late final _resizeGuard = TextInputFormatter.withFunction((old, next) {
+    if (!_checkAfterResize) return next;
+    _checkAfterResize = false;
+    final selection = old.selection;
+    if (next.text.isEmpty &&
+        old.composing.isCollapsed &&
+        selection.isValid &&
+        selection.end - selection.start < old.text.length &&
+        (!selection.isCollapsed || old.text.contains('\n'))) {
+      return old;
+    }
+    return next;
+  });
+
   late String _head;
   late String _original;
   String? _lastSaveId;
@@ -750,6 +782,7 @@ class _ChapterEditorState extends State<ChapterEditor> {
           child: TextField(
             key: ValueKey('body-${widget.chapter.id}'),
             controller: _body,
+            inputFormatters: [_resizeGuard],
             expands: true,
             minLines: null,
             maxLines: null,
