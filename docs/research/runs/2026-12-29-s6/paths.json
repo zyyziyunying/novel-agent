@@ -1,0 +1,302 @@
+{
+  "A": {
+    "initial": "8d09d9ce3259d8180dcab3d6d31c43dee98b788cd936263c7f186942fb7b824f",
+    "request": {
+      "apiVersion": 3,
+      "requestId": "s6-edit",
+      "expectedRevision": 7,
+      "target": {
+        "kind": "work",
+        "workId": "work-a"
+      },
+      "operation": "proposeEdit",
+      "payload": {
+        "chapterId": "c",
+        "instruction": "只替换所选句，用一个与外婆有关的小动作写出不舍，再让阿满答应借出童谣。停在收据，不写出海。只交替换文字，字数按改后全文计。",
+        "start": 19,
+        "end": 40
+      }
+    },
+    "binding": "096a6170e622637fb1249b93e13232aee8f0c265ac39c1fe2008a3ea2b3b7f25",
+    "template": "novel-v030-json-1",
+    "reads": [
+      {
+        "kind": "chapter",
+        "reason": "选段与邻文",
+        "localUnits": 59,
+        "chapterId": "c",
+        "number": 1,
+        "versionId": "version-7",
+        "start": 0,
+        "end": 59
+      },
+      {
+        "kind": "document",
+        "libraryId": "library-a",
+        "documentId": "doc-a",
+        "versionId": "v1",
+        "localUnits": 39,
+        "reason": "模型选中"
+      }
+    ],
+    "attempts": [
+      {
+        "seq": 1,
+        "role": "selection",
+        "attempt": 1,
+        "units": 943,
+        "status": "completed",
+        "reason": null,
+        "input": "be0d428182614f3b5538743a79fc311bbdba7e7075a69f3e36c9574acc2b9271",
+        "wire": "bf1ef53109b9d45aca9a3f0b6628b531d0b9312d320c10a1e38ffeb7b9b1ab41",
+        "parameters": "ada1aed12ac19df25fa444f93e6a46dcad7840481a32037e3a3b9bb8c5179e9b",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 7
+      },
+      {
+        "seq": 2,
+        "role": "edit",
+        "attempt": 1,
+        "units": 1378,
+        "status": "completed",
+        "reason": null,
+        "input": "2be043ca5ce3dff73c9f4e33c1a2a3e50f2abbfbcb0860ff388e6709f880641c",
+        "wire": "386d8791bf6771f9335eadb04a7bef89d7d79e09757c6d341199f6110630085b",
+        "parameters": "c29d7ba74e349d57d5e04be08a53cabdb391e11211b03af86a0921399e182710",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 1
+      }
+    ],
+    "extraRequests": {
+      "completedReplay": 0
+    },
+    "command": "s6-edit",
+    "receipt": {
+      "fingerprint": "cf01a7b1062f15146488bc203996433da3c03320599545d26e659840022d2d1e",
+      "revision": 8,
+      "target": {
+        "kind": "work",
+        "workId": "work-a"
+      }
+    },
+    "proposal": "proposal-8",
+    "candidate": "阿满把空罐递进潮声铺。门帘挂在钩子上。阿满抬起右手，在柜台上方虚虚握了把橹。外婆教她唱到最后一句时总要在这只手背上拍两下，催她换气。她等了片刻，自己在手背上拍足两下，才把那只手摊给掌柜看。“就借那支童谣吧。”收据上，掌柜写的是“借”，不是“当”。",
+    "status": "pending"
+  },
+  "B": {
+    "initial": "8d09d9ce3259d8180dcab3d6d31c43dee98b788cd936263c7f186942fb7b824f",
+    "request": {
+      "work": "work-a",
+      "id": "s6-edit",
+      "revision": 7,
+      "kind": "edit",
+      "options": {
+        "chapterId": "c",
+        "instruction": "只替换所选句，用一个与外婆有关的小动作写出不舍，再让阿满答应借出童谣。停在收据，不写出海。只交替换文字，字数按改后全文计。",
+        "start": 19,
+        "end": 40,
+        "reviews": [
+          "style"
+        ]
+      }
+    },
+    "binding": "c688d2dd742e67be83f4c4cfb75ea924a6ef7326415df380f3b6fb03c7965cbf",
+    "template": "novel-v030-json-1",
+    "reads": [
+      {
+        "kind": "chapter",
+        "reason": "选段与邻文",
+        "localUnits": 59,
+        "chapterId": "c",
+        "number": 1,
+        "versionId": "version-7",
+        "start": 0,
+        "end": 59
+      },
+      {
+        "kind": "document",
+        "libraryId": "library-a",
+        "documentId": "doc-a",
+        "versionId": "v1",
+        "localUnits": 39,
+        "reason": "模型选中"
+      }
+    ],
+    "attempts": [
+      {
+        "seq": 1,
+        "role": "selection",
+        "attempt": 1,
+        "units": 943,
+        "status": "completed",
+        "reason": null,
+        "input": "be0d428182614f3b5538743a79fc311bbdba7e7075a69f3e36c9574acc2b9271",
+        "wire": "bf1ef53109b9d45aca9a3f0b6628b531d0b9312d320c10a1e38ffeb7b9b1ab41",
+        "parameters": "ada1aed12ac19df25fa444f93e6a46dcad7840481a32037e3a3b9bb8c5179e9b",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 1
+      },
+      {
+        "seq": 2,
+        "role": "edit",
+        "attempt": 1,
+        "units": 1378,
+        "status": "completed",
+        "reason": null,
+        "input": "2be043ca5ce3dff73c9f4e33c1a2a3e50f2abbfbcb0860ff388e6709f880641c",
+        "wire": "386d8791bf6771f9335eadb04a7bef89d7d79e09757c6d341199f6110630085b",
+        "parameters": "c29d7ba74e349d57d5e04be08a53cabdb391e11211b03af86a0921399e182710",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 0
+      },
+      {
+        "seq": 3,
+        "role": "style",
+        "attempt": 1,
+        "units": 417,
+        "status": "completed",
+        "reason": null,
+        "input": "7f9849c4a5586d8683c9a2de07cb08cccf7b1c862c7537e692521bcdaa8e698f",
+        "wire": "ac81bff8d605faabca60ec0d6ccd4f5cc4752ed3b9f80b4e0c7c37ae5fbcb4a3",
+        "parameters": "38116c1aef57492a0ef8833e78cab5d3a42285616583c3f3cc9e5565b2da45f7",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 0
+      }
+    ],
+    "extraRequests": {
+      "completedReplay": 0
+    },
+    "command": "workflow-edbea95751b221fa96f923b3fd5f559e2e8122524d6c90f0e5cb7c80994d654e",
+    "receipt": {
+      "fingerprint": "808fab5dbb6349d13d2169b82474102f4b6266ea10f3e1299b599c8fb41ef677",
+      "revision": 8,
+      "target": {
+        "kind": "work",
+        "workId": "work-a"
+      }
+    },
+    "proposal": "proposal-8",
+    "candidate": "阿满把空罐递进潮声铺。门帘挂在钩子上。阿满抬起右手，在柜台上方虚虚握了把橹。外婆教她唱到最后一句时总要在这只手背上拍两下，催她换气。她等了片刻，自己在手背上拍足两下，才把那只手摊给掌柜看。“就借那支童谣吧。”收据上，掌柜写的是“借”，不是“当”。",
+    "status": "pending"
+  },
+  "B-retry": {
+    "initial": "8d09d9ce3259d8180dcab3d6d31c43dee98b788cd936263c7f186942fb7b824f",
+    "request": {
+      "work": "work-a",
+      "id": "s6-edit",
+      "revision": 7,
+      "kind": "edit",
+      "options": {
+        "chapterId": "c",
+        "instruction": "只替换所选句，用一个与外婆有关的小动作写出不舍，再让阿满答应借出童谣。停在收据，不写出海。只交替换文字，字数按改后全文计。",
+        "start": 19,
+        "end": 40,
+        "reviews": [
+          "style"
+        ]
+      }
+    },
+    "binding": "c688d2dd742e67be83f4c4cfb75ea924a6ef7326415df380f3b6fb03c7965cbf",
+    "template": "novel-v030-json-1",
+    "reads": [
+      {
+        "kind": "chapter",
+        "reason": "选段与邻文",
+        "localUnits": 59,
+        "chapterId": "c",
+        "number": 1,
+        "versionId": "version-7",
+        "start": 0,
+        "end": 59
+      },
+      {
+        "kind": "document",
+        "libraryId": "library-a",
+        "documentId": "doc-a",
+        "versionId": "v1",
+        "localUnits": 39,
+        "reason": "模型选中"
+      }
+    ],
+    "attempts": [
+      {
+        "seq": 1,
+        "role": "selection",
+        "attempt": 1,
+        "units": 943,
+        "status": "completed",
+        "reason": null,
+        "input": "be0d428182614f3b5538743a79fc311bbdba7e7075a69f3e36c9574acc2b9271",
+        "wire": "bf1ef53109b9d45aca9a3f0b6628b531d0b9312d320c10a1e38ffeb7b9b1ab41",
+        "parameters": "ada1aed12ac19df25fa444f93e6a46dcad7840481a32037e3a3b9bb8c5179e9b",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 0
+      },
+      {
+        "seq": 2,
+        "role": "edit",
+        "attempt": 1,
+        "units": 1378,
+        "status": "completed",
+        "reason": null,
+        "input": "2be043ca5ce3dff73c9f4e33c1a2a3e50f2abbfbcb0860ff388e6709f880641c",
+        "wire": "386d8791bf6771f9335eadb04a7bef89d7d79e09757c6d341199f6110630085b",
+        "parameters": "c29d7ba74e349d57d5e04be08a53cabdb391e11211b03af86a0921399e182710",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 1
+      },
+      {
+        "seq": 3,
+        "role": "style",
+        "attempt": 1,
+        "units": 417,
+        "status": "failed",
+        "reason": "http_429",
+        "input": "7f9849c4a5586d8683c9a2de07cb08cccf7b1c862c7537e692521bcdaa8e698f",
+        "wire": "ac81bff8d605faabca60ec0d6ccd4f5cc4752ed3b9f80b4e0c7c37ae5fbcb4a3",
+        "parameters": "38116c1aef57492a0ef8833e78cab5d3a42285616583c3f3cc9e5565b2da45f7",
+        "inputTokens": null,
+        "outputTokens": null,
+        "elapsedMs": 2
+      },
+      {
+        "seq": 4,
+        "role": "style",
+        "attempt": 2,
+        "units": 417,
+        "status": "completed",
+        "reason": null,
+        "input": "7f9849c4a5586d8683c9a2de07cb08cccf7b1c862c7537e692521bcdaa8e698f",
+        "wire": "ac81bff8d605faabca60ec0d6ccd4f5cc4752ed3b9f80b4e0c7c37ae5fbcb4a3",
+        "parameters": "38116c1aef57492a0ef8833e78cab5d3a42285616583c3f3cc9e5565b2da45f7",
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "elapsedMs": 1
+      }
+    ],
+    "extraRequests": {
+      "failedReplay": 0,
+      "explicitResume": 1,
+      "completedReplay": 0
+    },
+    "command": "workflow-edbea95751b221fa96f923b3fd5f559e2e8122524d6c90f0e5cb7c80994d654e",
+    "receipt": {
+      "fingerprint": "808fab5dbb6349d13d2169b82474102f4b6266ea10f3e1299b599c8fb41ef677",
+      "revision": 8,
+      "target": {
+        "kind": "work",
+        "workId": "work-a"
+      }
+    },
+    "proposal": "proposal-8",
+    "candidate": "阿满把空罐递进潮声铺。门帘挂在钩子上。阿满抬起右手，在柜台上方虚虚握了把橹。外婆教她唱到最后一句时总要在这只手背上拍两下，催她换气。她等了片刻，自己在手背上拍足两下，才把那只手摊给掌柜看。“就借那支童谣吧。”收据上，掌柜写的是“借”，不是“当”。",
+    "status": "pending"
+  }
+}

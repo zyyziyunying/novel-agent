@@ -165,6 +165,8 @@ python3 -B -m unittest discover -s tool/s5 -v
 
 每次新运行使用新编号。结果在 `.local/evaluations/rehearsal/report.md`。工具用固定虚构稿验证生成、评分、盲评和预算流程，不提供付费入口。正式评测与默认模型选择仍待确认。
 
+[S6 旧架构对照](docs/research/2026-12-29-s6-baseline.md)复用《潮声铺》选段，比较单步命令、固定工作流和审查重试。根目录执行 `dart test agent/test/s6_roles_test.dart agent/test/s6_paths_test.dart -r expanded`，测试自建临时库，无需密钥或作者数据目录。
+
 ## 验证
 
 仓库根目录：

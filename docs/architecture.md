@@ -2,7 +2,7 @@
 
 更新日期 2026-12-29。产品范围与行为要求由 [SPEC.md](../SPEC.md) 维护。前文记录 `prototype_agent.dart` 的 0.1.0 运行边界，M1–M7 记录 0.2.0 的格式 2 设计。0.3.0 以 [S2 历史与按需读写](#030-s2-历史与按需读写)、[S3 规划与章末记忆](architecture/s3.md)、[S4 分层规划与摘要](architecture/s4.md)、[S5 任务上下文](architecture/s5.md)、[S6 双向影响](architecture/s6.md) 和 [S7 多角色工作流](architecture/s7.md) 为准。软件版本与发布规则见 [版本管理](versioning.md)，其版本号独立于下文的数据格式与正文版本。参考本机 `harrypet_flutter/labs/story-pet-agent` 的包分工，未修改该项目或复制其宠物／世界模板业务。
 
-0.4.0 已新增 [S1 角色配置与预览](architecture/model-settings.md)，包括调用职责、继承、冲突处理和 v3 契约。[S2 DeepSeek 适配](architecture/deepseek-adapter.md)已接入模型调用路径。无覆盖时沿用 0.3.0 参数，[S3 任务绑定与格式 4 迁移](architecture/model-bindings.md)已接入。[S4 工作台配置与历史核对](architecture/model-workbench.md)已接入，包含跨页修订校验和异步受理流程。[S5 中文小说离线评测](architecture/evaluation.md)复用角色解析和 Genkit 请求校验，独立保存题库、预算、稿件、盲评和复算证据。下文按交付阶段记录历史设计，当前启动、备份和恢复以 S3 为准。
+0.4.0 已新增 [S1 角色配置与预览](architecture/model-settings.md)，包括调用职责、继承、冲突处理和 v3 契约。[S2 DeepSeek 适配](architecture/deepseek-adapter.md)已接入模型调用路径。无覆盖时沿用 0.3.0 参数，[S3 任务绑定与格式 4 迁移](architecture/model-bindings.md)已接入。[S4 工作台配置与历史核对](architecture/model-workbench.md)已接入，包含跨页修订校验和异步受理流程。[S5 中文小说离线评测](architecture/evaluation.md)复用角色解析和 Genkit 请求校验，独立保存题库、预算、稿件、盲评和复算证据。[S6 对照路径与恢复时序](research/2026-12-29-s6-baseline.md)记录单步命令与固定工作流的调用、回执和显式重试。下文按交付阶段记录历史设计，当前启动、备份和恢复以 S3 为准。
 
 **已认可的演进方向，尚未实现**　[小说版 Codex 总体架构提案](architecture/novel-agent-harness.md)对照知识库 `09964dc`，讨论主创会话、动态子任务与作者写入边界。以下已实现行为仍以各阶段记录为准。
 
