@@ -1,0 +1,50 @@
+588e035 + H3 · 2026-12-29 · 合成数据测试和检查输出摘录
+S6/S7 前置回归（命令见验收报告）
+00:22 +56: All tests passed!
+$ dart test agent/test/harness/h3 -j 1 -r expanded
+00:00 +0: loading agent/test/harness/h3/comparison_test.dart
+00:00 +0: agent/test/harness/h3/comparison_test.dart: 全部适用题次在两个新目录各运行一次，重放无新增，归一化后与独立归档相同
+00:03 +1: agent/test/harness/h3/comparison_test.dart: 墙钟与各题绑定，等待未重叠，旧路径不虚构拆分耗时
+00:03 +2: agent/test/harness/h3/comparison_test.dart: 手算潮声铺选区和整章交叠，429 的第三次未释放，第四次明确重试
+00:03 +3: agent/test/harness/h3/comparison_test.dart: 只看失败组时单位交付开销不可计算
+00:03 +4: agent/test/harness/h3/comparison_test.dart: 复算拒绝删派发
+00:03 +5: agent/test/harness/h3/comparison_test.dart: 复算拒绝复制结算（重新编号）
+00:03 +6: agent/test/harness/h3/comparison_test.dart: 复算拒绝对换路径
+00:03 +7: agent/test/harness/h3/comparison_test.dart: 复算拒绝串换工作稿
+00:03 +8: agent/test/harness/h3/comparison_test.dart: 复算拒绝把中断的未知量记为零
+00:03 +9: agent/test/harness/h3/comparison_test.dart: 复算拒绝丢失一份报告
+00:03 +10: agent/test/harness/h3/comparison_test.dart: 复算拒绝删除工具账
+00:03 +11: agent/test/harness/h3/comparison_test.dart: 同内容不同题次也不能串换整行或删除零委派样例
+00:03 +12: All tests passed!
+$ dart analyze
+Analyzing novel-agent-lab...
+No issues found!
+$ dart run tool/version.dart --check
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+$ dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+02:02 +504: All tests passed!
+$ python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 6.037s
+
+OK
+$ dart run agent/tool/s3_upgrade.dart
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+$ dart run viewer/tool/s4_roundtrip.dart
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用
+$ cd viewer
+$ flutter test --no-pub -r expanded
+00:27 +152: All tests passed!
+$ flutter build web --no-pub --output=../.local/h3/web
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h3/web
+S5、S8.1 旧证据复核摘录
+s5-all-20261229 通过 20 次尝试 10 对可盲评
+s5-resume-20261229 通过 20 次尝试 5 对可盲评
+s5-limit-20261229 通过 1 次尝试 0 对可盲评
+S8.1 browser evidence OK: 47 HTTP requests, 4 local attempts, 18 revisions, 1 save replay
+S8.1 resize retest OK: 16 revisions, replay, manual save, selection edit and restoration
+S8.1 synthetic performance gates passed
+H1 H2 H3 cmp OK
