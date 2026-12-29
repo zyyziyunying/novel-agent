@@ -167,13 +167,17 @@ extension Summaries on SqliteLibrary {
   ).firstOrNull?['content'];
 
   void _saveBlurb(String w, Json j) {
-    if (_tree(w, null).values.lastOrNull?.source != j['source'] ||
+    final root = _tree(w, null).values.lastOrNull;
+    if (root == null ||
+        root.source != j['source'] ||
+        j.containsKey('summaryProduct') &&
+            j['summaryProduct'] != (root.pick ?? root.source) ||
         _content(w, j['source']) == null) {
       throw const LibraryFailure('version_conflict', '作品摘要已变化，请重新预览。');
     }
     _db.execute('INSERT OR REPLACE INTO blurb_picks VALUES(?,?)', [
       w,
-      _tree(w, null).values.last.pick,
+      root.pick,
     ]);
     _db.execute('INSERT OR REPLACE INTO blurbs VALUES(?,?,?)', [
       w,
@@ -195,6 +199,21 @@ extension Summaries on SqliteLibrary {
       throw const FormatException('只有分层摘要支持显式重算');
     }
     final force = request.remove('recompute') == true;
+    // The viewer's “查看” action must never fall through to generation.
+    if (request.containsKey('cachedOnly')) {
+      if (request.remove('cachedOnly') != true ||
+          kind != 'summary' ||
+          force ||
+          data.containsKey('requestId') ||
+          data.containsKey('modelSettings')) {
+        throw const FormatException('只读摘要不能带生成参数');
+      }
+      final work = readText(request['work']);
+      if (_content(work, readText(request['source'])) == null) {
+        throw const LibraryFailure('summary_missing', '未找到有效摘要，请刷新。');
+      }
+      return _derive(request, null, false);
+    }
     String? work;
     if (kind == 'document') {
       object(request, {
@@ -312,7 +331,7 @@ extension Summaries on SqliteLibrary {
           _tree(w, null)[source]?.pick != s.pick) {
         throw conflict;
       }
-      return {...request, 'text': text};
+      return {...request, 'text': text, 'summaryProduct': s.pick ?? source};
     }
     if (kind != 'summary') throw const FormatException('未知摘要操作');
     if (cached != null && !force) {

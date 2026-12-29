@@ -12,7 +12,16 @@ class WorkspaceController extends ChangeNotifier {
   WorkDetails? details;
   Future<String?> Function(String operation, Json payload, int revision)?
   submitStory;
+  Future<String?> Function(
+    String operation,
+    Json payload,
+    int revision,
+    GenerationSettings settings,
+  )?
+  submitConfiguredMemory;
   Future<bool> Function(Iterable<String>)? openChapters;
+  GenerationSettings? _commandSettings;
+  GenerationSettings? get commandSettings => _commandSettings;
   bool isEmpty(Chapter chapter) =>
       details?.empty.contains(chapter.id) ?? chapter.body.trim().isEmpty;
   String provider = '';
@@ -40,7 +49,11 @@ class WorkspaceController extends ChangeNotifier {
     }
   });
 
-  Future<bool> act(String operation, [Json payload = const {}]) async {
+  Future<bool> act(
+    String operation, [
+    Json payload = const {},
+    GenerationSettings? settings,
+  ]) async {
     if (busy || workspace == null || pending != null) return false;
     return _run(() async {
       final command = NovelCommand(
@@ -49,6 +62,7 @@ class WorkspaceController extends ChangeNotifier {
         operation: operation,
         payload: payload,
       );
+      _commandSettings = settings;
       await _submit(command);
     });
   }
@@ -75,6 +89,7 @@ class WorkspaceController extends ChangeNotifier {
       pending = failure.uncertain ? command : null;
       rethrow;
     } finally {
+      if (pending == null) _commandSettings = null;
       _inFlightSave = null;
     }
   }

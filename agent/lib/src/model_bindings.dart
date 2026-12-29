@@ -246,6 +246,61 @@ extension ModelBindings on SqliteLibrary {
     return session.run(invoke);
   }
 
+  // Only page through metadata. Inputs, manuscript and parameter snapshots
+  // stay behind the explicitly scoped details endpoint.
+  Json modelHistory(String? work, {String? before}) {
+    _requireWork(work);
+    final cursor = before == null
+        ? null
+        : _db.select(
+            'SELECT rowid FROM model_bindings WHERE id=? AND work IS ?',
+            [before, work],
+          ).firstOrNull?['rowid'];
+    if (before != null && cursor == null) {
+      throw const LibraryFailure('target_missing', '历史游标与作品不匹配。');
+    }
+    final rows = _db.select(
+      '''
+      SELECT id,work,kind,created,provider,result IS NOT NULL AS hasResult
+      FROM model_bindings WHERE work IS ? AND (? IS NULL OR rowid < ?)
+      ORDER BY rowid DESC LIMIT 31
+    ''',
+      [work, cursor, cursor],
+    );
+    return {
+      'work': work,
+      'records': [
+        for (final row in rows.take(30))
+          {
+            ...row,
+            'attempts': [
+              for (final a in _db.select(
+                'SELECT role,status FROM model_attempts WHERE binding=? ORDER BY seq',
+                [row['id']],
+              ))
+                {...a},
+            ],
+          },
+      ],
+      'before': rows.length > 30 ? rows[29]['id'] : null,
+    };
+  }
+
+  // A failed discussion may be retried after a full page reload. Recover
+  // the original v3 envelope, including any one-turn preview identity.
+  Json modelCommand(String work, String request) {
+    _requireWork(work);
+    final row = _binding(_bindingId('command', request));
+    if (row != null && row['work'] != work) {
+      throw const LibraryFailure('target_missing', '该请求不属于当前作品。');
+    }
+    return {
+      'work': work,
+      'request': request,
+      'command': row == null ? null : _readFlow(row['request']),
+    };
+  }
+
   Json bindingDetails(String id, {String? work, bool inputs = false}) {
     final row = _binding(id);
     if (row == null || row['work'] != work) {
@@ -434,6 +489,20 @@ extension ModelBindings on SqliteLibrary {
 }
 
 extension DerivedRequests on SqliteLibrary {
+  Json derivedReceipt(String? work, String request) {
+    final id = _bindingId('derived', request);
+    final row = _binding(id);
+    if (row == null || row['work'] != work) {
+      throw const LibraryFailure('target_missing', '当前范围尚无此请求的记录。');
+    }
+    return {
+      'work': work,
+      'requestId': request,
+      'bindingId': id,
+      'result': row['result'] == null ? null : _readFlow(row['result']),
+    };
+  }
+
   // Legacy derive/advice calls had no request ID. They still use source cache
   // semantics. Supplying an ID also makes a lost response replayable.
   Future<Json> _derivedRequest(

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'library_controller.dart';
+import 'library_gateway.dart';
+import 'model_controls.dart';
+import 'model_settings_dialog.dart';
 import 'knowledge_panel.dart';
 import 'workbench.dart';
 import 'discussion_panel.dart';
@@ -14,14 +17,64 @@ class LibraryWorkbench extends StatelessWidget {
     listenable: controller,
     builder: (context, _) {
       final workspace = controller.workspace;
+      final compact = MediaQuery.sizeOf(context).width < 640;
+      final scoped = controller.gateway is ScopedGateway && workspace != null
+          ? controller.gateway as ScopedGateway
+          : null;
+      final selected = controller.selectedId;
+      final title = workspace?.works
+          .where((w) => w.id == selected)
+          .firstOrNull
+          ?.title;
+      final demo = controller.provider?.startsWith('fixture/') == true;
       final connection = AgentConnectionSettings.maybeOf(context);
       final errorWork = workspace?.works
           .where((work) => work.id == controller.errorWorkId)
           .firstOrNull;
       return Scaffold(
         appBar: AppBar(
-          title: const Text('小说工作台'),
+          title: Text(
+            compact && scoped != null ? (demo ? '工作台 · 演示' : '工作台') : '小说工作台',
+            style: compact ? Theme.of(context).textTheme.titleMedium : null,
+          ),
+          titleSpacing: compact ? 10 : null,
           actions: [
+            if (scoped != null) ...[
+              if (!compact)
+                TextButton.icon(
+                  icon: const Icon(Icons.tune),
+                  label: const Text('模型设置'),
+                  onPressed: () => showModelSettings(
+                    context,
+                    scoped,
+                    work: selected,
+                    title: title,
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: '模型设置',
+                  icon: const Icon(Icons.tune),
+                  onPressed: () => showModelSettings(
+                    context,
+                    scoped,
+                    work: selected,
+                    title: title,
+                  ),
+                ),
+              IconButton(
+                tooltip: '模型调用记录',
+                icon: const Icon(Icons.manage_search),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => ModelRecordsDialog(
+                    gateway: scoped,
+                    work: selected,
+                    title: title,
+                  ),
+                ),
+              ),
+            ],
             if (connection != null)
               IconButton(
                 tooltip: '连接设置',
@@ -50,7 +103,7 @@ class LibraryWorkbench extends StatelessWidget {
                     : Icons.library_books,
               ),
             ),
-            if (controller.provider != null)
+            if (controller.provider != null && (!compact || scoped == null))
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Center(

@@ -5,6 +5,7 @@ import 'package:novel_contracts/novel_contracts.dart';
 
 import 'library_gateway.dart';
 import 'gateway.dart';
+import 'model_history_dialog.dart';
 
 class TaskDetails extends StatelessWidget {
   const TaskDetails({
@@ -65,6 +66,19 @@ class TaskDetails extends StatelessWidget {
     final inputs = generation['input'];
     return ListView(
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showModelHistory(
+              context,
+              gateway,
+              work: work,
+              bindingId: data['bindingId'],
+            ),
+            icon: const Icon(Icons.history),
+            label: const Text('查看模型调用详情'),
+          ),
+        ),
         Text(
           '截至第 ${s['until']} 章 · ${inputs['viewpoint'] ?? '作者视角'} · ${s['provider']}',
         ),
@@ -107,7 +121,7 @@ class TaskDetails extends StatelessWidget {
               title: Text('$name · ${step['units']} UTF-16'),
               children: [
                 if ((step['usage'] as Map).isNotEmpty)
-                  Text('用量 ${step['usage']}'),
+                  Text(_tokens(step['usage'])),
                 SelectableText(
                   const JsonEncoder.withIndent('  ').convert(step['input']),
                 ),
@@ -119,7 +133,7 @@ class TaskDetails extends StatelessWidget {
                 ? '未收到结果'
                 : (a['usage'] as Map).isEmpty
                 ? '未返回用量'
-                : a['usage']}',
+                : _tokens(a['usage'])}',
           ),
         ExpansionTile(
           title: const Text('快照与完整校验来源'),
@@ -133,6 +147,9 @@ class TaskDetails extends StatelessWidget {
       ],
     );
   }
+
+  String _tokens(Map usage) =>
+      '输入 ${usage['inputTokens'] ?? '未知'} · 输出 ${usage['outputTokens'] ?? '未知'} token';
 }
 
 class PointQuery extends StatefulWidget {

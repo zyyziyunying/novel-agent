@@ -76,9 +76,9 @@ Json _usage(Object? raw, String model) {
       (prompt is Json ? _count(prompt['cached_tokens']) : null);
   final input = _count(raw['prompt_tokens']),
       generated = _count(raw['completion_tokens']);
-  final (hit, miss, out) = model == _flash ? (0.04, 2, 8) : (0.30, 9, 27);
+  final rate = referenceRates[model];
   final canEstimate =
-      (model == _flash || model == _pro) &&
+      rate != null &&
       input != null &&
       generated != null &&
       (cached == null || cached <= input);
@@ -87,11 +87,11 @@ Json _usage(Object? raw, String model) {
     'outputTokens': ?generated,
     if (canEstimate) ...{
       'currency': 'CNY',
-      'priceVersion': 'deepseek-peak-2026-12-28',
+      'priceVersion': referencePriceVersion,
       'estimatedCost':
-          ((cached ?? 0) * hit +
-              (input - (cached ?? 0)) * miss +
-              generated * out) /
+          ((cached ?? 0) * rate.hit +
+              (input - (cached ?? 0)) * rate.miss +
+              generated * rate.output) /
           1000000,
     },
     'totalTokens': ?_count(raw['total_tokens']),

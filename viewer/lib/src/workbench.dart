@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'task_details.dart';
+import 'model_controls.dart';
 
 import 'controller.dart';
 import 'story_dialog.dart';
@@ -775,6 +776,15 @@ class _ChapterEditorState extends State<ChapterEditor> {
       '改写选段',
       '按我的要求改写所选段落，保持选段外的正文和已有设定一致。',
       scoped: widget.controller.details != null,
+      details: widget.controller.details,
+      kind: 'edit',
+      submit: (data, settings) => widget.controller.act('proposeEdit', {
+        'chapterId': widget.chapter.id,
+        'start': selection.start,
+        'end': selection.end,
+        ...data,
+      }, settings),
+      owner: widget.controller,
     );
     if (instruction == null || !mounted) return;
     await widget.controller.act('proposeEdit', {
@@ -783,6 +793,53 @@ class _ChapterEditorState extends State<ChapterEditor> {
       'end': selection.end,
       ...instruction,
     });
+  }
+}
+
+class _MemoryButton extends StatefulWidget {
+  const _MemoryButton({
+    super.key,
+    required this.controller,
+    required this.enabled,
+  });
+  final WorkspaceController controller;
+  final bool enabled;
+  @override
+  State<_MemoryButton> createState() => _MemoryButtonState();
+}
+
+class _MemoryButtonState extends State<_MemoryButton> {
+  GenerationSettings? settings;
+  @override
+  Widget build(BuildContext context) {
+    final owner = widget.controller, details = owner.details!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          onPressed: !widget.enabled
+              ? null
+              : () async {
+                  final ok = await owner.act('rebuildMemory', {}, settings);
+                  if (mounted && (ok || owner.pending != null)) {
+                    setState(() => settings = null);
+                  }
+                },
+          child: const Text('补建缺失记忆'),
+        ),
+        if (widget.enabled)
+          ModelOptions(
+            gateway: details.gateway,
+            work: details.work,
+            kind: 'memory',
+            label: '补建参数预览',
+            note:
+                '最多 ${owner.workspace!.chapters.length - details.covered} 章，能复用的章节不会再次提取。',
+            value: settings,
+            onChanged: (v) => setState(() => settings = v),
+          ),
+      ],
+    );
   }
 }
 
@@ -870,6 +927,10 @@ class WorkspaceInspector extends StatelessWidget {
                         ? '根据知识库中的设定起草第一章。请补充故事类型、主角和开篇场景。'
                         : '根据已有正文和知识库续写下一章，遵守人物的知情范围。',
                     scoped: controller.details != null,
+                    details: controller.details,
+                    submit: (data, settings) =>
+                        controller.act('proposeChapter', data, settings),
+                    owner: controller,
                   );
                   if (instruction != null) {
                     await controller.act('proposeChapter', {...instruction});
@@ -880,15 +941,19 @@ class WorkspaceInspector extends StatelessWidget {
           label: Text(workspace.chapters.isEmpty ? '起草第一章' : '起草下一章'),
         ),
         if (hasEmptyChapter) const Text('请先填写并保存空白章节，再重建记忆或起草下一章。'),
-        OutlinedButton(
-          onPressed:
-              enabled &&
-                  !hasEmptyChapter &&
-                  (controller.details == null || !memoryFresh)
-              ? () => controller.act('rebuildMemory')
-              : null,
-          child: Text(controller.details == null ? '重建记忆' : '补建缺失记忆'),
-        ),
+        if (controller.details == null)
+          OutlinedButton(
+            onPressed: enabled && !hasEmptyChapter
+                ? () => controller.act('rebuildMemory')
+                : null,
+            child: const Text('重建记忆'),
+          )
+        else
+          _MemoryButton(
+            key: ObjectKey(controller),
+            controller: controller,
+            enabled: enabled && !hasEmptyChapter && !memoryFresh,
+          ),
         if (needsReview)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -1258,10 +1323,22 @@ Future<Json?> askInstruction(
   String title,
   String initial, {
   bool scoped = false,
+  WorkDetails? details,
+  String kind = 'write',
+  WorkspaceController? owner,
+  Future<bool> Function(Json, GenerationSettings?)? submit,
 }) => showDialog<Json>(
   context: context,
-  builder: (_) =>
-      _InstructionDialog(title: title, initial: initial, scoped: scoped),
+  barrierDismissible: details == null,
+  builder: (_) => _InstructionDialog(
+    title: title,
+    initial: initial,
+    scoped: scoped,
+    details: details,
+    kind: kind,
+    submit: submit,
+    owner: owner,
+  ),
 );
 
 class _InstructionDialog extends StatefulWidget {
@@ -1269,7 +1346,15 @@ class _InstructionDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.scoped,
+    required this.kind,
+    this.details,
+    this.submit,
+    this.owner,
   });
+  final WorkDetails? details;
+  final WorkspaceController? owner;
+  final String kind;
+  final Future<bool> Function(Json, GenerationSettings?)? submit;
   final bool scoped;
   final String title;
   final String initial;
@@ -1278,6 +1363,9 @@ class _InstructionDialog extends StatefulWidget {
 }
 
 class _InstructionDialogState extends State<_InstructionDialog> {
+  GenerationSettings? settings;
+  bool sending = false;
+  String? error;
   late final TextEditingController field;
   final viewpoint = TextEditingController(), withhold = TextEditingController();
   @override
@@ -1304,8 +1392,27 @@ class _InstructionDialogState extends State<_InstructionDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.scoped) const Text('使用已保存版本。未保存草稿不发送。'),
+            if (widget.details case final details?)
+              ModelOptions(
+                gateway: details.gateway,
+                work: details.work,
+                kind: widget.kind,
+                enabled: !sending,
+                value: settings,
+                onChanged: (v) => setState(() {
+                  settings = v;
+                  error = null;
+                }),
+              ),
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (sending) const LinearProgressIndicator(),
             TextField(
               controller: field,
+              readOnly: sending,
               minLines: 3,
               maxLines: 6,
               autofocus: true,
@@ -1314,10 +1421,12 @@ class _InstructionDialogState extends State<_InstructionDialog> {
             if (widget.scoped) ...[
               TextField(
                 controller: viewpoint,
+                readOnly: sending,
                 decoration: const InputDecoration(labelText: '人物视角（可选）'),
               ),
               TextField(
                 controller: withhold,
+                readOnly: sending,
                 decoration: const InputDecoration(labelText: '本次禁止揭示的词（顿号分隔）'),
               ),
             ],
@@ -1327,22 +1436,39 @@ class _InstructionDialogState extends State<_InstructionDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: sending ? null : () => Navigator.pop(context),
         child: const Text('取消'),
       ),
       FilledButton(
-        onPressed: () {
-          if (field.text.trim().isNotEmpty) {
-            Navigator.pop(context, <String, dynamic>{
-              'instruction': field.text.trim(),
-              if (viewpoint.text.trim().isNotEmpty)
-                'viewpoint': viewpoint.text.trim(),
-              if (withhold.text.trim().isNotEmpty)
-                'withhold': withhold.text.trim(),
-            });
-          }
-        },
-        child: const Text('生成提案'),
+        onPressed: sending
+            ? null
+            : () async {
+                if (field.text.trim().isNotEmpty) {
+                  final data = <String, dynamic>{
+                    'instruction': field.text.trim(),
+                    if (viewpoint.text.trim().isNotEmpty)
+                      'viewpoint': viewpoint.text.trim(),
+                    if (withhold.text.trim().isNotEmpty)
+                      'withhold': withhold.text.trim(),
+                  };
+                  if (widget.details == null || widget.submit == null) {
+                    Navigator.pop(context, data);
+                    return;
+                  }
+                  setState(() => sending = true);
+                  final ok = await widget.submit!(data, settings);
+                  if (!context.mounted) return;
+                  if (ok || widget.owner?.pending != null) {
+                    Navigator.pop(context);
+                  } else {
+                    setState(() {
+                      sending = false;
+                      error = widget.owner?.error ?? '未能提交，请核对参数和输入。';
+                    });
+                  }
+                }
+              },
+        child: Text(sending ? '生成中…' : '生成提案'),
       ),
     ],
   );

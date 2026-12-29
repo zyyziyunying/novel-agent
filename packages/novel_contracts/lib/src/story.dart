@@ -115,7 +115,10 @@ const storyOperations = {
 void validateStoryCommand(String operation, Json payload) {
   switch (operation) {
     case 'saveBlurb':
-      object(payload, {'source', 'text'});
+      objectWithOptional(payload, {'source', 'text'}, {'summaryProduct'});
+      if (payload.containsKey('summaryProduct')) {
+        identifier(payload['summaryProduct']);
+      }
       identifier(payload['source']);
       readText(payload['text']);
     case 'savePlan':

@@ -3,6 +3,8 @@ import 'package:novel_contracts/novel_contracts.dart';
 
 import 'controller.dart';
 import 'gateway.dart';
+import 'model_controls.dart';
+import 'model_history_dialog.dart';
 
 Future<bool> previewIntro(BuildContext context, String title, String text) =>
     showDialog<bool>(
@@ -39,6 +41,8 @@ class _SummaryDialogState extends State<SummaryDialog> {
   late final details = widget.controller.details!;
   Map<String, SummaryScope> index = {};
   Json? page;
+  GenerationSettings? summarySettings, blurbSettings;
+  String? blurbBinding, blurbProduct;
   String? selected, text, error, busy;
   late bool limited =
       widget.number < widget.controller.workspace!.chapters.length;
@@ -101,13 +105,59 @@ class _SummaryDialogState extends State<SummaryDialog> {
     yield s;
   }
 
-  Future<String> _read(String source, {String kind = 'summary'}) =>
-      details.gateway.derive({
-        'work': details.work,
-        'kind': kind,
-        'source': source,
-        'until': until,
-      });
+  Future<String> _read(
+    String source, {
+    String kind = 'summary',
+    bool cachedOnly = false,
+    bool recompute = false,
+  }) async {
+    final result = await details.gateway.deriveResult(
+      {'work': details.work, 'kind': kind, 'source': source, 'until': until},
+      settings: cachedOnly
+          ? null
+          : kind == 'summary'
+          ? summarySettings
+          : blurbSettings,
+      cachedOnly: cachedOnly,
+      recompute: recompute,
+    );
+    if (kind == 'blurb') {
+      blurbSettings = null;
+      blurbBinding = result['bindingId'];
+      blurbProduct = result['summaryProduct'];
+    }
+    return result['text'];
+  }
+
+  Future<void> _redo(SummaryScope scope) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('重新生成这份摘要？'),
+        content: Text(
+          '${_label(scope)}将调用一次模型。成功后切换到新摘要，依赖原摘要的上级摘要需更新。旧结果和已保存简介会保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认重算'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await _run(() async {
+      final result = await _read(scope.source, recompute: true);
+      summarySettings = null;
+      if (!mounted) return;
+      await _load();
+      if (selected == scope.source) text = result;
+    });
+  }
 
   Future<void> _generate(
     SummaryScope target,
@@ -121,8 +171,9 @@ class _SummaryDialogState extends State<SummaryDialog> {
     }
     if (!mounted) return;
     if (result == null) {
-      result = await _read(target.source);
+      result = await _read(target.source, cachedOnly: true);
     } else {
+      summarySettings = null;
       await _load();
     }
     if (selected == target.source) text = result;
@@ -138,6 +189,7 @@ class _SummaryDialogState extends State<SummaryDialog> {
     final failure = await widget.controller.submitStory!('saveBlurb', {
       'source': s.source,
       'text': candidate,
+      'summaryProduct': ?blurbProduct,
     }, page!['revision']);
     if (failure != null) throw GatewayFailure(failure);
     await _load();
@@ -167,6 +219,7 @@ class _SummaryDialogState extends State<SummaryDialog> {
 
   void _select(String? id) => setState(() {
     selected = id;
+    blurbSettings = summarySettings = null;
     text = null;
     error = null;
   });
@@ -199,6 +252,7 @@ class _SummaryDialogState extends State<SummaryDialog> {
                   ? null
                   : (v) => _run(() async {
                       limited = v;
+                      blurbSettings = summarySettings = null;
                       selected = null;
                       await _load();
                     }),
@@ -231,12 +285,45 @@ class _SummaryDialogState extends State<SummaryDialog> {
                       Text('${_label(v)} · ${_status(v)}'),
                   ],
                 ),
+              ModelOptions(
+                gateway: details.gateway,
+                work: details.work,
+                kind: 'summary',
+                enabled: enabled,
+                value: summarySettings,
+                label: '摘要参数预览',
+                note: s.ready
+                    ? '查看有效摘要不会调用模型。显式重算会调用一次。'
+                    : '当前范围待补建 ${pending.length} 项，命中已有结果时跳过调用。',
+                onChanged: (v) => setState(() => summarySettings = v),
+              ),
               FilledButton.tonal(
                 onPressed: enabled
                     ? () => _run(() => _generate(s, pending))
                     : null,
                 child: Text(s.ready ? '查看有效摘要' : '按需补建 ${pending.length} 项'),
               ),
+              if (s.ready)
+                Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: enabled
+                          ? () => showModelHistory(
+                              context,
+                              details.gateway,
+                              work: details.work,
+                              bindingId:
+                                  page?['origins']?[s.source]?['binding'],
+                            )
+                          : null,
+                      child: const Text('摘要生成来源'),
+                    ),
+                    TextButton(
+                      onPressed: enabled ? () => _redo(s) : null,
+                      child: const Text('用当前参数重算'),
+                    ),
+                  ],
+                ),
               if (text != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
@@ -262,6 +349,25 @@ class _SummaryDialogState extends State<SummaryDialog> {
                   Text(blurb['current'] ? '已接受的作品简介' : '作品简介 · 来源已变化，请核对'),
                   SelectableText(blurb['text']),
                 ],
+                ModelOptions(
+                  gateway: details.gateway,
+                  work: details.work,
+                  kind: 'blurb',
+                  enabled: enabled,
+                  value: blurbSettings,
+                  label: '作品简介参数预览',
+                  onChanged: (v) => setState(() => blurbSettings = v),
+                ),
+                if (blurbBinding != null)
+                  TextButton(
+                    onPressed: () => showModelHistory(
+                      context,
+                      details.gateway,
+                      work: details.work,
+                      bindingId: blurbBinding,
+                    ),
+                    child: const Text('上次简介调用详情'),
+                  ),
                 TextButton(
                   onPressed: enabled && s.ready
                       ? () => _run(() => _blurb(s))

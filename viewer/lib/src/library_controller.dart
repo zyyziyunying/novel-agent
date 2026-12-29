@@ -174,8 +174,9 @@ class LibraryController extends ChangeNotifier {
   Future<bool> _catalog(
     String operation,
     CommandTarget target,
-    Json payload,
-  ) async {
+    Json payload, {
+    GenerationSettings? settings,
+  }) async {
     if (!canChangeCatalog || workspace == null) return false;
     return _run(() async {
       await _submit(
@@ -183,6 +184,7 @@ class LibraryController extends ChangeNotifier {
           requestId: '$_session-${++_sequence}',
           expectedRevision: workspace!.revision,
           target: target,
+          modelSettings: settings,
           operation: operation,
           payload: payload,
         ),
@@ -271,6 +273,17 @@ class LibraryController extends ChangeNotifier {
         );
         return ok ? null : error ?? '另有未确认的操作，请先刷新或重试。';
       };
+      controller.submitConfiguredMemory =
+          (operation, payload, revision, settings) async {
+            if (workspace!.revision != revision) return '工作区版本已变化，请刷新。';
+            final ok = await _catalog(
+              operation,
+              CommandTarget.work(work.id),
+              payload,
+              settings: settings,
+            );
+            return ok ? null : error ?? '请核对未完成的操作。';
+          };
       controller.openChapters = (ids) async {
         final transport = gateway;
         if (transport is! ScopedGateway) return true;
@@ -339,6 +352,7 @@ class _WorkGateway implements NovelGateway {
       target: CommandTarget.work(workId),
       operation: command.operation,
       payload: command.payload,
+      modelSettings: catalog.controllerFor(workId).commandSettings,
     );
     catalog._apply(await catalog.gateway.execute(bound));
     return _view();

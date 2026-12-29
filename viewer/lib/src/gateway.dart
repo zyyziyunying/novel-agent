@@ -5,7 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:novel_contracts/novel_contracts.dart';
 
 class GatewayFailure implements Exception {
-  const GatewayFailure(this.message, {this.uncertain = false});
+  const GatewayFailure(this.message, {this.uncertain = false, this.code});
+  final String? code;
   final String message;
   final bool uncertain;
 }

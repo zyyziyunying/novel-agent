@@ -4,6 +4,7 @@ class DiscussionRequestState {
   bool busy = false;
   String? error;
   LibraryCommand? pending;
+  GenerationSettings? nextSettings;
 }
 
 String discussionFailure(String? code) => switch (code) {
@@ -82,9 +83,10 @@ extension DiscussionActions on LibraryController {
         discussionId: discussionId,
       ),
       operation: 'sendDiscussionMessage',
+      modelSettings: discussionState(workId, discussionId).nextSettings,
       payload: {'messageId': newKnowledgeId('message'), 'body': body},
     );
-    return _runDiscussion(command);
+    return _runDiscussion(command, newTurn: true);
   }
 
   Future<bool> retryDiscussion(
@@ -126,7 +128,10 @@ extension DiscussionActions on LibraryController {
       .where((t) => t.requestId == command.requestId)
       .firstOrNull;
 
-  Future<bool> _runDiscussion(LibraryCommand command) async {
+  Future<bool> _runDiscussion(
+    LibraryCommand command, {
+    bool newTurn = false,
+  }) async {
     final state = discussionState(
       command.target.workId!,
       command.target.discussionId!,
@@ -141,6 +146,24 @@ extension DiscussionActions on LibraryController {
     state.error = null;
     _changed();
     try {
+      if (!newTurn && state.pending == null && gateway is ScopedGateway) {
+        final original = await (gateway as ScopedGateway).modelRequest(
+          command.target.workId!,
+          command.requestId,
+        );
+        if (original != null) {
+          final stored = LibraryCommand.fromV3(original);
+          if (stored.operation != command.operation ||
+              stored.requestId != command.requestId ||
+              stored.target.workId != command.target.workId ||
+              stored.target.discussionId != command.target.discussionId ||
+              stored.payload['body'] != command.payload['body'] ||
+              stored.payload['messageId'] != command.payload['messageId']) {
+            throw const GatewayFailure('本轮身份不一致，请先刷新。');
+          }
+          command = stored;
+        }
+      }
       _apply(await gateway.execute(command));
       final turn = _discussionTurn(command);
       state.pending = turn?.status == 'pending' ? command : null;
@@ -163,6 +186,10 @@ extension DiscussionActions on LibraryController {
       state.pending = command;
       state.error = '结果尚未确认，请刷新或重试本轮。';
     } finally {
+      if (newTurn &&
+          (_discussionTurn(command) != null || state.pending != null)) {
+        state.nextSettings = null;
+      }
       state.busy = false;
       _changed();
     }

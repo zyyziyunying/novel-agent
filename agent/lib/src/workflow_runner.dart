@@ -3,8 +3,9 @@ part of 'sqlite_library.dart';
 extension CreativeWorkflows on SqliteLibrary {
   Future<Json> runWorkflow(
     WorkflowRequest request,
-    LibraryService service,
-  ) async {
+    LibraryService service, {
+    bool asyncRequest = false,
+  }) async {
     if (!identical(service.repository, this)) throw _sourceChanged;
     await service.initialize();
     final w = request.work, id = request.id, key = (w, id);
@@ -58,8 +59,8 @@ extension CreativeWorkflows on SqliteLibrary {
       if (existing == null) _newRun(q, model);
       return frozen;
     });
-    return session.run(() async {
-      if (!_flowBusy.add(key)) return report();
+    if (!_flowBusy.add(key)) return report();
+    Future<void> process() => session.run(() async {
       try {
         Future<void> run(String role) async {
           final step = _step(q, role);
@@ -102,14 +103,31 @@ extension CreativeWorkflows on SqliteLibrary {
 
         if (q.kind != 'review') {
           await run(q.kind);
-          if (_step(q, q.kind)['status'] != 'completed') return report();
+          if (_step(q, q.kind)['status'] != 'completed') return;
         }
         await Future.wait(q.steps.where(reviewRoles.contains).map(run));
-        return report();
       } finally {
         _flowBusy.remove(key);
       }
     });
+
+    if (asyncRequest) {
+      // Identity, role snapshot and steps are committed before acknowledging.
+      // No work depends on the client keeping the response stream open.
+      unawaited(
+        Future<void>(() async {
+          try {
+            await process();
+          } on Object {
+            // Ordinary step errors are recorded above. A store failure may also
+            // prevent recording a transition. Leave it recoverable on restart.
+          }
+        }),
+      );
+    } else {
+      await process();
+    }
+    return report();
   }
 
   // Use the scoped directory path. This verification must not materialize

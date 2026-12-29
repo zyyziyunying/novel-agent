@@ -126,6 +126,18 @@ Future<bool> handleScoped(
         result = store
             .previewSettings(SettingsPreviewRequest.fromJson(j), service.model)
             .data;
+      case ('GET', '/v3/model-result'):
+        result = store.derivedReceipt(
+          params['work'],
+          readText(params['request']),
+        );
+      case ('GET', '/v3/model-history'):
+        result = store.modelHistory(params['work'], before: params['before']);
+      case ('GET', '/v3/model-command'):
+        result = store.modelCommand(
+          readText(params['work']),
+          readText(params['request']),
+        );
       case ('GET', '/v3/model-binding'):
         result = store.bindingDetails(
           readText(params['id']),
@@ -158,6 +170,12 @@ Future<bool> handleScoped(
       case ('POST', '/v3/derive'):
         final data = jsonDecode(await utf8.decoder.bind(request).join());
         if (data is! Json) throw const FormatException('需要摘要请求');
+        if (params.containsKey('requestId')) {
+          if (data.containsKey('requestId')) {
+            throw const FormatException('重复请求编号');
+          }
+          data['requestId'] = readText(params['requestId']);
+        }
         result = await store.derive(data, service.model);
       case ('GET', '/v3/workflow'):
         result = store.workflows(
@@ -168,7 +186,19 @@ Future<bool> handleScoped(
         final requestData = WorkflowRequest.fromJson(
           jsonDecode(await utf8.decoder.bind(request).join()),
         );
-        result = await store.runWorkflow(requestData, service);
+        if (params.containsKey('async') &&
+            !{'true', 'false'}.contains(params['async'])) {
+          throw const FormatException('异步受理参数无效');
+        }
+        final background = params['async'] == 'true';
+        result = await store.runWorkflow(
+          requestData,
+          service,
+          asyncRequest: background,
+        );
+        if (background && result['runs'].single['active'] == true) {
+          response.statusCode = HttpStatus.accepted;
+        }
       case ('GET', '/v3/task'):
         result = store.taskDetails(
           readText(params['work']),
@@ -187,6 +217,12 @@ Future<bool> handleScoped(
       case ('POST', '/v3/impact-advice'):
         final raw = jsonDecode(await utf8.decoder.bind(request).join());
         if (raw is! Json) throw const FormatException('影响请求无效');
+        if (params.containsKey('requestId')) {
+          if (raw.containsKey('requestId')) {
+            throw const FormatException('重复请求编号');
+          }
+          raw['requestId'] = readText(params['requestId']);
+        }
         final data = object(raw, {
           'work',
           'revision',

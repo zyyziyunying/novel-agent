@@ -8,6 +8,14 @@ import 'workspace.dart';
 part 'model_settings/requests.dart';
 part 'model_settings/snapshots.dart';
 
+/// Historical CNY rates per million tokens. See the S2 price snapshot.
+/// Used consistently by the offline preview and actual usage estimate.
+const referencePriceVersion = 'deepseek-peak-2026-12-28';
+const referenceRates = {
+  'deepseek-flash': (hit: 0.04, miss: 2, output: 8),
+  'deepseek-v4-pro': (hit: 0.30, miss: 9, output: 27),
+};
+
 /// A model invocation, independent of workflow steps and local replay.
 enum ModelRole {
   plan,

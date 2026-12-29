@@ -351,6 +351,7 @@ extension CreativeStore on SqliteLibrary {
         ])
           k: r[k],
         'steps': steps,
+        'active': _flowBusy.contains((work, id)),
         if (task != null) ...{
           'binding': _binding(_bindingId('workflow', child)) == null
               ? null

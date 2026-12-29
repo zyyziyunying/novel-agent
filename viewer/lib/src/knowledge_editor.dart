@@ -6,6 +6,8 @@ import 'knowledge_details.dart';
 import 'knowledge_metadata.dart';
 import 'library_controller.dart';
 import 'gateway.dart';
+import 'model_controls.dart';
+import 'model_history_dialog.dart';
 import 'library_gateway.dart';
 import 'summary_dialog.dart';
 
@@ -55,7 +57,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
   final List<_SourceInput> sources = [];
   List<DiscussionSource> discussionSources = [];
   late final String documentId;
-  String? baseVersionId;
+  String? baseVersionId, savedWork;
   String kind = 'reference';
   String? associatedWorkId;
   String? requestId;
@@ -77,6 +79,8 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
 
   void fill(KnowledgeVersion? version) {
     baseVersionId = version?.id;
+    documentSettings = null;
+    lastBinding = null;
     title.text = version?.title ?? '';
     body.text = version?.body ?? '';
     description.text = version?.description ?? '';
@@ -84,6 +88,7 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
     alwaysRead = version?.alwaysRead ?? false;
     kind = version?.kind ?? 'reference';
     associatedWorkId = version?.associatedWorkId;
+    savedWork = associatedWorkId;
     for (final source in sources) {
       source.dispose();
     }
@@ -101,6 +106,8 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
   }
 
   final briefInstruction = TextEditingController();
+  GenerationSettings? documentSettings;
+  String? lastBinding;
   bool generating = false;
   Future<void> _preview(ScopedGateway gateway) async {
     setState(() {
@@ -109,15 +116,22 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
     });
     final base = baseVersionId;
     try {
-      final candidate = await gateway.derive({
-        'kind': 'document',
-        'library': widget.library.id,
-        'document': documentId,
-        'version': base,
-        if (briefInstruction.text.trim().isNotEmpty)
-          'instruction': briefInstruction.text.trim(),
-      });
-      if (!mounted) return;
+      final result = await gateway.deriveResult(
+        {
+          'kind': 'document',
+          'library': widget.library.id,
+          'document': documentId,
+          'version': base,
+          if (briefInstruction.text.trim().isNotEmpty)
+            'instruction': briefInstruction.text.trim(),
+        },
+        settings: documentSettings,
+        documentWork: savedWork,
+      );
+      if (!mounted || baseVersionId != base) return;
+      documentSettings = null;
+      lastBinding = result['bindingId'];
+      final candidate = result['text'] as String;
       if (await previewIntro(context, '资料简介候选 · 仅填入草稿', candidate) && mounted) {
         if (stale || base != baseVersionId) {
           validation = '资料版本已变化，请刷新后重新生成。';
@@ -301,6 +315,27 @@ class _KnowledgeEditorState extends State<_KnowledgeEditor> {
                             labelText: '生成简介的要求（可选，不保存）',
                           ),
                         ),
+                        ModelOptions(
+                          gateway: gateway,
+                          work: savedWork,
+                          kind: 'document',
+                          label: '资料简介参数预览',
+                          enabled: editable && !stale && !generating,
+                          note: '使用已保存版本的作品关联，不读取未保存的草稿。',
+                          value: documentSettings,
+                          onChanged: (v) =>
+                              setState(() => documentSettings = v),
+                        ),
+                        if (lastBinding != null)
+                          TextButton(
+                            onPressed: () => showModelHistory(
+                              context,
+                              gateway,
+                              work: savedWork,
+                              bindingId: lastBinding,
+                            ),
+                            child: const Text('资料简介调用详情'),
+                          ),
                         TextButton.icon(
                           icon: const Icon(Icons.short_text),
                           label: Text(generating ? '生成中…' : '从已保存版本生成简介（不含草稿）'),

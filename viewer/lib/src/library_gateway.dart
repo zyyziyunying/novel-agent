@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:novel_contracts/novel_contracts.dart';
@@ -90,6 +91,7 @@ class HttpLibraryGateway implements LibraryGateway {
       throw GatewayFailure(
         message is String ? message : 'Agent 无法完成操作。',
         uncertain: action && response.statusCode >= 500,
+        code: j['code'] is String ? j['code'] : null,
       );
     }
     return value;
@@ -143,7 +145,14 @@ class ScopedGateway extends HttpLibraryGateway {
   final _confirmed = <String, BoundReceipt>{};
   Json? _resources;
 
+  Object settingsSession = Object();
+
+  // Client request IDs must also be distinct in two tabs opened together.
+  String nextModelRequest() =>
+      'gen-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
+
   void resume(ScopedGateway previous) {
+    settingsSession = previous.settingsSession;
     _watched.addAll(previous._watched);
     _requests.addAll(previous._requests);
   }
@@ -155,6 +164,11 @@ class ScopedGateway extends HttpLibraryGateway {
     Json? request,
   }) async {
     final uri = endpoint.resolve('/v3/$name').replace(queryParameters: query);
+    final writing =
+        command != null ||
+        request != null &&
+            name != 'model-settings/preview' &&
+            request['cachedOnly'] != true;
     final data = await _request(
       () => command == null && request == null
           ? _client.get(uri, headers: _headers)
@@ -163,12 +177,112 @@ class ScopedGateway extends HttpLibraryGateway {
               headers: _headers,
               body: jsonEncode(request ?? command!.toV3()),
             ),
-      action: command != null,
+      action: writing,
     );
     if (data is! Json || data['apiVersion'] != 3 || data['revision'] is! int) {
-      throw GatewayFailure('请使用支持版本 3 的 Agent。', uncertain: command != null);
+      throw GatewayFailure('请使用支持版本 3 的 Agent。', uncertain: writing);
     }
     return data;
+  }
+
+  Json _payload(Json response) => {...response}
+    ..remove('apiVersion')
+    ..remove('revision');
+
+  Future<SettingsCatalog> modelSettings({String? work, String? version}) async {
+    final query = SettingsQuery.fromJson({'work': ?work, 'version': ?version});
+    final result = SettingsCatalog.fromJson(
+      _payload(
+        await _call('model-settings', query: query.data.cast<String, String>()),
+      ),
+    );
+    if (result.data['work'] != work ||
+        result.selected.id != (version ?? result.data['activeVersion'])) {
+      throw const GatewayFailure('方案或作品与请求不一致。');
+    }
+    return result;
+  }
+
+  Future<SettingsCatalog> changeSettings(SettingsChange change) async {
+    final page = await _call('model-settings', request: change.data);
+    late final SettingsCatalog result;
+    try {
+      result = SettingsCatalog.fromJson(_payload(page));
+    } on Object {
+      throw const GatewayFailure('配置回执无法读取，请按原编号核对。', uncertain: true);
+    }
+    if (result.data['work'] != change.data['work'] ||
+        result.data['configRevision'] <=
+            change.data['expectedConfigRevision']) {
+      throw const GatewayFailure('配置回执不匹配，请读取最新方案。', uncertain: true);
+    }
+    return result;
+  }
+
+  Future<SettingsPreview> previewSettings(
+    SettingsPreviewRequest request,
+  ) async {
+    final preview = SettingsPreview.fromJson(
+      _payload(await _call('model-settings/preview', request: request.data)),
+    );
+    if (preview.data['work'] != request.work ||
+        preview.data['kind'] != request.kind ||
+        preview.data['requestDigest'] != request.digest) {
+      throw const GatewayFailure('预览范围已改变，请重新核对。');
+    }
+    return preview;
+  }
+
+  Future<Json> modelBinding(
+    String id, {
+    String? work,
+    bool inputs = false,
+  }) async {
+    final result = _payload(
+      await _call(
+        'model-binding',
+        query: {'work': ?work, 'id': id, if (inputs) 'inputs': 'true'},
+      ),
+    );
+    if (result['id'] != id ||
+        result['work'] != work ||
+        result['attempts'] is! List ||
+        result['preview']?['work'] != work) {
+      throw const GatewayFailure('调用记录来源不符。');
+    }
+    return result;
+  }
+
+  Future<Json?> modelOrigin(String work, String kind, String product) async {
+    final page = await _call(
+      'model-origin',
+      query: {'work': work, 'kind': kind, 'product': product},
+    );
+    return page['origin'] as Json?;
+  }
+
+  Future<Json> modelHistory({String? work, String? before}) async {
+    final page = await _call(
+      'model-history',
+      query: {'work': ?work, 'before': ?before},
+    );
+    if (page['work'] != work ||
+        page['records'] is! List ||
+        (page['records'] as List).any((v) => v['work'] != work)) {
+      throw const GatewayFailure('历史记录不属于当前范围。');
+    }
+    return page;
+  }
+
+  Future<Json?> modelRequest(String work, String requestId) async {
+    final page = await _call(
+      'model-command',
+      query: {'work': work, 'request': requestId},
+    );
+    if (page['work'] != work || page['request'] != requestId) {
+      throw const GatewayFailure('返回的请求身份不符。');
+    }
+    return page['command'];
   }
 
   Future<String> chapter(String work, String chapter, String version) async {
@@ -196,13 +310,18 @@ class ScopedGateway extends HttpLibraryGateway {
     String work, {
     String? task,
     WorkflowRequest? command,
+    bool asyncRequest = false,
   }) async {
     if (command != null && (command.work != work || command.id != task)) {
       throw const GatewayFailure('请求不属于当前作品或任务。');
     }
     final page = await _call(
       'workflow',
-      query: command == null ? {'work': work, 'task': ?task} : null,
+      query: command == null
+          ? {'work': work, 'task': ?task}
+          : asyncRequest
+          ? {'async': 'true'}
+          : null,
       request: command?.data,
     );
     if (page['work'] != work ||
@@ -210,7 +329,7 @@ class ScopedGateway extends HttpLibraryGateway {
         page['runs'] is! List ||
         page['count'] is! int ||
         page['covered'] is! int) {
-      throw const GatewayFailure('创作任务来源不匹配。');
+      throw GatewayFailure('创作任务来源不匹配。', uncertain: command != null);
     }
     final runs = items(page['runs'], (v) => v as Json);
     if (task != null &&
@@ -218,7 +337,7 @@ class ScopedGateway extends HttpLibraryGateway {
             runs.single['id'] != task ||
             runs.single['request']['work'] != work ||
             runs.single['request']['id'] != task)) {
-      throw const GatewayFailure('返回的任务与目标不匹配。');
+      throw GatewayFailure('返回的任务与目标不匹配。', uncertain: command != null);
     }
     for (final run in runs) {
       if (!workflowKinds.containsKey(run['kind']) ||
@@ -228,7 +347,7 @@ class ScopedGateway extends HttpLibraryGateway {
                 !workflowRoles.containsKey(s['role']) ||
                 !workflowStatuses.containsKey(s['status']),
           )) {
-        throw const GatewayFailure('创作步骤格式不兼容。');
+        throw GatewayFailure('创作步骤格式不兼容。', uncertain: command != null);
       }
     }
     return page;
@@ -254,19 +373,52 @@ class ScopedGateway extends HttpLibraryGateway {
     return page;
   }
 
+  // Keep legacy payloads unchanged. A lost response is followed by a GET
+  // using the original ID, never a second generation request.
+  Future<Json> _generate(String path, Json body, String? work) async {
+    final id = nextModelRequest();
+    try {
+      return await _call(path, request: body, query: {'requestId': id});
+    } on GatewayFailure catch (e) {
+      if (!e.uncertain) rethrow;
+      try {
+        final receipt = await _call(
+          'model-result',
+          query: {'work': ?work, 'request': id},
+        );
+        if (receipt['work'] == work &&
+            receipt['requestId'] == id &&
+            receipt['result'] is Json) {
+          return {
+            ...receipt['result'] as Json,
+            'bindingId': receipt['bindingId'],
+            'replayed': true,
+          };
+        }
+      } on Object {
+        // No receipt, offline, malformed or unauthenticated: remain uncertain.
+      }
+      throw GatewayFailure('结果尚未确认。请在模型调用记录中核对编号 $id，避免重复生成。', uncertain: true);
+    }
+  }
+
   Future<Json> advice(
     String work,
     int revision,
     int number,
-    String? trial,
-  ) async {
+    String? trial, {
+    GenerationSettings? settings,
+  }) async {
     final request = {
       'work': work,
       'revision': revision,
       'number': number,
       'trial': trial,
     };
-    final result = await _call('impact-advice', request: request);
+    final result = await _generate('impact-advice', {
+      ...request,
+      'modelSettings': ?settings?.data,
+    }, work);
     if (request.entries.any((e) => result[e.key] != e.value) ||
         result['advice'] is! String) {
       throw const GatewayFailure('本次分析依据已变化，请刷新。');
@@ -315,14 +467,30 @@ class ScopedGateway extends HttpLibraryGateway {
     return data;
   }
 
-  Future<String> derive(Json request) async {
-    final data = await _call('derive', request: request);
+  Future<String> derive(Json request) async =>
+      (await deriveResult(request))['text'];
+
+  Future<Json> deriveResult(
+    Json request, {
+    GenerationSettings? settings,
+    bool recompute = false,
+    bool cachedOnly = false,
+    String? documentWork,
+  }) async {
+    final data = cachedOnly
+        ? await _call('derive', request: {...request, 'cachedOnly': true})
+        : await _generate('derive', {
+            ...request,
+            'modelSettings': ?settings?.data,
+            if (recompute) 'recompute': true,
+          }, request['work'] ?? documentWork);
     if (request.entries.any(
       (e) => !data.containsKey(e.key) || data[e.key] != e.value,
     )) {
       throw const GatewayFailure('摘要来源不匹配。');
     }
-    return readText(data['text']);
+    readText(data['text']);
+    return data;
   }
 
   Future<Json> story(String work, int number, {String? node}) async {
@@ -379,7 +547,26 @@ class ScopedGateway extends HttpLibraryGateway {
       final ack = await _call('action', command: command);
       _confirm(command, ack);
     } on GatewayFailure catch (e) {
-      if (!e.uncertain) _requests.remove(command.requestId);
+      if (!e.uncertain) {
+        _requests.remove(command.requestId);
+      } else if (const {
+        'proposeEdit',
+        'proposeChapter',
+        'rebuildMemory',
+        'reextractMemory',
+        'sendDiscussionMessage',
+      }.contains(command.operation)) {
+        try {
+          final latest = await load();
+          if (latest.workspace.receipts[command.requestId]?.fingerprint ==
+              command.fingerprint) {
+            return latest;
+          }
+        } on Object {
+          // A failed read cannot establish whether a write was committed.
+        }
+        throw const GatewayFailure('结果待确认，请重连或刷新并核对记录。未自动重发。', uncertain: true);
+      }
       rethrow;
     } catch (_) {
       throw const GatewayFailure('保存结果无法核对，请刷新。', uncertain: true);

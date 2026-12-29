@@ -6,6 +6,8 @@ import 'impact_dialog.dart';
 
 import 'controller.dart';
 import 'gateway.dart';
+import 'model_controls.dart';
+import 'model_history_dialog.dart';
 import 'summary_dialog.dart';
 
 class StoryDialog extends StatefulWidget {
@@ -27,6 +29,7 @@ class _StoryDialogState extends State<StoryDialog> {
   ChapterPlan? draft;
   late Future<Json> page = _read();
   bool writing = false;
+  GenerationSettings? memorySettings;
   String? error;
   int tab = 0;
   String? focusPlan;
@@ -42,6 +45,9 @@ class _StoryDialogState extends State<StoryDialog> {
 
   void _refresh({int? at, String? node}) {
     setState(() {
+      if (at != null && at != number || node != historical) {
+        memorySettings = null;
+      }
       number = at ?? number;
       historical = node;
       page = _read();
@@ -54,11 +60,17 @@ class _StoryDialogState extends State<StoryDialog> {
       writing = true;
       error = null;
     });
-    final failure = await owner.submitStory!(
-      operation,
-      payload,
-      data['revision'],
-    );
+    final memory =
+        operation == 'rebuildMemory' || operation == 'reextractMemory';
+    final failure = memory && memorySettings != null
+        ? await owner.submitConfiguredMemory!(
+            operation,
+            payload,
+            data['revision'],
+            memorySettings!,
+          )
+        : await owner.submitStory!(operation, payload, data['revision']);
+    if (memory && failure == null) memorySettings = null;
     if (!mounted) return;
     if (failure != null) await owner.load();
     if (!mounted) return;
@@ -349,6 +361,29 @@ class _StoryDialogState extends State<StoryDialog> {
                 : (v) => _refresh(node: v == '' ? null : v),
           ),
         if (old) const Text('历史记忆只读，规划采用状态显示当前选择。'),
+        if (node != null)
+          TextButton.icon(
+            icon: const Icon(Icons.history),
+            onPressed: () => showModelHistory(
+              context,
+              owner.details!.gateway,
+              work: owner.details!.work,
+              kind: 'memory',
+              product: node.basis.id,
+            ),
+            label: const Text('记忆提取与复用来源'),
+          ),
+        if (!old && number <= chapters.length)
+          ModelOptions(
+            gateway: owner.details!.gateway,
+            work: owner.details!.work,
+            kind: 'memory',
+            label: '记忆参数预览',
+            enabled: !writing,
+            value: memorySettings,
+            note: '补建只处理缺失记忆。主动重新提取将从第 $number 章处理到末章。',
+            onChanged: (v) => setState(() => memorySettings = v),
+          ),
         if (!old && number <= chapters.length)
           Wrap(
             children: [
@@ -639,6 +674,16 @@ class _StoryDialogState extends State<StoryDialog> {
                         _submit(data, 'archivePlan', {'version': p.version}),
                     child: const Text('归档'),
                   ),
+                TextButton(
+                  onPressed: () => showModelHistory(
+                    context,
+                    owner.details!.gateway,
+                    work: owner.details!.work,
+                    kind: 'plan',
+                    product: p.version,
+                  ),
+                  child: const Text('规划生成来源'),
+                ),
               ],
             ),
         ],

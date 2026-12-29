@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 import 'controller.dart';
 import 'gateway.dart';
+import 'model_controls.dart';
+import 'model_history_dialog.dart';
 
 Future<void> showImpact(
   BuildContext context,
@@ -35,6 +37,7 @@ class _ImpactDialogState extends State<ImpactDialog> {
   late String? trial = widget.trial;
   late int tab = trial == null ? 0 : 2;
   Json? data, advice;
+  GenerationSettings? memorySettings, adviceSettings;
   bool busy = false;
   String? error;
   @override
@@ -64,11 +67,15 @@ class _ImpactDialogState extends State<ImpactDialog> {
   }
 
   Future<void> _submit(String op, Json payload) => _run(() async {
-    final failure = await widget.owner.submitStory!(
-      op,
-      payload,
-      data!['revision'],
-    );
+    final failure = op == 'rebuildMemory' && memorySettings != null
+        ? await widget.owner.submitConfiguredMemory!(
+            op,
+            payload,
+            data!['revision'],
+            memorySettings!,
+          )
+        : await widget.owner.submitStory!(op, payload, data!['revision']);
+    if (op == 'rebuildMemory' && failure == null) memorySettings = null;
     if (failure != null) {
       error = failure;
       await widget.owner.load();
@@ -189,6 +196,15 @@ class _ImpactDialogState extends State<ImpactDialog> {
   List<Widget> _overview() => [
     if (list('chapters').length > data!['covered']) ...[
       Text("仅前 ${data!['covered']} 章记忆有效。未校验部分不作为当前事实。"),
+      ModelOptions(
+        gateway: detail.gateway,
+        work: detail.work,
+        kind: 'memory',
+        label: '补建参数预览',
+        enabled: !busy,
+        value: memorySettings,
+        onChanged: (v) => setState(() => memorySettings = v),
+      ),
       FilledButton.tonal(
         onPressed: () => _submit('rebuildMemory', {}),
         child: const Text('分析改动并补建记忆'),
@@ -469,7 +485,16 @@ class _ImpactDialogState extends State<ImpactDialog> {
                           }),
                         ),
                       if ((tab == 2 && trial != null) ||
-                          (tab != 2 && number <= list('chapters').length))
+                          (tab != 2 && number <= list('chapters').length)) ...[
+                        ModelOptions(
+                          gateway: detail.gateway,
+                          work: detail.work,
+                          kind: 'impactAdvice',
+                          value: adviceSettings,
+                          enabled: !busy,
+                          label: '深度分析参数预览',
+                          onChanged: (v) => setState(() => adviceSettings = v),
+                        ),
                         TextButton.icon(
                           icon: const Icon(Icons.find_in_page_outlined),
                           onPressed: () => _run(() async {
@@ -482,13 +507,26 @@ class _ImpactDialogState extends State<ImpactDialog> {
                                     )['plan']['first']
                                   : number,
                               tab == 2 ? trial : null,
+                              settings: adviceSettings,
                             );
+                            adviceSettings = null;
                           }),
                           label: Text(
                             tab == 2 ? '请模型检查铺垫与后续条件' : '请模型深度分析第 $number 章',
                           ),
                         ),
+                      ],
                       if (advice case final Json a) ...[
+                        if (a['bindingId'] != null)
+                          TextButton(
+                            onPressed: () => showModelHistory(
+                              context,
+                              detail.gateway,
+                              work: detail.work,
+                              bindingId: a['bindingId'],
+                            ),
+                            child: const Text('影响建议调用详情'),
+                          ),
                         SelectableText(a['advice']),
                         Text("候选意见 · ${a['units']} UTF-16 · 1 次调用"),
                         ExpansionTile(

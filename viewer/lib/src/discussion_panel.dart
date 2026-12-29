@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'task_details.dart';
+import 'model_controls.dart';
 
 import 'discussion_dialogs.dart';
 import 'knowledge_details.dart';
@@ -153,29 +154,45 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    onPressed:
-                        state.busy ||
-                            catalog.busy ||
-                            catalog.hasPending ||
-                            !catalog.modelAvailable
-                        ? null
-                        : () async {
-                            final body = input!.text;
-                            if (body.trim().isEmpty) return;
-                            final completed = await catalog.sendDiscussion(
-                              work.id,
-                              selected.id,
-                              body,
-                            );
-                            if (mounted && completed && input.text == body) {
-                              input.clear();
-                            }
-                          },
-                    child: const Text('发送新一轮'),
-                  ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (catalog.gateway case final ScopedGateway gateway)
+                      ModelOptions(
+                        key: ValueKey((work.id, selected.id)),
+                        gateway: gateway,
+                        work: work.id,
+                        kind: 'discussion',
+                        enabled: !state.busy && !catalog.hasPending,
+                        label: '本轮参数预览',
+                        value: state.nextSettings,
+                        onChanged: (value) =>
+                            setState(() => state.nextSettings = value),
+                      ),
+                    FilledButton(
+                      onPressed:
+                          state.busy ||
+                              catalog.busy ||
+                              catalog.hasPending ||
+                              !catalog.modelAvailable
+                          ? null
+                          : () async {
+                              final body = input!.text;
+                              if (body.trim().isEmpty) return;
+                              final completed = await catalog.sendDiscussion(
+                                work.id,
+                                selected.id,
+                                body,
+                              );
+                              if (mounted && completed && input.text == body) {
+                                input.clear();
+                              }
+                            },
+                      child: const Text('发送新一轮'),
+                    ),
+                  ],
                 ),
               ],
             ),
