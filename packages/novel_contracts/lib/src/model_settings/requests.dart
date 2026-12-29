@@ -158,8 +158,14 @@ final class SettingsPreviewRequest {
   }
   final Json data;
   String get kind => readText(data['kind']);
-  String get digest =>
-      sha256.convert(utf8.encode(jsonEncode(sortedJson(data)))).toString();
+  String get digest {
+    final canonical = {...data};
+    if (canonical['reviews']?.isEmpty == true) canonical.remove('reviews');
+    return sha256
+        .convert(utf8.encode(jsonEncode(sortedJson(canonical))))
+        .toString();
+  }
+
   String? get work => data['work'];
   late final List<ModelRole> roles;
   Json toJson() => data;

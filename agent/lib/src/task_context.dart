@@ -210,6 +210,11 @@ extension TaskContexts on SqliteLibrary {
       'work': w,
       'request': request,
       'snapshot': snapshot.data,
+      'bindingId':
+          actionBinding(request) ??
+          (_binding(_bindingId('workflow', request)) == null
+              ? null
+              : _bindingId('workflow', request)),
       'attempts': [
         for (final r in _db.select(
           'SELECT attempt,usage FROM task_calls WHERE work=? AND request=? ORDER BY attempt',
@@ -258,15 +263,19 @@ extension TaskContexts on SqliteLibrary {
 
   void verifyTask(TaskSnapshot s, LibraryWorkspace base) {
     final j = s.data, w = s.basis.workId;
+    // v0.3.0 read labels could be the scope (book/range/volume). Check
+    // the actual pinned inputs, including selections omitted from generation.
     final summaries = [
-      for (final r in s.data['reads'])
-        if (r['kind'] == 'summary') r,
+      for (final step in [j['selection'], j['generation']])
+        if (step != null) ...?step['input']['summaries'] as List?,
     ];
     if (summaries.isNotEmpty) {
       final tree = _tree(w, j['until']);
       if (summaries.any(
         (r) =>
-            !tree.containsKey(r['source']) || _content(w, r['source']) == null,
+            !tree.containsKey(r['source']) ||
+            tree[r['source']]!.pick != r['variant'] ||
+            _content(w, r['source']) == null,
       )) {
         throw _sourceChanged;
       }
@@ -307,10 +316,15 @@ extension TaskContexts on SqliteLibrary {
     try {
       value = await _flowCall(
         s.data['request'],
-        s.data['operation'] == 'proposeEdit' ? 'edit' : 'write',
+        s.data['operation'] == 'sendDiscussionMessage'
+            ? 'discussion'
+            : s.data['operation'] == 'proposeEdit'
+            ? 'edit'
+            : 'write',
         'generation',
         s.data['generation']['units'],
         invoke,
+        input: s.data['generation']['input'],
       );
     } on DeepSeekFailure catch (e) {
       _db.execute(
@@ -354,6 +368,7 @@ extension TaskContexts on SqliteLibrary {
         'last': s.last,
         'source': s.source,
         'text': text,
+        'variant': ?s.pick,
       });
       if (result.length == 3) break;
     }
@@ -493,9 +508,10 @@ extension TaskContexts on SqliteLibrary {
         : _synopses(w, until, warnings).where((s) => !blocked(s)).toList();
     for (final s in summaries) {
       reads.add({
-        'kind': 'summary',
-        'reason': '定位已发生事件',
         ...({...s}..remove('text')),
+        'kind': 'summary',
+        'scope': s['kind'],
+        'reason': '定位已发生事件',
       });
     }
     for (final p in goals) {
@@ -635,13 +651,33 @@ extension TaskContexts on SqliteLibrary {
       );
       final result = await _flowCall(
         request,
-        edit ? 'edit' : 'write',
+        generationRole.name,
         'selection',
         units,
-        () => (model as KnowledgeSelector).selectKnowledge(
-          directory,
-          instruction,
-        ),
+        () async {
+          final result = await (model as KnowledgeSelector).selectKnowledge(
+            directory,
+            instruction,
+          );
+          final evidenceKeys = <String>{};
+          if (result.keys.toSet().length != result.keys.length) {
+            throw const LibraryFailure('invalid_selection', '选材包含重复键。');
+          }
+          for (final key in result.keys) {
+            if (evidence.containsKey(key)) {
+              evidenceKeys.add(key);
+            } else if (catalog.any((e) => e['key'] == key)) {
+              continue;
+            } else {
+              throw const LibraryFailure('invalid_selection', '模型请求了目录以外的来源。');
+            }
+          }
+          if (evidenceKeys.length > 2) {
+            throw const LibraryFailure('input_budget', '每轮最多补读两处原文。');
+          }
+          return result;
+        },
+        input: directory,
       );
       if (revision != base.revision) throw _sourceChanged;
       selectionStep = {
@@ -649,20 +685,8 @@ extension TaskContexts on SqliteLibrary {
         'units': units,
         'usage': result.usage,
       };
-      if (result.keys.toSet().length != result.keys.length) {
-        throw const LibraryFailure('invalid_selection', '选材包含重复键。');
-      }
       for (final key in result.keys) {
-        if (evidence.containsKey(key)) {
-          extras.add(key);
-        } else if (catalog.any((e) => e['key'] == key)) {
-          selected.add(key);
-        } else {
-          throw const LibraryFailure('invalid_selection', '模型请求了目录以外的来源。');
-        }
-      }
-      if (extras.length > 2) {
-        throw const LibraryFailure('input_budget', '每轮最多补读两处原文。');
+        (evidence.containsKey(key) ? extras : selected).add(key);
       }
     }
     final documents = <Json>[];

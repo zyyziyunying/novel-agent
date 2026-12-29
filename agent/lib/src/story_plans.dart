@@ -17,13 +17,17 @@ CREATE TABLE IF NOT EXISTS memory_runs(request TEXT PRIMARY KEY,work TEXT,finger
 ''';
 
 extension StoryPlans on SqliteLibrary {
-  void _installStory() {
+  void _installStory(
+    Directory? backup,
+    void Function(Directory, Database)? beforeCommit,
+  ) {
     _transaction(() {
       _db.execute(_storySchema);
       _db.execute(_taskSchema);
       _installImpact();
       _upgradeInventory();
       _installWorkflows();
+      _installModels(backup != null);
       // Pre-node snapshots remain available through the legacy history API.
       _db.execute(
         'UPDATE works SET memory=NULL WHERE memory IS NOT NULL AND NOT EXISTS (SELECT 1 FROM published_nodes p WHERE p.work=works.id AND p.node=works.memory)',
@@ -31,6 +35,10 @@ extension StoryPlans on SqliteLibrary {
       _db.execute(
         "UPDATE memory_runs SET status='interrupted' WHERE status='running'",
       );
+      if (backup != null) {
+        beforeCommit?.call(backup, _db);
+        _integrity(_db);
+      }
     });
   }
 

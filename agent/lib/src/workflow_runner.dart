@@ -26,66 +26,90 @@ extension CreativeWorkflows on SqliteLibrary {
           _flowBusy.contains(key)) {
         return report();
       }
-      if (model != null && existing['provider'] != model.name) {
-        throw const LibraryFailure('version_conflict', '模型已改变，请重新发起任务。');
-      }
     } else if (request.kind == 'resume') {
       throw const LibraryFailure('target_missing', '找不到本作品的任务。');
     }
     if (model == null) {
       throw const LibraryFailure('model_unavailable', '请先配置模型。');
     }
-    if (existing == null) _newRun(q, model);
-    if (!_flowBusy.add(key)) return report();
-    try {
-      Future<void> run(String role) async {
-        final step = _step(q, role);
-        if (['completed', 'stale'].contains(step['status'])) return;
-        try {
-          if (reviewRoles.contains(role) || role == 'plan') {
-            await _role(q, role, model);
-          } else {
-            final row = _runRow(w, id)!;
-            if (revision != q.revision) throw _sourceChanged;
-            final isMemory = role == 'memory';
-            final previous = _db.select(
-              'SELECT node FROM creative_chapters WHERE child=? AND node IS NOT NULL ORDER BY number DESC LIMIT 1',
-              [row['child']],
-            ).firstOrNull;
-            final anchor = previous?['node'] ?? row['anchor'];
-            if (anchor != _active(w, covered(w))) throw _sourceChanged;
-            final command = LibraryCommand(
-              target: CommandTarget.work(w),
-              expectedRevision: q.revision,
-              requestId: _child(q),
-              operation: isMemory
-                  ? 'rebuildMemory'
-                  : role == 'write'
-                  ? 'proposeChapter'
-                  : 'proposeEdit',
-              payload: {...q.options}..remove('reviews'),
-            );
-            _startRole(q, role, {
-              'command': command.toV3(),
-              'anchor': row['anchor'],
-            });
-            await service.executeChange(command);
-            if (_step(q, role)['status'] != 'completed') throw _sourceChanged;
+    final session = _transaction(() {
+      final parent = q.data['previousTask'];
+      final prior = parent == null ? null : _runRow(w, parent);
+      if (parent != null && prior == null) throw _identityConflict;
+      final binding = _bindingId('workflow', _child(q));
+      if (existing != null &&
+          _binding(binding) == null &&
+          existing['provider'] == null) {
+        throw _bindingUnavailable;
+      }
+      final frozen = _bind(
+        id: binding,
+        work: w,
+        kind: q.kind,
+        request: q.data,
+        model: model,
+        reviews: List<String>.from(q.options['reviews'] ?? []),
+        legacyProvider: existing?['provider'],
+        previous: prior == null ? null : _bindingId('workflow', prior['child']),
+        settings: q.data.containsKey('modelSettings')
+            ? GenerationSettings.fromJson(q.data['modelSettings'])
+            : null,
+      );
+      if (existing == null) _newRun(q, model);
+      return frozen;
+    });
+    return session.run(() async {
+      if (!_flowBusy.add(key)) return report();
+      try {
+        Future<void> run(String role) async {
+          final step = _step(q, role);
+          if (['completed', 'stale'].contains(step['status'])) return;
+          try {
+            if (reviewRoles.contains(role) || role == 'plan') {
+              await _role(q, role, session.model);
+            } else {
+              final row = _runRow(w, id)!;
+              if (revision != q.revision) throw _sourceChanged;
+              final isMemory = role == 'memory';
+              final previous = _db.select(
+                'SELECT node FROM creative_chapters WHERE child=? AND node IS NOT NULL ORDER BY number DESC LIMIT 1',
+                [row['child']],
+              ).firstOrNull;
+              final anchor = previous?['node'] ?? row['anchor'];
+              if (anchor != _active(w, covered(w))) throw _sourceChanged;
+              final command = LibraryCommand(
+                target: CommandTarget.work(w),
+                expectedRevision: q.revision,
+                requestId: _child(q),
+                operation: isMemory
+                    ? 'rebuildMemory'
+                    : role == 'write'
+                    ? 'proposeChapter'
+                    : 'proposeEdit',
+                payload: {...q.options}..remove('reviews'),
+              );
+              _startRole(q, role, {
+                'command': command.toV3(),
+                'anchor': row['anchor'],
+              });
+              await service.executeChange(command);
+              if (_step(q, role)['status'] != 'completed') throw _sourceChanged;
+            }
+          } on Object catch (e) {
+            _roleFailure(q, role, e);
           }
-        } on Object catch (e) {
-          _roleFailure(q, role, e);
         }
-      }
 
-      if (q.kind != 'review') {
-        await run(q.kind);
-        if (_step(q, q.kind)['status'] != 'completed') return report();
+        if (q.kind != 'review') {
+          await run(q.kind);
+          if (_step(q, q.kind)['status'] != 'completed') return report();
+        }
+        await Future.wait(q.steps.where(reviewRoles.contains).map(run));
+        return report();
+      } finally {
+        _flowBusy.remove(key);
       }
-      await Future.wait(q.steps.where(reviewRoles.contains).map(run));
-      return report();
-    } finally {
-      _flowBusy.remove(key);
-    }
+    });
   }
 
   // Use the scoped directory path. This verification must not materialize
@@ -250,16 +274,22 @@ extension CreativeWorkflows on SqliteLibrary {
       () => (model as WorkflowModel)
           .performRole(role, jsonDecode(jsonEncode(input)) as Json)
           .timeout(const Duration(seconds: 90)),
+      input: input,
     );
     _transaction(() {
       if (plan) {
         if (revision != q.revision ||
-            input['node'] != _active(q.work, covered(q.work))) {
+            input['node'] != _active(q.work, covered(q.work)) ||
+            (input['summaries'] as List).any((s) {
+              final current = _tree(q.work, input['until'])[s['source']];
+              return current == null || current.pick != s['variant'];
+            })) {
           throw _sourceChanged;
         }
         final plans = _candidatePlans(q, result.rows);
         _advance(q.revision);
         for (final p in plans) {
+          _product(q.work, 'plan', p.version, ModelRole.plan);
           _db.execute("INSERT INTO plans VALUES(?,?,?,?,?,'candidate',?)", [
             q.work,
             p.version,

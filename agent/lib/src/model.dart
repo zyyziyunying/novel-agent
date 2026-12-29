@@ -202,8 +202,9 @@ class DeepSeekNovelModel
     required http.Client client,
     required String apiKey,
     this.modelName = _flash,
-    SettingsPreview? preview,
+    this.preview,
     this.onAttempt,
+    this.beforeSend,
   }) : _roles = _verifiedRoles(modelName, preview) {
     if (apiKey.trim().isEmpty) throw const FormatException('未配置模型密钥');
     _ai = Genkit(
@@ -216,11 +217,32 @@ class DeepSeekNovelModel
       ],
     );
   }
+  // A frozen view shares the transport, never mutable role state.
+  DeepSeekNovelModel.bound(
+    DeepSeekNovelModel parent,
+    SettingsPreview frozen,
+    this.beforeSend,
+    this.onAttempt,
+  ) : modelName = parent.modelName,
+      preview = frozen,
+      _roles = _verifiedRoles(parent.modelName, frozen) {
+    _ai = parent._ai;
+    _counter = parent._counter;
+  }
+  final SettingsPreview? preview;
+  ModelOverrides? get initialOverrides => preview == null
+      ? null
+      : ModelOverrides.fromJson({
+          'roles': {
+            for (final r in preview!.roles) r.role.name: r.parameters.values,
+          },
+        });
+  final void Function(ModelRole, List)? beforeSend;
   late final Genkit _ai;
   final String modelName;
   final Map<ModelRole, RoleSnapshot> _roles;
   final void Function(Json)? onAttempt;
-  int _sequence = 0;
+  _Counter _counter = _Counter();
   void _notify(Json record) {
     // Meter failure cannot make a completed provider operation retryable.
     try {

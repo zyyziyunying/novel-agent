@@ -36,8 +36,31 @@ extension CreativeStore on SqliteLibrary {
     String purpose,
     int units,
     Future<T> Function() call, {
+    required Object input,
     Json? Function()? usage,
   }) async {
+    final actual = purpose == 'selection'
+        ? ModelRole.selection
+        : ModelRole.parse(role);
+    return _attempt(
+      role,
+      actual,
+      purpose,
+      units,
+      input,
+      () => _creativeCall(child, role, purpose, units, call, usage),
+      usage: usage,
+    );
+  }
+
+  Future<T> _creativeCall<T>(
+    String child,
+    String role,
+    String purpose,
+    int units,
+    Future<T> Function() call,
+    Json? Function()? usage,
+  ) async {
     if (_db.select('SELECT 1 FROM creative_runs WHERE child=?', [
       child,
     ]).isEmpty) {
@@ -102,25 +125,24 @@ extension CreativeStore on SqliteLibrary {
     if (receipt(child) != null || _stored(q.work, child) != null) {
       throw const LibraryFailure('request_conflict', '任务编号已被占用。');
     }
-    _transaction(() {
-      _db.execute('INSERT INTO creative_runs VALUES(?,?,?,?,?,?,?,?,?)', [
-        q.work,
-        q.id,
-        q.kind,
-        q.revision,
-        model.name,
-        _storeFlow(q.data),
-        child,
-        q.options['proposalId'],
-        _active(q.work, n),
-      ]);
-      for (final role in q.steps) {
-        _db.execute(
-          "INSERT INTO creative_steps VALUES(?,?,?,'waiting',0,NULL,NULL,NULL,NULL)",
-          [q.work, q.id, role],
-        );
-      }
-    });
+    if (actionBinding(child) != null) throw _identityConflict;
+    _db.execute('INSERT INTO creative_runs VALUES(?,?,?,?,?,?,?,?,?)', [
+      q.work,
+      q.id,
+      q.kind,
+      q.revision,
+      model.name,
+      _storeFlow(q.data),
+      child,
+      q.options['proposalId'],
+      _active(q.work, n),
+    ]);
+    for (final role in q.steps) {
+      _db.execute(
+        "INSERT INTO creative_steps VALUES(?,?,?,'waiting',0,NULL,NULL,NULL,NULL)",
+        [q.work, q.id, role],
+      );
+    }
   }
 
   void _startRole(WorkflowRequest q, String role, Json input) {
@@ -180,6 +202,12 @@ extension CreativeStore on SqliteLibrary {
   // must not leave the writer eligible to generate the same proposal again.
   void _recordDraft(String w, LibraryCommand? command, Proposal p) {
     if (command == null) return;
+    _product(
+      w,
+      'proposal',
+      p.id,
+      command.operation == 'proposeEdit' ? ModelRole.edit : ModelRole.write,
+    );
     final row = _db.select(
       'SELECT id,kind FROM creative_runs WHERE work=? AND child=?',
       [w, command.requestId],
@@ -324,6 +352,9 @@ extension CreativeStore on SqliteLibrary {
           k: r[k],
         'steps': steps,
         if (task != null) ...{
+          'binding': _binding(_bindingId('workflow', child)) == null
+              ? null
+              : bindingDetails(_bindingId('workflow', child), work: work),
           'request': _readFlow(r['request']),
           if (r['proposal'] != null)
             'edit': _json(

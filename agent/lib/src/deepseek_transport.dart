@@ -133,6 +133,10 @@ final class _DeepSeekTransport extends http.BaseClient {
       if (request.headers['authorization'] != 'Bearer $key') {
         throw const FormatException('鉴权不匹配');
       }
+      a.beforeSend?.call(
+        a.snapshot.role,
+        jsonDecode(utf8.decode(request.bodyBytes))['messages'] as List,
+      );
       request.followRedirects = false;
       a.queueMs = a.clock.elapsedMilliseconds;
       a.sent = true;

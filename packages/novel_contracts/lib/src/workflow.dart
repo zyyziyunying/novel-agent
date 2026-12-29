@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'workspace.dart';
+import 'model_settings.dart';
 import 'v2/validation.dart';
 
 const workflowKinds = {
@@ -33,7 +34,11 @@ class WorkflowRequest {
   WorkflowRequest.fromJson(Object? value)
     : data =
           immutableJson(
-                object(value, {'id', 'work', 'kind', 'revision', 'options'}),
+                objectWithOptional(
+                  value,
+                  {'id', 'work', 'kind', 'revision', 'options'},
+                  {'modelSettings', 'previousTask'},
+                ),
               )
               as Json {
     identifier(data['id']);
@@ -41,6 +46,13 @@ class WorkflowRequest {
     integer(data['revision']);
     choice(data['kind'], {...workflowKinds.keys, 'resume'});
     if (data['options'] is! Json) throw const FormatException('缺少任务参数');
+    if (data.containsKey('modelSettings')) {
+      GenerationSettings.fromJson(data['modelSettings']);
+    }
+    if (data.containsKey('previousTask')) identifier(data['previousTask']);
+    if (kind == 'resume' && data.length != 5) {
+      throw const FormatException('继续任务不能替换配置');
+    }
     final o = options;
     switch (kind) {
       case 'plan':

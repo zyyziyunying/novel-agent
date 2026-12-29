@@ -290,6 +290,14 @@ extension ChapterMemory on SqliteLibrary {
     ]);
     _match(work, node);
     _indexedNode(work, node, reused);
+    final origin = reused
+        ? (_db.select(
+                'SELECT node FROM impact_base WHERE work=? AND number=?',
+                [work, node.number],
+              ).firstOrNull?['node']
+              as String?)
+        : null;
+    _product(work, 'memory', b.id, ModelRole.memory, origin: origin);
     _recordChapter(c, node);
   }
 
@@ -345,6 +353,7 @@ extension ChapterMemory on SqliteLibrary {
               'chapter-$number',
               input.units,
               () => extractChanges(model, input),
+              input: input.toJson(),
               usage: () => usage,
             );
         final id =

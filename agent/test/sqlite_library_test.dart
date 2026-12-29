@@ -20,6 +20,41 @@ void main() {
   });
   tearDown(() => root.deleteSync(recursive: true));
 
+  test('仅写入配置也阻止格式 2 回退，保留原件、备份和配置版本', () async {
+    await s1.fixture(false, output: root);
+    final file = File(
+      '${root.path}/legacy.json',
+    ).renameSync('${root.path}/library-workspace.json');
+    final bytes = file.readAsBytesSync();
+    final store = SqliteLibrary.open(root);
+    final revision = store.revision;
+    store.changeSettings(
+      SettingsChange.fromJson({
+        'action': 'setWork',
+        'requestId': 'settings',
+        'expectedConfigRevision': 0,
+        'work': 'work-a',
+        'overrides': {
+          'roles': {
+            'write': {'temperature': 0.5},
+          },
+        },
+      }),
+      null,
+    );
+    store.close();
+    expect(() => SqliteLibrary.rollback(root), throwsFormatException);
+    expect(file.readAsBytesSync(), bytes);
+    expect(
+      File('${root.path}/store-v3/format2.backup').readAsBytesSync(),
+      bytes,
+    );
+    final reopened = SqliteLibrary.open(root);
+    expect(reopened.modelSettings(null).revision, 1);
+    expect(reopened.revision, revision);
+    reopened.close();
+  });
+
   for (final extended in [false, true]) {
     test('格式 2（扩展 $extended）迁移中断和校验失败保留原文，重试逐项相等且可回退', () async {
       await s1.fixture(extended, output: root);

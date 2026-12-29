@@ -5,6 +5,7 @@ import 'package:genkit/io.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'library_service.dart';
+import 'model_settings.dart';
 import 'sqlite_library.dart';
 
 Future<void> handleLocalRequest(
@@ -111,6 +112,35 @@ Future<bool> handleScoped(
   try {
     Json result;
     switch ((request.method, path)) {
+      case ('GET', modelSettingsPath):
+        result = store
+            .readSettings(SettingsQuery.fromJson(params), service.model)
+            .data;
+      case ('POST', modelSettingsPath):
+        final j = jsonDecode(await utf8.decoder.bind(request).join());
+        result = store
+            .changeSettings(SettingsChange.fromJson(j), service.model)
+            .data;
+      case ('POST', modelPreviewPath):
+        final j = jsonDecode(await utf8.decoder.bind(request).join());
+        result = store
+            .previewSettings(SettingsPreviewRequest.fromJson(j), service.model)
+            .data;
+      case ('GET', '/v3/model-binding'):
+        result = store.bindingDetails(
+          readText(params['id']),
+          work: params['work'],
+          inputs: params['inputs'] == 'true',
+        );
+      case ('GET', '/v3/model-origin'):
+        final work = readText(params['work']);
+        result = {
+          'origin': store.productOrigin(
+            work,
+            readText(params['kind']),
+            readText(params['product']),
+          ),
+        };
       case ('GET', '/v3/index'):
         result = {...store.index(), 'provider': service.model?.name};
       case ('GET', '/v3/resources'):
@@ -155,16 +185,28 @@ Future<bool> handleScoped(
               : int.parse(params['forecast']!),
         );
       case ('POST', '/v3/impact-advice'):
-        final data = object(
-          jsonDecode(await utf8.decoder.bind(request).join()),
-          {'work', 'revision', 'number', 'trial'},
-        );
+        final raw = jsonDecode(await utf8.decoder.bind(request).join());
+        if (raw is! Json) throw const FormatException('影响请求无效');
+        final data = object(raw, {
+          'work',
+          'revision',
+          'number',
+          'trial',
+          if (raw.containsKey('requestId')) 'requestId',
+          if (raw.containsKey('modelSettings')) 'modelSettings',
+        });
         result = await store.impactAdvice(
           readText(data['work']),
           integer(data['revision']),
           integer(data['number'], minimum: 1),
           data['trial'] == null ? null : readText(data['trial']),
           service.model,
+          requestId: data.containsKey('requestId')
+              ? readText(data['requestId'])
+              : null,
+          modelSettings: data.containsKey('modelSettings')
+              ? GenerationSettings.fromJson(data['modelSettings'])
+              : null,
         );
       case ('GET', '/v3/impact'):
         result = store.impacts(
@@ -218,12 +260,25 @@ Future<bool> handleScoped(
           'receipt': receipt.toJson(),
           'reused': change['reused'],
           'change': store.change(command, receipt),
+          'bindingId': ?store.actionBinding(id),
         };
       default:
         return false;
     }
     response.write(
       jsonEncode({'apiVersion': 3, 'revision': store.revision, ...result}),
+    );
+  } on SettingsRevisionConflict catch (e) {
+    response.statusCode = 409;
+    response.write(jsonEncode({...e.toJson(), 'message': '配置已更新，请刷新后重试。'}));
+  } on SettingsValidationFailure catch (e) {
+    response.statusCode = 400;
+    response.write(
+      jsonEncode({
+        'code': 'invalid_settings',
+        'message': '参数不兼容',
+        'preview': e.preview.data,
+      }),
     );
   } on LibraryFailure catch (e) {
     response.statusCode = e.code.contains('conflict') ? 409 : 400;

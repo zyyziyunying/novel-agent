@@ -125,7 +125,7 @@ extension _RoleGeneration on DeepSeekNovelModel {
       temperature: (p['temperature'] as num?)?.toDouble(),
       topP: (p['topP'] as num?)?.toDouble(),
     );
-    final attempt = _Attempt(snapshot, ++_sequence);
+    final attempt = _Attempt(snapshot, ++_counter.value, beforeSend);
     try {
       final response = await runZoned(
         () => _ai.generate(
@@ -165,8 +165,13 @@ extension _RoleGeneration on DeepSeekNovelModel {
 /// this asynchronous invocation is eligible to reach the underlying client.
 final _attemptKey = Object();
 
+final class _Counter {
+  int value = 0;
+}
+
 final class _Attempt {
-  _Attempt(this.snapshot, this.sequence);
+  _Attempt(this.snapshot, this.sequence, this.beforeSend);
+  final void Function(ModelRole, List)? beforeSend;
   final RoleSnapshot snapshot;
   final int sequence;
   final started = DateTime.now().toUtc();

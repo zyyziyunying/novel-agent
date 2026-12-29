@@ -446,6 +446,32 @@ extension ImpactReplay on SqliteLibrary {
     int expected,
     int number,
     String? trial,
+    NovelModel? model, {
+    String? requestId,
+    GenerationSettings? modelSettings,
+  }) async {
+    final request = <String, dynamic>{
+      'work': w,
+      'revision': expected,
+      'number': number,
+      'trial': trial,
+      'requestId': ?requestId,
+      'modelSettings': ?modelSettings?.data,
+    };
+    return _derivedRequest(
+      request,
+      w,
+      'impactAdvice',
+      model,
+      (scoped) => _advice(w, expected, number, trial, scoped),
+    );
+  }
+
+  Future<Json> _advice(
+    String w,
+    int expected,
+    int number,
+    String? trial,
     NovelModel? model,
   ) async {
     if (revision != expected) throw _sourceChanged;
@@ -530,9 +556,16 @@ extension ImpactReplay on SqliteLibrary {
     final head = _active(w, last);
     late ModelDraft draft;
     try {
-      draft = await (model as ImpactAdvisor)
-          .assessImpact(input)
-          .timeout(const Duration(seconds: 90));
+      draft = await _attempt(
+        'impactAdvice',
+        ModelRole.impactAdvice,
+        'chapter-$number',
+        units,
+        input,
+        () => (model as ImpactAdvisor)
+            .assessImpact(input)
+            .timeout(const Duration(seconds: 90)),
+      );
     } on Object {
       throw const LibraryFailure('model_failed', '影响分析未完成，正文和规划未变。');
     }

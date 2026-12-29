@@ -59,13 +59,36 @@ final class ModelSettings {
     );
   }
 
+  // Restore immutable versions without replaying edits against today's capabilities.
+  ModelSettings restore({
+    required int revision,
+    required String activeId,
+    required Iterable<ProfileVersion> history,
+    required Map<String, ModelOverrides> overrides,
+    ModelOverrides? defaults,
+  }) {
+    final all = {...versions, for (final v in history) v.id: v};
+    final selected =
+        all[activeId] ?? (throw const FormatException('启用的方案版本不存在'));
+    return ModelSettings._(
+      _policy,
+      revision,
+      selected,
+      Map.unmodifiable(all),
+      Map.unmodifiable(overrides),
+      defaults,
+    );
+  }
+
   ModelSettings._(
     this._policy,
     this.revision,
     this.active,
     this.versions,
-    this.works,
-  );
+    this.works, [
+    this._defaults,
+  ]);
+  final ModelOverrides? _defaults;
   final _Policy _policy;
   final int revision;
   final ProfileVersion active;
@@ -141,6 +164,7 @@ final class ModelSettings {
       next,
       Map.unmodifiable(history),
       Map.unmodifiable(overrides),
+      _defaults,
     );
     if (change.action == 'activate' || change.action == 'restore') {
       result._check(
@@ -169,6 +193,8 @@ final class ModelSettings {
     final layers = <SettingLayer, ModelOverrides>{
       SettingLayer.workspace: request.data.containsKey('workspaceDraft')
           ? ModelOverrides.fromJson(request.data['workspaceDraft'])
+          : active.id == compatibilityVersion && _defaults != null
+          ? _defaults
           : active.overrides,
       if (request.work != null)
         SettingLayer.work: request.data.containsKey('workDraft')

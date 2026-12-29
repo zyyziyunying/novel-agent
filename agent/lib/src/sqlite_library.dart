@@ -10,9 +10,12 @@ import 'library_repository.dart';
 import 'library_service.dart';
 
 import 'model.dart';
+import 'model_settings.dart';
 import 'knowledge_reader.dart';
 
 part 'sqlite_changes.dart';
+part 'model_store.dart';
+part 'model_bindings.dart';
 part 'story_plans.dart';
 part 'story_nodes.dart';
 part 'summaries.dart';
@@ -31,10 +34,14 @@ Json _json(String encoded) => jsonDecode(encoded) as Json;
 class SqliteLibrary implements LibraryRepository {
   SqliteLibrary._(this._db);
   final Database _db;
+  String serviceAlias = 'deepseek-flash';
+  final Map<String, Future<Json>> _derived = {};
   final _flowBusy = <(String, String)>{};
   (String, int?, int)? _scopeKey;
   Map<String, _Scope> _scopes = {};
-  final _generating = <(String, String), Future<String>>{};
+  int _serial = 0;
+  final _generating =
+      <(String, String, String?, bool, String?), Future<Json>>{};
   static const fileName = 'store-v3/library.sqlite';
   static SqliteLibrary _connect(String file, {bool create = false}) {
     final db = sqlite3.open(
@@ -42,7 +49,7 @@ class SqliteLibrary implements LibraryRepository {
       mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite,
     );
     try {
-      if (!create && db.userVersion != 3) {
+      if (!create && !{3, 4}.contains(db.userVersion)) {
         throw const FormatException('存储格式不支持');
       }
       if (db.select('PRAGMA journal_mode=WAL').single.values.first != 'wal') {
@@ -60,10 +67,23 @@ class SqliteLibrary implements LibraryRepository {
     Directory root, {
     void Function(Directory)? beforeVerify,
     void Function(Database)? onOpen,
+    void Function(Directory, Database)? beforeUpgradeCommit,
+    String serviceModel = 'deepseek-flash',
   }) {
     root.createSync(recursive: true);
     final active = Directory('${root.path}/store-v3');
     if (!active.existsSync()) {
+      if (File('${root.path}/library.sqlite').existsSync() ||
+          root.listSync().any(
+            (entry) =>
+                entry is Directory &&
+                entry.uri.pathSegments
+                    .where((v) => v.isNotEmpty)
+                    .last
+                    .startsWith('backup-v3-'),
+          )) {
+        throw const FormatException('检测到独立库或格式 3 备份，请核对数据目录，拒绝初始化空库');
+      }
       final source = File('${root.path}/library-workspace.json');
       final raw = source.existsSync() ? source.readAsBytesSync() : null;
       final original = raw == null
@@ -78,6 +98,7 @@ class SqliteLibrary implements LibraryRepository {
       try {
         store._transaction(() {
           store._db.execute(_schema);
+          store._db.execute(_modelSchema);
           store._db.execute(_storySchema);
           store._db.execute('INSERT INTO state VALUES(?,?,?,0)', [
             original.revision,
@@ -108,7 +129,11 @@ class SqliteLibrary implements LibraryRepository {
     final result = _connect('${root.path}/$fileName');
     try {
       result.revision;
-      result._installStory();
+      result.serviceAlias = serviceModel;
+      final backup = result._db.userVersion == 3
+          ? result._backupV3(root)
+          : null;
+      result._installStory(backup, beforeUpgradeCommit);
       onOpen?.call(result._db);
       return result;
     } catch (_) {
@@ -132,7 +157,13 @@ class SqliteLibrary implements LibraryRepository {
     final db = _connect('${root.path}/$fileName');
     try {
       final state = db._db.select('SELECT * FROM state').single;
-      if (state['backup'] == null || state['revision'] != state['initial']) {
+      if (state['backup'] == null ||
+          state['revision'] != state['initial'] ||
+          db._db.userVersion == 4 &&
+              (db._db.select('SELECT 1 FROM model_edits LIMIT 1').isNotEmpty ||
+                  db._db
+                      .select('SELECT 1 FROM model_bindings LIMIT 1')
+                      .isNotEmpty)) {
         throw const FormatException('没有备份或已有新写入，禁止回退');
       }
       db._verifyBackup(active, File('${root.path}/library-workspace.json'));

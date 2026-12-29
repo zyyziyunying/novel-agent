@@ -33,9 +33,12 @@ class LibraryFailure implements Exception {
 }
 
 class LibraryService {
-  LibraryService(this.repository, {this.model});
+  LibraryService(this.repository, {this._model});
   final LibraryRepository repository;
-  final NovelModel? model;
+  final NovelModel? _model;
+  NovelModel? get model => repository is SqliteLibrary
+      ? (repository as SqliteLibrary).scopedModel ?? _model
+      : _model;
   Future<void> _tail = Future.value();
   final Map<String, (String, Future<Json>)> _inFlight = {};
   Future<void>? _initialization;
@@ -81,7 +84,9 @@ class LibraryService {
         return {'reused': true};
       }
     }
-    final result = await _execute(command);
+    final result = await (store is SqliteLibrary
+        ? store.bindCommand(command, model, () => _execute(command))
+        : _execute(command));
     return store is SqliteLibrary ? {'reused': result['reused']} : result;
   }
 

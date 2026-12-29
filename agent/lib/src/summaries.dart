@@ -18,9 +18,20 @@ class _Scope {
   final String? chapter, version;
   final List<_Scope> children;
   late final List<String> inputs = [for (final c in children) c.source];
+  String? pick;
   late final slot = '$kind/$first';
   late final String source = _digest(
-    jsonEncode([_summaryRule, kind, first, last, chapter, version, inputs]),
+    jsonEncode([
+      _summaryRule,
+      kind,
+      first,
+      last,
+      chapter,
+      version,
+      inputs,
+      if (children.any((c) => c.pick != null))
+        children.map((c) => c.pick).toList(),
+    ]),
   );
   Json describe() => {
     'kind': kind,
@@ -42,7 +53,18 @@ extension Summaries on SqliteLibrary {
     final key = (w, until, revision);
     if (_scopeKey == key) return _scopes;
     final tree = <String, _Scope>{};
-    _Scope add(_Scope s) => tree[s.source] = s;
+    final picks = {
+      for (final r in _db.select(
+        'SELECT source,id FROM summary_picks WHERE work=?',
+        [w],
+      ))
+        r['source']: r['id'],
+    };
+    _Scope add(_Scope s) {
+      s.pick = picks[s.source];
+      return tree[s.source] = s;
+    }
+
     _Scope group(String kind, List<_Scope> items) {
       var layer = items;
       while (layer.length > 10) {
@@ -105,7 +127,19 @@ extension Summaries on SqliteLibrary {
       'until': until,
       'root': root,
       if (until == null && blurb != null)
-        'blurb': {'text': blurb['content'], 'current': blurb['source'] == root},
+        'blurb': {
+          'text': blurb['content'],
+          'current':
+              blurb['source'] == root &&
+              tree.values.lastOrNull?.pick ==
+                  _db.select('SELECT id FROM blurb_picks WHERE work=?', [
+                    w,
+                  ]).firstOrNull?['id'],
+        },
+      'origins': {
+        for (final s in tree.values)
+          s.source: productOrigin(w, 'summary', s.pick ?? s.source),
+      },
       'nodes': [
         for (final s in tree.values)
           {
@@ -128,7 +162,7 @@ extension Summaries on SqliteLibrary {
   }
 
   String? _content(String w, String source) => _db.select(
-    'SELECT content FROM summaries WHERE work=? AND source=?',
+    'SELECT coalesce(o.content,s.content) AS content FROM summaries s LEFT JOIN summary_picks p USING(work,source) LEFT JOIN summary_variants v USING(work,source,id) LEFT JOIN objects o ON o.hash=v.content WHERE s.work=? AND s.source=?',
     [w, source],
   ).firstOrNull?['content'];
 
@@ -137,6 +171,10 @@ extension Summaries on SqliteLibrary {
         _content(w, j['source']) == null) {
       throw const LibraryFailure('version_conflict', '作品摘要已变化，请重新预览。');
     }
+    _db.execute('INSERT OR REPLACE INTO blurb_picks VALUES(?,?)', [
+      w,
+      _tree(w, null).values.last.pick,
+    ]);
     _db.execute('INSERT OR REPLACE INTO blurbs VALUES(?,?,?)', [
       w,
       j['source'],
@@ -144,7 +182,61 @@ extension Summaries on SqliteLibrary {
     ]);
   }
 
-  Future<Json> derive(Json request, NovelModel? model) async {
+  Future<Json> derive(Json data, NovelModel? model) async {
+    final request = {...data}
+      ..remove('requestId')
+      ..remove('modelSettings');
+    final kind = readText(request['kind']);
+    if (!{'summary', 'blurb', 'document'}.contains(kind)) {
+      throw const FormatException('未知摘要操作');
+    }
+    if (request.containsKey('recompute') &&
+        (kind != 'summary' || request['recompute'] is! bool)) {
+      throw const FormatException('只有分层摘要支持显式重算');
+    }
+    final force = request.remove('recompute') == true;
+    String? work;
+    if (kind == 'document') {
+      object(request, {
+        'kind',
+        'library',
+        'document',
+        'version',
+        if (request.containsKey('instruction')) 'instruction',
+      });
+      final row = _db.select(
+        'SELECT data FROM knowledge_directory WHERE library=? AND document=? AND id=?',
+        [
+          for (final k in ['library', 'document', 'version'])
+            readText(request[k]),
+        ],
+      ).firstOrNull;
+      if (row == null) {
+        throw const LibraryFailure('target_missing', '找不到指定资料版本。');
+      }
+      work = _json(row['data'])['associatedWorkId'];
+    } else {
+      object(request, {'kind', 'work', 'source', 'until'});
+      work = readText(request['work']);
+      // Opening an existing summary from a legacy viewer remains read-only.
+      if (kind == 'summary' &&
+          !force &&
+          !data.containsKey('requestId') &&
+          !data.containsKey('modelSettings') &&
+          _content(work, readText(request['source'])) != null) {
+        return _derive(request, null, false);
+      }
+    }
+    return _derivedRequest(
+      data,
+      work,
+      kind,
+      model,
+      (scoped) => _derive(request, scoped, force),
+    );
+  }
+
+  Future<Json> _derive(Json request, NovelModel? model, bool force) async {
     final kind = readText(request['kind']);
     Future<String> generate(List<String> inputs, String task) async {
       final limit = model?.inputLimitFor(summaryRole(task)) ?? 16000;
@@ -155,7 +247,15 @@ extension Summaries on SqliteLibrary {
         throw const LibraryFailure('model_missing', '请先配置支持摘要的模型。');
       }
       try {
-        return readText(await (model as SummaryModel).summarize(task, inputs));
+        return await _attempt(
+          kind,
+          summaryRole(task),
+          request['source'] ?? request['version'],
+          summarySystem.length + summaryPrompt(task, inputs).length,
+          {'kind': task, 'inputs': inputs},
+          () async =>
+              readText(await (model as SummaryModel).summarize(task, inputs)),
+        );
       } on Object {
         throw const LibraryFailure('summary_failed', '生成失败，已完成的摘要可复用，请重试。');
       }
@@ -204,18 +304,25 @@ extension Summaries on SqliteLibrary {
     const conflict = LibraryFailure('version_conflict', '摘要来源已变化，请刷新。');
     if (s == null) throw conflict;
     final cached = _content(w, source);
-    final start = revision;
+
     if (kind == 'blurb') {
       if (until != null || s.kind != 'book' || cached == null) throw conflict;
       final text = await generate([cached], kind);
-      if (start != revision &&
-          _tree(w, null).values.lastOrNull?.source != source) {
+      if (_tree(w, null).values.lastOrNull?.source != source ||
+          _tree(w, null)[source]?.pick != s.pick) {
         throw conflict;
       }
       return {...request, 'text': text};
     }
     if (kind != 'summary') throw const FormatException('未知摘要操作');
-    if (cached != null) return {...request, 'text': cached, 'reused': true};
+    if (cached != null && !force) {
+      return {
+        ...request,
+        'text': cached,
+        'reused': true,
+        'origin': productOrigin(w, 'summary', s.pick ?? s.source),
+      };
+    }
     final inputs = <String>[];
     if (s.chapter != null) {
       inputs.add(body(w, s.chapter!, s.version!));
@@ -231,27 +338,73 @@ extension Summaries on SqliteLibrary {
         inputs.add(value);
       }
     }
-    final key = (w, source);
-    final result = _generating.putIfAbsent(key, () => generate(inputs, s.kind));
-    late String text;
-    try {
-      text = await result;
-    } finally {
-      if (identical(_generating[key], result)) _generating.remove(key);
+    final session = _session;
+    final digest = session?.preview.roles.single.parameters.digest;
+    final key = (w, source, digest, force, s.pick);
+    final running = _generating[key];
+    if (running != null) {
+      final completed = await running;
+      return {...completed, 'reused': true};
     }
-    return _transaction(() {
-      if (start != revision && !_tree(w, until).containsKey(source)) {
-        throw conflict;
-      }
-      _db.execute('INSERT OR IGNORE INTO summaries VALUES(?,?,?,?,?,?)', [
-        w,
-        source,
-        s.slot,
-        jsonEncode(s.describe()),
-        _summaryRule,
-        text,
-      ]);
-      return {...request, 'text': _content(w, source)!, 'reused': false};
-    });
+    Future<Json> publish() async {
+      final text = await generate(inputs, s.kind);
+      return _transaction(() {
+        final fresh = _tree(w, until)[source];
+        if (fresh == null ||
+            fresh.pick != s.pick ||
+            _content(w, source) != cached) {
+          throw conflict;
+        }
+        _db.execute('INSERT OR IGNORE INTO summaries VALUES(?,?,?,?,?,?)', [
+          w,
+          source,
+          s.slot,
+          jsonEncode(s.describe()),
+          _summaryRule,
+          text,
+        ]);
+        var product = source;
+        if (force) {
+          product = _digest(
+            jsonEncode([
+              source,
+              _summaryRule,
+              digest,
+              session!.id,
+              _digest(text),
+            ]),
+          );
+          _db.execute('INSERT INTO summary_variants VALUES(?,?,?,?,?)', [
+            w,
+            source,
+            product,
+            digest,
+            _put(text),
+          ]);
+          _db.execute('INSERT OR REPLACE INTO summary_picks VALUES(?,?,?)', [
+            w,
+            source,
+            product,
+          ]);
+          _scopeKey = null;
+        }
+        _product(w, 'summary', product, ModelRole.summary);
+        final result = {
+          ...request,
+          'text': text,
+          'reused': false,
+          'origin': productOrigin(w, 'summary', product),
+        };
+        if (session != null) _completeDerived(session.id, result);
+        return result;
+      });
+    }
+
+    final future = _generating[key] = publish();
+    try {
+      return await future;
+    } finally {
+      _generating.remove(key);
+    }
   }
 }

@@ -166,6 +166,58 @@ void main() {
     await verify();
   }
 
+  test('切换记忆参数保留三处未决复查、有效节点和旧提取来源', () async {
+    await twoLines();
+    await edit(2, '明日再看。火灾。');
+    final run = req('rebuildMemory');
+    await service.executeChange(run);
+    final before = page();
+    final heads = (await db.load()).work(w).currentHeads;
+    final nodes = sql
+        .select('SELECT * FROM active_nodes WHERE work=? ORDER BY number', [w])
+        .map((r) => {...r})
+        .toList();
+    final binding = db.actionBinding(run.requestId)!;
+    final details = db.bindingDetails(binding, work: w);
+    expect(details['attempts'].single['target'], 'chapter-2');
+    expect(details['skips'], isNotEmpty);
+    for (final skip in details['skips']) {
+      final original = db.productOrigin(w, 'memory', skip['origin']);
+      expect(original, isNotNull);
+      expect(original!['binding'], isNot(binding));
+    }
+    db.changeSettings(
+      SettingsChange.fromJson({
+        'action': 'setWork',
+        'requestId': 'tune-memory',
+        'expectedConfigRevision': 0,
+        'work': w,
+        'overrides': {
+          'roles': {
+            'memory': {'temperature': 0.2},
+          },
+        },
+      }),
+      model,
+    );
+    db.close();
+    open();
+    expect(pending(), [3, 4, 5]);
+    expect(page(), before);
+    expect((await db.load()).work(w).currentHeads, heads);
+    expect(
+      sql
+          .select('SELECT * FROM active_nodes WHERE work=? ORDER BY number', [
+            w,
+          ])
+          .map((r) => {...r})
+          .toList(),
+      nodes,
+    );
+    expect(db.bindingDetails(binding, work: w), details);
+    expect(model.calls.map((c) => c.number), [2]);
+  });
+
   test('双线汇合：保存零调用，只重提第2章，三处复查和两项规划保留路径，逐项处理不改其他正文', () async {
     await twoLines();
     final old = (await db.load()).work(w).currentHeads;

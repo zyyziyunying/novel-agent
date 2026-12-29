@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../workspace.dart';
+import '../model_settings.dart';
 import '../story.dart';
 import '../impact.dart';
 import 'catalog.dart';
@@ -29,9 +30,20 @@ class LibraryCommand {
     required this.target,
     required this.operation,
     required Json payload,
+    this.modelSettings,
   }) : payload = immutableJson(payload) as Json {
     identifier(requestId);
     integer(expectedRevision);
+    if (modelSettings != null &&
+        !{
+          'proposeChapter',
+          'proposeEdit',
+          'rebuildMemory',
+          'reextractMemory',
+          'sendDiscussionMessage',
+        }.contains(operation)) {
+      throw const FormatException('此操作不支持模型参数');
+    }
     _validatePayload();
   }
   final String requestId;
@@ -39,6 +51,7 @@ class LibraryCommand {
   final CommandTarget target;
   final String operation;
   final Json payload;
+  final GenerationSettings? modelSettings;
 
   void _requireTarget(String kind) {
     if (target.kind != kind) throw const FormatException('操作与请求目标不匹配');
@@ -159,7 +172,8 @@ class LibraryCommand {
     return version;
   }
 
-  Json toJson() => {
+  Json toJson() => modelSettings == null ? _legacyJson() : toV3();
+  Json _legacyJson() => {
     'apiVersion': 2,
     'requestId': requestId,
     'expectedRevision': expectedRevision,
@@ -171,12 +185,29 @@ class LibraryCommand {
   String get fingerprint => sha256.convert(utf8.encode(canonical)).toString();
 
   // V3 changes delivery, not the canonical identity of an existing command.
-  Json toV3() => {...toJson(), 'apiVersion': 3};
+  Json toV3() => {
+    ..._legacyJson(),
+    'apiVersion': 3,
+    'modelSettings': ?modelSettings?.toJson(),
+  };
   factory LibraryCommand.fromV3(Object? data) {
     if (data is! Json || integer(data['apiVersion']) != 3) {
       throw const FormatException('需要版本 3 的命令');
     }
-    return LibraryCommand.fromJson({...data, 'apiVersion': 2});
+    final raw = {...data, 'apiVersion': 2};
+    final config = raw.containsKey('modelSettings')
+        ? GenerationSettings.fromJson(raw.remove('modelSettings'))
+        : null;
+    final c = LibraryCommand.fromJson(raw);
+    if (config == null) return c;
+    return LibraryCommand(
+      requestId: c.requestId,
+      expectedRevision: c.expectedRevision,
+      target: c.target,
+      operation: c.operation,
+      payload: c.payload,
+      modelSettings: config,
+    );
   }
 
   factory LibraryCommand.fromJson(Object? value) {

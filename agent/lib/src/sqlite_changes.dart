@@ -348,6 +348,17 @@ extension LibraryChanges on SqliteLibrary {
             ? old!.discussions[i]
             : null;
         if (identical(d, prior)) continue;
+        if (d.turns.isNotEmpty &&
+            d.turns.last.assistantMessageId != null &&
+            d.turns.last.assistantMessageId !=
+                prior?.turns.lastOrNull?.assistantMessageId) {
+          _product(
+            id,
+            'discussion',
+            jsonEncode([d.id, d.turns.last.assistantMessageId]),
+            ModelRole.discussion,
+          );
+        }
         _db.execute('UPDATE state SET resources=revision');
         _db.execute(
           'INSERT INTO discussions VALUES(?,?,?,?) ON CONFLICT(work,id) DO UPDATE SET data=excluded.data,pending=excluded.pending',

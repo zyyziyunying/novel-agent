@@ -40,7 +40,10 @@ Future<void> main(List<String> args) async {
       stdout.writeln('已核验格式 2 原件与备份并归档新库，请使用旧版 Agent。');
       return;
     }
-    final repository = SqliteLibrary.open(directory);
+    final repository = SqliteLibrary.open(
+      directory,
+      serviceModel: env['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
+    );
     final NovelModel? model = fixture
         ? FixtureNovelModel()
         : configured

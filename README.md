@@ -4,6 +4,8 @@
 
 软件版本以 [VERSION](VERSION) 为准，当前为 **0.3.0**，本地发布提交由注释标签 `v0.3.0` 标识。版本规则见 [版本管理](docs/versioning.md)，变更与升级说明见 [CHANGELOG](CHANGELOG.md)，实现边界见 [S2 存储](docs/architecture.md#030-s2-历史与按需读写)、[S3 规划和章末记忆](docs/architecture/s3.md)、[S4 分层规划与摘要](docs/architecture/s4.md)、[S5 任务上下文](docs/architecture/s5.md)、[S6 双向影响](docs/architecture/s6.md) 和 [S7 多角色工作流](docs/architecture/s7.md)。
 
+**开发分支升级提示**　0.4.0 S3 首次打开 0.3.0 数据目录时会自动把 SQLite 从格式 3 升到 4，包括演示模式和无密钥模式。请先停服、完整备份整个目录，并优先使用独立副本试跑。路径仍为 `store-v3/library.sqlite`。旧程序会拒绝打开升级后的库。详见[备份、迁移和失败恢复](docs/architecture/model-bindings.md#升级和恢复)。工作台配置界面留待 S4。
+
 ## 本地运行
 
 0.3.0 在 Flutter 3.47.8、Dart 3.13.7 与 macOS 系统 SQLite 3.54.0 上验证。Agent 需要本机 SQLite 动态库。Genkit 相关依赖固定为 1.0.0，根目录提交 `pubspec.lock`。
@@ -127,6 +129,8 @@ tool/run_deepseek.sh
 
 ## 本地 HTTP
 
+[角色设置、预览与历史查询](docs/architecture/model-bindings.md#本地接口)已在开发分支的 v3 服务开放。保存方案和启用方案是两次独立操作。
+
 会话令牌同时保护[工作台版本 3 接口](docs/architecture.md#030-s2-历史与按需读写)和以下兼容接口 `GET /libraryWorkspace` 与 `POST /libraryAction`。响应报告模型配置状态，模型是否配置不影响资料保存。作品和正文操作、资料协议及结果结构见 [架构说明](docs/architecture.md#m2-新格式持久化与启动)。
 
 创建作品的例子；`$NOVEL_SESSION_TOKEN` 是本次启动的会话令牌：
@@ -148,6 +152,8 @@ curl http://127.0.0.1:4100/libraryAction \
 dart run tool/version.dart --check
 dart analyze
 dart test agent/test packages/novel_contracts/test
+# 隔离演练，使用本地 v0.3.0 源码和合成数据
+dart run agent/tool/s3_upgrade.dart
 ```
 
 工作台目录：
