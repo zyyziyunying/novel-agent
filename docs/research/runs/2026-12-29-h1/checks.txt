@@ -1,0 +1,26 @@
+81a28af + H1 · 2026-12-29 · 离线检查输出摘录
+首轮并发回归，未计作通过
+00:13 +67 -1: agent/test/story_server_test.dart: 真实进程在第 2 章提取中被终止，重启复用首章并支持按时点查证据 [E]
+  TimeoutException after 0:00:12.000000: Future not completed
+  agent/test/story_server_test.dart 58:7  main.<fn>
+00:59 +422 -2: agent/test/library_discussion_server_test.dart: 模型调用中 SIGKILL，启动标记 interrupted，显式原请求重试只产生一条回复 [E]
+  TimeoutException after 0:00:10.000000: Future not completed
+  agent/test/library_discussion_server_test.dart 173:7  main.<fn>
+
+最终专项与全量复跑
+$ dart test agent/test/harness -r expanded
+00:00 +38: All tests passed!
+$ dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+02:21 +448: All tests passed!
+$ python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 2.895s
+
+OK
+$ cd viewer
+$ flutter test --no-pub -r expanded
+00:17 +152: All tests passed!
+$ flutter build web --no-pub --output=../.local/h1/web
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h1/web

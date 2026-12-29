@@ -4,14 +4,17 @@ import 'dart:convert';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' show MockClient;
 import 'package:novel_contracts/novel_contracts.dart';
 import 'package:schemantic/schemantic.dart';
 
+import 'harness/protocol.dart' show ActionKind, Decision;
 import 'knowledge_reader.dart';
 import 'model_settings.dart';
 
 part 'deepseek_adapter.dart';
 part 'deepseek_transport.dart';
+part 'harness/decision_model.dart';
 
 part 'chapters.dart';
 part 'workflow_model.dart';

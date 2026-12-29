@@ -6,6 +6,8 @@
 
 **开发分支升级提示**　0.4.0 S3 首次打开 0.3.0 数据目录时会自动把 SQLite 从格式 3 升到 4，包括演示模式和无密钥模式。请先停服、完整备份整个目录，并优先使用独立副本试跑。路径仍为 `store-v3/library.sqlite`。旧程序会拒绝打开升级后的库。详见[备份、迁移和失败恢复](docs/architecture/model-bindings.md#升级和恢复)。开发分支已接入[模型设置、参数预览和历史核对](#模型设置和调用记录)。
 
+**小说版 Codex 隔离原型**　[H1–H4 计划](docs/spec/harness/README.md)已确认。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。工作台继续使用原入口，动态委派尚未启动。
+
 ## 本地运行
 
 0.3.0 在 Flutter 3.47.8、Dart 3.13.7 与 macOS 系统 SQLite 3.54.0 上验证。Agent 需要本机 SQLite 动态库。Genkit 相关依赖固定为 1.0.0，根目录提交 `pubspec.lock`。

@@ -12,7 +12,7 @@ python3 -B tool/s5/evaluate.py run practice
 python3 -B tool/s5/evaluate.py report practice
 ```
 
-无参数等同于 `plan`，只打印拟定清单。每个 `run` 必须用新编号，目录固定为 `.local/evaluations/<编号>/`。优先阅读该目录的 `report.md`，再用 `report.json` 核对细项。用 `python3 -B docs/research/runs/2026-12-29-s5/replay.py` 可直接复算仓库随附的三个历史汇总，无需先生成本机运行。
+无参数等同于 `plan`，只打印拟定清单。每个 `run` 必须用新编号，目录固定为 `.local/evaluations/<编号>/`。优先阅读该目录的 `report.md`，再用 `report.json` 核对细项。历史汇总要求归档时的源码指纹。H1 加入 Agent 源码后，请按[冻结副本复跑步骤](../../docs/research/2026-12-29-h1-acceptance.md#复跑)从本地 `81a28af` 导出合成资料并复算，保留当前工作区和历史归档。
 
 [题库](corpus.json)中每题有生成题面 prompt、复核答案 answer 和盲评问题 review。题目与[样稿](drafts.json)由本项目编写，渡口题沿用[公开回归设定](../s8/case.json)。每题有两篇不同的模拟答稿。两组沿用相同的写作或改稿角色参数，仅用于检验流程。新实验采用[六维中文量表](rubric.json)前仍需校准评委。
 
