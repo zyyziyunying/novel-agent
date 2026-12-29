@@ -1,0 +1,71 @@
+edfa238 + H2 · 2026-12-29 · 串行专项及受影响回归输出摘录
+$ dart test agent/test/harness/h2 -j 1 -r expanded
+00:00 +0: loading agent/test/harness/h2/ledger_test.dart
+00:00 +0: agent/test/harness/h2/ledger_test.dart: target8 / beforeDelivery 旧报告仅留历史
+00:00 +1: agent/test/harness/h2/ledger_test.dart: target8 / afterReceive 旧报告仅留历史
+00:00 +2: agent/test/harness/h2/ledger_test.dart: target8 / beforeUse 旧报告仅留历史
+00:00 +3: agent/test/harness/h2/ledger_test.dart: revoked / beforeDelivery 旧报告仅留历史
+00:00 +4: agent/test/harness/h2/ledger_test.dart: revoked / afterReceive 旧报告仅留历史
+00:00 +5: agent/test/harness/h2/ledger_test.dart: revoked / beforeUse 旧报告仅留历史
+00:00 +6: agent/test/harness/h2/ledger_test.dart: candidateB / beforeDelivery 旧报告仅留历史
+00:00 +7: agent/test/harness/h2/ledger_test.dart: candidateB / afterReceive 旧报告仅留历史
+00:00 +8: agent/test/harness/h2/ledger_test.dart: candidateB / beforeUse 旧报告仅留历史
+00:00 +9: agent/test/harness/h2/ledger_test.dart: 创建、补充、追问和报告去重，禁止跨树与同号换内容
+00:00 +10: agent/test/harness/h2/ledger_test.dart: 迟到执行只能结算，不污染新尝试；成功退出缺报告不算观察
+00:00 +11: agent/test/harness/h2/ledger_test.dart: 预留含工具描述和历史，结算按实际返还，超时未知不释放，主创保留输入和金额
+00:00 +12: agent/test/harness/h2/ledger_test.dart: amountLimit 零派发
+00:00 +13: agent/test/harness/h2/ledger_test.dart: unknownPrice 零派发
+00:00 +14: agent/test/harness/h2/ledger_test.dart: outputLimit 零派发
+00:00 +15: agent/test/harness/h2/ledger_test.dart: requestLimit 零派发
+00:00 +16: agent/test/harness/h2/ledger_test.dart: 并行位置可归还，累计任务与工具不返还，期限和深度独立限制
+00:00 +17: agent/test/harness/h2/ledger_test.dart: 独立记录拒绝路径逃逸、软链接和硬链接
+00:00 +18: loading agent/test/harness/h2/delegation_test.dart
+00:00 +18: agent/test/harness/h2/delegation_test.dart: 同一权限与题面，只改第四章，允许零委派和临时独立问题
+00:00 +19: agent/test/harness/h2/delegation_test.dart: 同题同任务只变报告，分别保留、再查或裁决
+00:00 +20: agent/test/harness/h2/delegation_test.dart: 同用途双实例真正并行，模拟 HTTP 完整投影对隐藏标记不变，对可见引文敏感
+00:00 +21: agent/test/harness/h2/delegation_test.dart: 同子追问保留历史，新稿初读另建，子级自主选方法与工具
+00:00 +22: agent/test/harness/h2/delegation_test.dart: 作者禁止委派、递归创建、冒用跨树会话及缺少独立意见
+00:00 +23: agent/test/harness/h2/delegation_test.dart: 只取消一个在途调查，另一个正常交付，补材料不扩权
+00:00 +24: agent/test/harness/h2/delegation_test.dart: 真实模拟发送前共用限额，第二个请求不派发，主创仍能收尾
+00:00 +25: agent/test/harness/h2/delegation_test.dart: 原尝试 429 后按原报文重试，旧尝试不可用
+00:00 +26: loading agent/test/harness/h2/replay_test.dart
+00:00 +26: agent/test/harness/h2/replay_test.dart: 五条轨迹、模拟发送、独立预留与结算逐项对应
+00:00 +27: loading agent/test/harness/h2/process_test.dart
+00:00 +27: agent/test/harness/h2/process_test.dart: SIGKILL created 只补缺失的本地步骤
+00:02 +28: agent/test/harness/h2/process_test.dart: SIGKILL unknown 只补缺失的本地步骤
+00:04 +29: agent/test/harness/h2/process_test.dart: SIGKILL reported 只补缺失的本地步骤
+00:05 +30: agent/test/harness/h2/process_test.dart: SIGKILL received 只补缺失的本地步骤
+00:07 +31: agent/test/harness/h2/process_test.dart: 真实进程同时抢占一个执行权和最后一笔子额度
+00:12 +32: loading agent/test/harness/h2/controls_test.dart
+00:12 +32: agent/test/harness/h2/controls_test.dart: 仅主创获准的片段不可进入限定调查目录、搜索、初始引文或补充
+00:12 +33: agent/test/harness/h2/controls_test.dart: 调查只读到第四章时不带第八章选段与差异能力
+00:12 +34: agent/test/harness/h2/controls_test.dart: 同一 r42 换稿后，旧报告不能用于最终答复
+00:12 +35: agent/test/harness/h2/controls_test.dart: 报告分列依据、反例和未知，伪造反例不得进入主创输入
+00:12 +36: agent/test/harness/h2/controls_test.dart: 父级离线后回查已确认但未消费的报告，重开不触发推理
+00:12 +37: agent/test/harness/h2/controls_test.dart: 首次盲读封存，禁自由追问与补充，受提示的模板追问另列
+00:12 +38: agent/test/harness/h2/controls_test.dart: 母子模拟请求收权后均终止，新许可重建不复用原材料、方法和历史
+00:12 +39: agent/test/harness/h2/controls_test.dart: 等待中作者更正优先，停止不需要等待子级返回
+00:12 +40: agent/test/harness/h2/controls_test.dart: 接收后来源改版不能交付，预设或无预设都不能扩大工具权限
+00:12 +41: agent/test/harness/h2/controls_test.dart: 授权试稿仅交付候选，普通调查不可写稿，正文和权限保持不变
+00:12 +42: agent/test/harness/h2/controls_test.dart: 脚本可以只查询或完全不委派；即使决策未等待，也终止未完成子级
+00:12 +43: agent/test/harness/h2/controls_test.dart: 总请求两次，两个子会话竞争一次，未知占额，最后一次主创实际发送
+00:13 +44: All tests passed!
+$ dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+01:00 +492: All tests passed!
+$ python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 3.193s
+
+OK
+$ dart run agent/tool/s3_upgrade.dart
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+$ dart run viewer/tool/s4_roundtrip.dart
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用
+$ cd viewer
+$ flutter test --no-pub -r expanded
+00:10 +152: All tests passed!
+$ flutter build web --no-pub --output=../.local/h2/web
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h2/web

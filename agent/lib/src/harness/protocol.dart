@@ -38,7 +38,7 @@ enum Tool {
   }
 }
 
-enum ActionKind { answer, replace, ask, wait, stop, tool }
+enum ActionKind { answer, replace, ask, wait, stop, tool, delegate, report }
 
 /// The same decoder runs on the script and serialized model paths.
 final class Decision {
@@ -51,6 +51,61 @@ final class Decision {
     if (raw is! Json) throw const FormatException('需要单个决定');
     final kind = ActionKind.values.asNameMap()[raw['kind']];
     if (kind == null) throw const FormatException('未知决定');
+    if (kind == ActionKind.report) {
+      final j = object(raw, {'kind', 'text', 'refs', 'counterRefs', 'gaps'});
+      final refs = [
+        ...items(j['refs'], readText),
+        ...items(j['counterRefs'], readText),
+      ];
+      items(j['gaps'], readText);
+      if (refs.length != refs.toSet().length ||
+          readText(j['text']).length > 8192 ||
+          jsonEncode(j).length > 16000) {
+        throw const FormatException('报告格式无效');
+      }
+      return Decision._(kind, j, null);
+    }
+    if (kind == ActionKind.delegate) {
+      final j = object(raw, {'kind', 'name', 'args'});
+      final fields = switch (j['name']) {
+        'spawn' => {
+          'key',
+          'mode',
+          'question',
+          'purpose',
+          'deliverable',
+          'until',
+          'stop',
+          'refs',
+          'preset',
+        },
+        'followup' => {'key', 'run', 'question'},
+        'send' => {'key', 'run', 'ref'},
+        'wait' || 'retry' || 'cancel' => {'key', 'run'},
+        _ => throw const FormatException('未知协作操作'),
+      };
+      if (j['name'] == 'spawn' &&
+          j['args'] is Json &&
+          !(j['args'] as Json).containsKey('preset')) {
+        fields.remove('preset');
+      }
+      final args = object(j['args'], fields);
+      for (final entry in args.entries) {
+        switch (entry.key) {
+          case 'until':
+            integer(entry.value);
+          case 'refs':
+            items(entry.value, readText);
+          case 'preset':
+            if (entry.value != null) readText(entry.value);
+          default:
+            if (readText(entry.value).length > 512) {
+              throw const FormatException('协作参数过长');
+            }
+        }
+      }
+      return Decision._(kind, j, null);
+    }
     if (kind == ActionKind.tool) {
       final j = object(raw, {'kind', 'name', 'args'});
       final tool = Tool.values.asNameMap()[j['name']];

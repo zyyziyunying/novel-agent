@@ -4,9 +4,12 @@ import 'dart:convert';
 import 'package:novel_contracts/novel_contracts.dart';
 
 import '../model.dart' show DeepSeekFailure, OfflineDecisionModel;
+import 'ledger.dart';
 import 'materials.dart';
 import 'protocol.dart';
 import 'skills.dart';
+
+part 'delegation.dart';
 
 typedef Decide = Future<Json> Function(Json input);
 Json _copy(Json value) => jsonDecode(jsonEncode(value)) as Json;
@@ -70,6 +73,7 @@ final class Harness {
   final Set<Tool> _tools;
   final List<Method> _skills;
 
+  _Seat? _seat;
   final _events = <Json>[], _history = <Json>[], _pending = <Json>[];
   final _queries = <String>{}, _refs = <String>{};
   final _used = <Passage>{};
@@ -88,7 +92,7 @@ final class Harness {
         'workspace': workspace,
         'work': room.work,
         'revision': revision,
-        'root': id,
+        'root': _seat?.team.ledger.parent ?? id,
         'session': id,
         'target': target,
         'permission': permission,
@@ -114,6 +118,7 @@ final class Harness {
   void _invalidate(String reason, [int? version]) {
     if (_invalid != null) return;
     _invalid = reason;
+    _seat?.invalidate(reason);
     final signal = _interrupt;
     if (signal != null && !signal.isCompleted) {
       signal.completeError(_Halt(reason));
@@ -123,6 +128,7 @@ final class Harness {
 
   void _guard() {
     if (_invalid != null) throw _Halt(_invalid!);
+    _seat?.guard();
     if (now() >= deadline) throw const _Halt('deadline');
     if (enabled?.call() == false) throw const _Halt('disabled');
     if (selectionCurrent?.call() == false ||
@@ -168,6 +174,7 @@ final class Harness {
         throw StateError('会话已结束或待重试');
       }
       _pending.add({'author': message});
+      _seat?.notify();
       final receipt = Future<Json>.value({
         'kind': 'received',
         'active': _state == _State.running,
@@ -196,10 +203,11 @@ final class Harness {
     _pending.clear();
     return _copy({
       'goal': goal,
+      if (_seat?.canDelegate == true) 'collaboration': _seat!.team.catalog,
       'target': target,
       'permission': permission,
       'policy': 'h1-v1',
-      'selection': selection.visible,
+      if (_seat?.showSelection != false) 'selection': selection.visible,
       'until': room.until,
       'observer': ?room.observer,
       'tools': [
@@ -259,13 +267,24 @@ final class Harness {
     if (model == null) {
       return Decision.parse(_copy(await decide!(_copy(input))));
     }
-    return model!.decide(input, (messages) {
-      final wire = digest(messages);
-      if (_wire != null && _wire != wire) throw const FormatException('重试输入改变');
-      _wire = wire;
-      _record('beforeSend', {'digest': wire});
-      _guard();
-    }, (usage) => _record('usage', {'usage': usage}));
+    final charge = '${_seat?.run}/$_turn/$_action/$_attempt';
+    return model!.decide(
+      input,
+      (messages) {
+        final wire = digest(messages);
+        if (_wire != null && _wire != wire) {
+          throw const FormatException('重试输入改变');
+        }
+        _wire = wire;
+        _record('beforeSend', {'digest': wire});
+        _guard();
+        _seat?.reserve(charge, messages, model!);
+      },
+      (usage) {
+        _record('usage', {'usage': usage});
+        if (usage['attempt']['sent'] == true) _seat?.settle(charge, usage);
+      },
+    );
   }
 
   String _reference() {
@@ -317,6 +336,7 @@ final class Harness {
     if (_calls >= maxTools) throw const _Halt('toolLimit');
     _record('request', {'purpose': tool.name, 'decision': decision.data});
     _guard();
+    _seat?.tool('$_turn/$_action', tool.name);
     _calls++;
     final observation = _execute(tool, decision.data['args']);
     final item = {'decision': decision.data, 'observation': observation};
@@ -343,16 +363,39 @@ final class Harness {
         retry = false;
         _guard();
         if (_pending.isNotEmpty) continue;
+        if (decision.kind == ActionKind.delegate) {
+          final seat = _seat;
+          if (seat == null || !seat.canDelegate) throw const _Halt('denied');
+          if (!seat.team._actions.containsKey(decision.data['args']['key'])) {
+            if (_calls >= maxTools) throw const _Halt('toolLimit');
+            _calls++;
+            seat.tool('$_turn/$_action', decision.data['name']);
+          }
+          _record('request', {'decision': decision.data});
+          _guard();
+          final response = await seat.team._act(decision.data);
+          _guard();
+          final item = {'decision': decision.data, 'observation': response};
+          _record('observed', item);
+          _history.add(item);
+          continue;
+        }
         if (decision.tool != null) {
           _invoke(decision);
           continue;
         }
         final data = decision.data;
+        if (decision.kind == ActionKind.report &&
+            (_seat?.lead != false ||
+                !(data['counterRefs'] as List).every(_refs.contains))) {
+          throw const _Halt('invalidReport');
+        }
         if (data['refs'] case final List refs) {
           if (!refs.every(_refs.contains)) throw const _Halt('invalidCitation');
         }
         final waiting =
             decision.kind == ActionKind.ask || decision.kind == ActionKind.wait;
+        if (!waiting) _seat?.checkDelivery(decision.kind);
         final result = {
           ...data,
           if (decision.kind == ActionKind.replace)
@@ -372,11 +415,14 @@ final class Harness {
         _guard();
         if (_pending.isNotEmpty) continue;
         _state = waiting ? _State.waiting : _State.ended;
+        if (!waiting) _seat?.end();
         if (waiting) _history.add({'decision': data});
         _record(waiting ? 'waiting' : 'end', {'result': result});
         return result;
       }
     } on _Halt catch (e) {
+      return _end(e.reason);
+    } on Denied catch (e) {
       return _end(e.reason);
     } on DeepSeekFailure catch (e) {
       final status = e.usage['attempt']['status'];
@@ -400,6 +446,7 @@ final class Harness {
       retryable = false;
     }
     _state = retryable ? _State.failed : _State.ended;
+    if (!retryable) _seat?.end();
     _record('end', {
       'reason': reason,
       'retryable': retryable,

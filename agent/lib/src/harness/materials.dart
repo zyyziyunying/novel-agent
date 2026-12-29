@@ -61,6 +61,8 @@ final class Passage {
     this.observer,
     this.document,
     this.hidden = false,
+    this.readerVisible = false,
+    this.transferable = false,
     this.valid = true,
     this.current,
   });
@@ -70,7 +72,7 @@ final class Passage {
   final Source source;
   final String? observer;
   final DocumentReference? document;
-  final bool hidden, valid;
+  final bool hidden, valid, readerVisible, transferable;
   final bool Function()? current;
   Json get pin => {
     'chapter': chapter,
@@ -140,6 +142,67 @@ final class ReadingRoom {
     for (final g in _grants)
       if (g.source == Source.prose) g.pin,
   ];
+
+  /// Derive capabilities from this already filtered set. Blind readers get
+  /// only explicitly published prose with local, non-semantic version keys.
+  ReadingRoom restrict(int cutoff, {required bool fresh}) {
+    if (cutoff > until || cutoff < 0) throw const FormatException('越界');
+    final selected = <Passage>[];
+    for (final g in _grants) {
+      if (!g.transferable || g.chapter > cutoff) continue;
+      if (!fresh) {
+        selected.add(g);
+        continue;
+      }
+      if (!g.readerVisible || g.source != Source.prose || g.observer != null) {
+        continue;
+      }
+      selected.add(
+        Passage(
+          work: work,
+          chapter: g.chapter,
+          version: 'visible-${selected.length + 1}',
+          start: g.start,
+          end: g.end,
+          load: g.load,
+          current: g.current,
+          readerVisible: true,
+        ),
+      );
+    }
+    return ReadingRoom._(
+      work,
+      cutoff,
+      fresh ? null : observer,
+      List.unmodifiable(selected),
+      limit,
+    );
+  }
+
+  /// Resolve local blind-reader aliases only on the receiving side.
+  Map<String, Json> get readerSources {
+    final visible = _grants.where(
+      (g) =>
+          g.transferable &&
+          g.readerVisible &&
+          g.source == Source.prose &&
+          g.observer == null,
+    );
+    return {for (final (i, g) in visible.indexed) 'visible-${i + 1}': g.pin};
+  }
+
+  // Revalidate the source grant for explicit forwarding too. A parent
+  // possessing a valid citation does not imply permission to transfer it.
+  bool canForward(Json hit, int cutoff) => _grants.any(
+    (g) =>
+        g.transferable &&
+        g.chapter <= cutoff &&
+        g.source == Source.prose &&
+        g.pin.entries.every((field) => hit[field.key] == field.value) &&
+        g.current?.call() != false,
+  );
+
+  bool get current => _grants.every((g) => g.current?.call() != false);
 
   /// Filtering precedes ordering and counting. Include a bounded coverage log
   /// even for misses. A match never authorizes a wider follow-up read.

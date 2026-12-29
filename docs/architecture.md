@@ -4,7 +4,7 @@
 
 0.4.0 已新增 [S1 角色配置与预览](architecture/model-settings.md)，包括调用职责、继承、冲突处理和 v3 契约。[S2 DeepSeek 适配](architecture/deepseek-adapter.md)已接入模型调用路径。无覆盖时沿用 0.3.0 参数，[S3 任务绑定与格式 4 迁移](architecture/model-bindings.md)已接入。[S4 工作台配置与历史核对](architecture/model-workbench.md)已接入，包含跨页修订校验和异步受理流程。[S5 中文小说离线评测](architecture/evaluation.md)复用角色解析和 Genkit 请求校验，独立保存题库、预算、稿件、盲评和复算证据。[S6 对照路径与恢复时序](research/2026-12-29-s6-baseline.md)记录单步命令与固定工作流的调用、回执和显式重试。[S7 跨章与恢复证据](research/2026-12-29-s7-recovery.md)说明如何从后文引文核对历史提取来源和双审查中断后的任务绑定。下文按交付阶段记录历史设计，当前启动、备份和恢复以 S3 为准。
 
-**隔离原型**　[小说版 Codex 总体架构提案](architecture/novel-agent-harness.md)对照知识库 `09964dc`，讨论主创会话、动态子任务与作者写入边界。[H1–H4 开发与验收计划](spec/harness/README.md)已确认。[H1 实现边界](architecture/novel-agent-harness.md#h1-隔离实现)限于内存会话与模拟传输，工作台、作品事务和数据库格式保持原样。
+**隔离原型**　[小说版 Codex 总体架构提案](architecture/novel-agent-harness.md)对照知识库 `09964dc`，讨论主创会话、动态子任务与作者写入边界。[H1–H4 开发与验收计划](spec/harness/README.md)已确认。[H1 实现边界](architecture/novel-agent-harness.md#h1-隔离实现)限于内存会话与模拟传输。[H2 动态委派](architecture/novel-agent-harness.md#h2-隔离实现)另用隔离运行库保存任务、投递与额度。工作台、作品事务和数据库格式保持原样。
 
 ## 包与权威状态
 
