@@ -1,0 +1,83 @@
+{
+  "files": {
+    "viewer/lib/src/workbench.dart": "4ff48e9e2ee6b57bda2592d8996a873cd1ce9d1b58e5ad8a59665c9d92a4ad86",
+    "viewer/test/workbench_test.dart": "f7ac9ce4bc190bfdebdc62751953215bdda943cde007313ac6249fb08159c004"
+  },
+  "events": [
+    {
+      "mode": "fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 3.958,
+      "op": "saveChapter",
+      "revision": 12,
+      "reused": false,
+      "drop": true
+    },
+    {
+      "mode": "offline"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 28.278,
+      "op": "saveChapter",
+      "revision": 12,
+      "reused": true,
+      "identical": true,
+      "attempts": 2
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 20.7,
+      "op": "restoreVersion",
+      "revision": 13,
+      "reused": false,
+      "attempts": 2
+    },
+    {
+      "mode": "fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 68.677,
+      "op": "proposeEdit",
+      "revision": 14,
+      "reused": false,
+      "attempts": 3
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 29.829,
+      "op": "acceptProposal",
+      "revision": 15,
+      "reused": false,
+      "attempts": 3
+    },
+    {
+      "method": "POST",
+      "path": "/v3/action",
+      "status": 200,
+      "upstreamMs": 8.709,
+      "op": "restoreVersion",
+      "revision": 16,
+      "reused": false,
+      "attempts": 3
+    }
+  ],
+  "before": {"revision": [[11]], "heads": [["external-example-work", 1, 2, 0], ["ferry", 1, 2, 0]], "versions": [["external-example-work", "ch", 2], ["ferry", "ch", 2]], "memory": [["external-example-work", 1], ["ferry", 1]], "proposals": [], "steps": [], "hashes": [["external-example-work", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["external-example-work", 2, "d7efa2dfe3b622f8974c235ce1b3c5955e7f0320bd962671344a56417253a526"], ["ferry", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["ferry", 2, "a64b78c90e83e7a9e301014a5827124d1af22e6bc3c0b978f67e211ce4fe2663"]], "count": [[2]], "integrity": [["ok"]], "fk": [], "calls": [["external-example-work", "memory", "completed", 1, "off"], ["ferry", "memory", "completed", 1, "off"]]},
+  "after": {"revision": [[16]], "heads": [["external-example-work", 1, 2, 0], ["ferry", 1, 2, 0]], "versions": [["external-example-work", "ch", 2], ["ferry", "ch", 4]], "memory": [["external-example-work", 1], ["ferry", 1]], "proposals": [["ferry", "accepted", 1]], "steps": [], "hashes": [["external-example-work", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["external-example-work", 2, "d7efa2dfe3b622f8974c235ce1b3c5955e7f0320bd962671344a56417253a526"], ["ferry", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["ferry", 2, "a64b78c90e83e7a9e301014a5827124d1af22e6bc3c0b978f67e211ce4fe2663"], ["ferry", 3, "4fb9d39cddffd2433cb36d3705a20099d4e2fa2df5c42fe33578b3c609d42f37"], ["ferry", 4, "a255bd77dd794da620e88d17e4af48fb06e8b9f21cd56158d37eb88640db2763"]], "count": [[3]], "integrity": [["ok"]], "fk": [], "calls": [["external-example-work", "memory", "completed", 1, "off"], ["ferry", "memory", "completed", 1, "off"], ["ferry", "edit", "completed", 1, "off"]]},
+  "lineage": [["external-example-work", 1, null], ["external-example-work", 2, 1], ["ferry", 1, null], ["ferry", 2, 1], ["ferry", 3, 2], ["ferry", 4, 2]],
+  "active": [["external-example-work", 1, 2], ["ferry", 1, 2]],
+  "receiptRevisions": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+}

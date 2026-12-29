@@ -1,0 +1,88 @@
+$ dart run agent/tool/s3_upgrade.dart
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+
+$ dart test agent/test/model_persistence_test.dart agent/test/sqlite_library_test.dart agent/test/deepseek_adapter_test.dart agent/test/task_context_test.dart agent/test/library_external_write_server_test.dart --name '格式 3 升级|备份路径|旧任务缺提供者|格式 2|鉴权后 v3|隔离 SQLite 与导出|无密钥|必读正文含禁用|百章续写|服务重启后可经鉴权|未授权、非法目标|文档 HTTP 示例' --concurrency=1 -r expanded
+00:00 +0: loading agent/test/model_persistence_test.dart
+00:00 +0: agent/test/model_persistence_test.dart: 格式 3 升级被强杀后旧数据和备份可读，重试成功且不重复迁移
+00:02 +1: agent/test/model_persistence_test.dart: 旧任务缺提供者时拒绝恢复，已知原提供者时按旧规则继续
+00:02 +2: agent/test/model_persistence_test.dart: 备份路径和缺少活动目录的已升级工作区拒绝初始化空库
+00:02 +3: loading agent/test/sqlite_library_test.dart
+00:02 +3: agent/test/sqlite_library_test.dart: 仅写入配置也阻止格式 2 回退，保留原件、备份和配置版本
+00:02 +4: agent/test/sqlite_library_test.dart: 格式 2（扩展 false）迁移中断和校验失败保留原文，重试逐项相等且可回退
+00:02 +5: agent/test/sqlite_library_test.dart: 格式 2（扩展 true）迁移中断和校验失败保留原文，重试逐项相等且可回退
+00:02 +6: agent/test/sqlite_library_test.dart: 鉴权后 v3 目录、章节、回执与 v2 重试共用请求身份
+00:04 +7: loading agent/test/deepseek_adapter_test.dart
+00:04 +7: agent/test/deepseek_adapter_test.dart: 非法参数、未知地址、无密钥、伪造能力与缺少角色均零请求
+00:04 +8: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 响应仅保留正文，提案、调用详情及旧 S8 导出与实际参数一致
+00:04 +9: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 length 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +10: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 blank 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +11: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 json 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +12: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 schema 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +13: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 credential 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +14: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 rate 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +15: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 forbidden 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +16: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 redirect 失败仅一次，保留可得用量，未落提案也不隐式切换模型
+00:04 +17: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 模型无用量或底层错误不伪造计数，日志不带异常原文
+00:04 +18: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 坏审查来源不能产生有效意见，独立写作产物保留
+00:05 +19: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 坏引文不发布记忆，不改变原文，保留提取尝试用量
+00:05 +20: agent/test/deepseek_adapter_test.dart: 隔离 SQLite 与导出 选材和写作使用不同模型，必读全文在预算不足时拒绝生成
+00:05 +21: loading agent/test/task_context_test.dart
+00:05 +21: agent/test/task_context_test.dart: 必读正文含禁用信息，报告冲突且没有写作调用
+00:05 +22: agent/test/task_context_test.dart: 百章续写和局部改稿不读取无关正文或可选资料原文，保留选区外内容
+00:05 +23: agent/test/task_context_test.dart: 服务重启后可经鉴权接口回看快照，拒绝跨作品请求
+00:07 +24: loading agent/test/library_external_write_server_test.dart
+00:07 +24: agent/test/library_external_write_server_test.dart: 文档 HTTP 示例无模型新增、更新、原请求重试和重启，保留工具与原始来源
+00:11 +25: agent/test/library_external_write_server_test.dart: 未授权、非法目标与来源不提交；存储失败后原请求可恢复且没有半条资料
+00:13 +26: All tests passed!
+
+$ (cd tool/s5 && python3 -B -m unittest -v test_ledger.IsolationTest test_ledger.BudgetTest.test_two_writers_only_one_dispatch test_ledger.BudgetTest.test_restart_after_abrupt_exit_keeps_prior_reservations test_blind.BlindTest.test_bad_source_cannot_be_exported test_evaluate.IntegrationTest.test_faults_replay_and_synthetic_author_db test_evaluate.IntegrationTest.test_missing_mixed_or_reused_artifacts_rejected)
+test_reject_run_reuse_escapes_and_tampering (test_ledger.IsolationTest.test_reject_run_reuse_escapes_and_tampering) ... ok
+test_require_original_run_marker_and_avoid_both_default_libraries (test_ledger.IsolationTest.test_require_original_run_marker_and_avoid_both_default_libraries) ... ok
+test_reserved_names_leave_root_usable (test_ledger.IsolationTest.test_reserved_names_leave_root_usable) ... ok
+test_synthetic_author_directory_and_aliases_unchanged (test_ledger.IsolationTest.test_synthetic_author_directory_and_aliases_unchanged) ... ok
+test_two_writers_only_one_dispatch (test_ledger.BudgetTest.test_two_writers_only_one_dispatch) ... ok
+test_restart_after_abrupt_exit_keeps_prior_reservations (test_ledger.BudgetTest.test_restart_after_abrupt_exit_keeps_prior_reservations) ... ok
+test_bad_source_cannot_be_exported (test_blind.BlindTest.test_bad_source_cannot_be_exported) ... ok
+test_faults_replay_and_synthetic_author_db (test_evaluate.IntegrationTest.test_faults_replay_and_synthetic_author_db) ... ok
+test_missing_mixed_or_reused_artifacts_rejected (test_evaluate.IntegrationTest.test_missing_mixed_or_reused_artifacts_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 2.250s
+
+OK
+
+$ dart test agent/test/deepseek_adapter_test.dart agent/test/task_context_test.dart --name '跨轮不回传推理|只在允许的场景看到姓名|禁止角色查询混入未来计划' --concurrency=1 -r expanded
+00:00 +0: loading agent/test/deepseek_adapter_test.dart
+00:00 +0: agent/test/deepseek_adapter_test.dart: 并发双审查返回逆序，用量和响应不串用，跨轮不回传推理
+00:00 +1: loading agent/test/task_context_test.dart
+00:00 +1: agent/test/task_context_test.dart: 第12章查询、第13章角色写作、第14章规划只在允许的场景看到姓名
+00:00 +2: agent/test/task_context_test.dart: 规划推演只根据截止章有效证据核对前置结果，禁止角色查询混入未来计划
+00:00 +3: All tests passed!
+
+$ (cd tool/s5 && python3 -B -m unittest -v test_ledger.BudgetTest.test_processes_share_the_same_reservation test_ledger.BudgetTest.test_inflight_and_balance)
+test_processes_share_the_same_reservation (test_ledger.BudgetTest.test_processes_share_the_same_reservation) ... ok
+test_inflight_and_balance (test_ledger.BudgetTest.test_inflight_and_balance) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.104s
+
+OK
+
+$ shasum -a 256 -c docs/research/runs/2026-12-29-s6/SHA256SUMS
+pubspec.lock: OK
+tool/model_settings/baseline/v0.3.0.json: OK
+tool/s5/corpus.json: OK
+tool/s5/rubric.json: OK
+tool/s5/drafts.json: OK
+docs/research/runs/2026-12-29-s5/offline.json: OK
+docs/research/runs/2026-12-29-s5/replay.py: OK
+agent/test/support/library_commands.dart: OK
+agent/test/support/model_baseline.dart: OK
+agent/test/s6_roles_test.dart: OK
+agent/test/s6_paths_test.dart: OK
+docs/research/runs/2026-12-29-s6/paths.json: OK
+
+$ python3 -B docs/research/runs/2026-12-29-s5/replay.py
+s5-all-20261229 通过 20 次尝试 10 对可盲评
+s5-resume-20261229 通过 20 次尝试 5 对可盲评
+s5-limit-20261229 通过 1 次尝试 0 对可盲评

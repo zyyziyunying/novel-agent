@@ -1,0 +1,36 @@
+7c9c755 + browser-resize.json 所列工作台改动 · 2026-12-29 · 锁文件恢复并校验后，截取各命令的结论行。完整用例由仓库测试定义。
+
+$ dart analyze
+No issues found!
+$ dart test agent/test packages/novel_contracts/test -r expanded
+00:49 +410: All tests passed!
+$ dart run viewer/tool/s4_roundtrip.dart
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用
+$ python3 -B -m unittest discover -s tool/s5
+Ran 43 tests in 3.597s
+OK
+$ python3 -B docs/research/runs/2026-12-29-s5/replay.py
+s5-all-20261229 通过 20 次尝试 10 对可盲评
+s5-resume-20261229 通过 20 次尝试 5 对可盲评
+s5-limit-20261229 通过 1 次尝试 0 对可盲评
+$ dart run tool/version.dart --check
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+$ shasum -a 256 -c docs/research/runs/2026-12-29-s6/SHA256SUMS
+pubspec.lock: OK
+tool/model_settings/baseline/v0.3.0.json: OK
+tool/s5/corpus.json: OK
+tool/s5/rubric.json: OK
+tool/s5/drafts.json: OK
+docs/research/runs/2026-12-29-s5/offline.json: OK
+docs/research/runs/2026-12-29-s5/replay.py: OK
+agent/test/support/library_commands.dart: OK
+agent/test/support/model_baseline.dart: OK
+agent/test/s6_roles_test.dart: OK
+agent/test/s6_paths_test.dart: OK
+docs/research/runs/2026-12-29-s6/paths.json: OK
+$ (cd viewer && flutter test --no-pub -r expanded)
+00:10 +152: All tests passed!
+$ (cd viewer && flutter build web --no-pub)
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built build/web

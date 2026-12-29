@@ -169,6 +169,13 @@ python3 -B -m unittest discover -s tool/s5 -v
 
 [S7 跨章与恢复回归](docs/research/2026-12-29-s7-recovery.md#复跑)复用《渡口来信》和《师父假死》，在临时库验证正文改写、记忆回放、规划切换和双审查中断后的恢复。
 
+[S8.1 离线工程验收](docs/research/2026-12-29-s81-acceptance.md)记录真实工作台、历史版本、旧库保护、千章性能与进程重试。可在仓库根目录运行以下命令复核脱敏记录，无需启动服务或打开作品库。
+
+```sh
+python3 -B docs/research/runs/2026-12-29-s81/verify_browser.py
+python3 -B docs/research/runs/2026-12-29-s81/perf/verify.py
+```
+
 ## 验证
 
 仓库根目录：
@@ -192,7 +199,7 @@ flutter build web --no-pub
 
 Agent／契约测试覆盖格式 2、持久化、无模型 HTTP、事务去重、多作品正文隔离、记忆与版本冲突，讨论三轮与失败重试、SIGKILL 后恢复及成果采用，以及格式 1 原型回归和 Genkit DeepSeek 模拟 HTTP。外部写入验收直接提交文档 JSON 示例，覆盖工具／原始来源、鉴权、版本冲突、失败恢复与重启复用。工作台测试覆盖单作品编辑行为、多作品切换与草稿、迟到响应、知识库管理、固定版本采用、来源展示、冲突编辑和窄屏交互，以及讨论三轮交互、切换输入、成果采用、待完成回执和迟到响应；外部写入后的刷新组件测试核对原目标、来源、选择与固定采用版本。
 
-历史固定虚构样例的三项 [真实 DeepSeek 接口烟测](docs/research/2026-10-10-deepseek-live-smoke.md) 使用格式 1 原型；M7 已完成独立虚构样例的 [格式 2 三轮真实讨论烟测](docs/research/2026-10-13-deepseek-discussion-live-smoke.md)，并核对成果保存／明确采用、完成请求去重及无模型重启回看。工程测试、演示模式与真实接口结果分别记录；中文成稿质量与实际成本仍待正式评测。S8 另用虚构样本完成 [DeepSeek 规划、选材、起草、双审查与增量提取](docs/research/2026-12-28-s8-acceptance.md#s85-真实-deepseek-短样本)。
+历史固定虚构样例的三项 [真实 DeepSeek 接口烟测](docs/research/2026-10-10-deepseek-live-smoke.md) 使用格式 1 原型；M7 已完成独立虚构样例的 [格式 2 三轮真实讨论烟测](docs/research/2026-10-13-deepseek-discussion-live-smoke.md)，并核对成果保存／明确采用、完成请求去重及无模型重启回看。工程测试、演示模式与真实接口结果分别记录；中文成稿质量与实际成本仍待正式评测。0.3.0 S8 另用虚构样本完成 [DeepSeek 规划、选材、起草、双审查与增量提取](docs/research/2026-12-28-s8-acceptance.md#s85-真实-deepseek-短样本)。
 
 ## 阅读入口
 

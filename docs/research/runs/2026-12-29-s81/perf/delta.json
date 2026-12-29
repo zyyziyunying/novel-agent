@@ -1,0 +1,87 @@
+{
+  "chapters": 100,
+  "before": {
+    "ref": "v0.3.0",
+    "logicalBytes": 1607390,
+    "objects": [500, 999050]
+  },
+  "after": {
+    "ref": "7c9c755",
+    "logicalBytes": 2143892,
+    "objects": [1001, 1366054]
+  },
+  "unchangedTables": {
+    "active_nodes": [100, 8609],
+    "bindings": [0, 14],
+    "blurbs": [0, 12],
+    "chapters": [100, 5161],
+    "creative_calls": [0, 20],
+    "creative_chapters": [0, 23],
+    "creative_runs": [0, 19],
+    "creative_steps": [0, 20],
+    "discussions": [0, 17],
+    "documents": [0, 15],
+    "events": [100, 7260],
+    "impact_actions": [0, 20],
+    "impact_base": [0, 17],
+    "impact_edits": [0, 18],
+    "impact_proofs": [100, 94250],
+    "impact_reviews": [0, 20],
+    "impact_rules": [0, 18],
+    "impact_verified": [0, 21],
+    "inventory_projection": [0, 26],
+    "knowledge": [0, 15],
+    "knowledge_directory": [0, 25],
+    "libraries": [0, 15],
+    "memories": [0, 14],
+    "memory_runs": [100, 10736],
+    "nodes": [100, 342925],
+    "outcome_links": [0, 19],
+    "plan_reviews": [0, 18],
+    "plans": [0, 11],
+    "proposals": [100, 36798],
+    "published_nodes": [100, 8320],
+    "receipts": [301, 51555],
+    "state": [1, 25],
+    "summaries": [0, 15],
+    "task_calls": [100, 2879],
+    "task_inputs": [100, 22280],
+    "task_limits": [100, 2680],
+    "tasks": [100, 2966],
+    "versions": [100, 11369],
+    "works": [1, 114]
+  },
+  "newTables": {
+    "blurb_picks": [0, 17],
+    "model_attempts": [298, 72140],
+    "model_bindings": [200, 69519],
+    "model_config": [1, 40],
+    "model_edits": [0, 17],
+    "model_overrides": [0, 21],
+    "model_products": [200, 27683],
+    "model_versions": [0, 20],
+    "summary_picks": [0, 19],
+    "summary_variants": [0, 22]
+  },
+  "newObjectsByReference": {
+    "model_bindings.request": [200, 200, 63956],
+    "model_bindings.preview": [200, 2, 3202],
+    "model_bindings.result": [0, 0, 0],
+    "model_attempts.input": [298, 298, 299755],
+    "model_attempts.wire": [0, 0, 0],
+    "model_attempts.selection": [98, 1, 91]
+  },
+  "attemptsByRole": {
+    "memory": 100,
+    "selection": 98,
+    "write": 100
+  },
+  "bindingsByKind": {
+    "memory": 100,
+    "write": 100
+  },
+  "productsByKind": {
+    "memory": 100,
+    "proposal": 100
+  }
+}
