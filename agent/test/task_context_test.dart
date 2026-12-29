@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:genkit/genkit.dart';
-import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:novel_agent/novel_agent.dart';
@@ -413,11 +411,10 @@ void main() {
       );
     });
     addTearDown(client.close);
-    final ai = Genkit(
-      isDevEnv: false,
-      plugins: [deepSeek(apiKey: 'test-key', httpClient: client)],
+    final live = LibraryService(
+      db,
+      model: DeepSeekNovelModel(apiKey: 'test-key', client: client),
     );
-    final live = LibraryService(db, model: DeepSeekNovelModel(ai));
     await act('createDiscussion', {
       'id': 'd',
       'chapterId': 'c1',

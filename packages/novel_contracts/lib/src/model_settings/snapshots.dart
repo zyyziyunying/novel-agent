@@ -64,6 +64,9 @@ final class RoleSnapshot {
     role,
     data['parameters'],
   );
+  String? get outputWarning => parameters.values['thinking'] == 'off'
+      ? null
+      : '思考与最终回复共用 ${parameters.values['maxOutputTokens']} 个输出 token，回复可能被截断。';
   Json toJson() => data;
 }
 
@@ -220,6 +223,8 @@ final class ModelUsage {
           'outputTokens',
           'reasoningTokens',
           'cachedInputTokens',
+          'uncachedInputTokens',
+          'totalTokens',
           'cost',
           'estimatedCost',
           'currency',

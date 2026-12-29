@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
-import 'package:genkit/genkit.dart';
-import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:novel_agent/novel_agent.dart';
@@ -521,12 +519,7 @@ void main() {
     addTearDown(client.close);
     final live = LibraryService(
       db,
-      model: DeepSeekNovelModel(
-        Genkit(
-          isDevEnv: false,
-          plugins: [deepSeek(apiKey: 'fixture', httpClient: client)],
-        ),
-      ),
+      model: DeepSeekNovelModel(apiKey: 'fixture', client: client),
     );
     final plan = await db.runWorkflow(
       request('plan', 'p', {'first': 30, 'count': 1, 'instruction': '推演假死'}),

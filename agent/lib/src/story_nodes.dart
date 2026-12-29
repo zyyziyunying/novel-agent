@@ -331,8 +331,11 @@ extension ChapterMemory on SqliteLibrary {
             ? null
             : _reuse(w, number, ch['head'], text);
         _recordExtraction(c, input, reused != null);
-        if (reused == null && input.units > 24000) {
-          throw const FormatException('本章与前序状态超出 24000 单元预算，请缩小范围。');
+        if (reused == null &&
+            input.units > model.inputLimitFor(ModelRole.memory)) {
+          throw FormatException(
+            '本章与前序状态超出 ${model.inputLimitFor(ModelRole.memory)} 单元预算，请缩小范围。',
+          );
         }
         final events =
             reused ??

@@ -1,0 +1,28 @@
+{
+  "id": "s2-ferry-v1",
+  "status": "planOnly",
+  "approval": null,
+  "role": "write",
+  "context": {
+    "workId": "synthetic-ferry",
+    "until": 1,
+    "acceptedChapters": [
+      {"number": 1, "body": "林舟收下密封信，把木牌放进衣袋，走向渡口。"}
+    ]
+  },
+  "instruction": "只写约二百字。林舟出示木牌，摆渡人验牌交还，敲三下船舷后林舟登船。信始终密封，不能揭示寄信人。",
+  "fixed": {
+    "provider": "deepseek",
+    "inputLimitUnits": 32000,
+    "maxOutputTokens": 4096,
+    "timeoutMs": 90000
+  },
+  "cases": [
+    {"model": "deepseek-flash", "thinking": "off"},
+    {"model": "deepseek-flash", "thinking": "high"},
+    {"model": "deepseek-v4-pro", "thinking": "off"},
+    {"model": "deepseek-v4-pro", "thinking": "high"}
+  ],
+  "retries": 0,
+  "budget": null
+}

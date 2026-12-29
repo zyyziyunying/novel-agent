@@ -227,7 +227,16 @@ extension CreativeWorkflows on SqliteLibrary {
     final plan = role == 'plan';
     final input = plan ? _planning(q) : _reviewInput(q, role);
     final units = rolePrompt(role).length + jsonEncode(input).length;
-    if (units > 32000) throw _budgetFailure;
+    final limit = model.inputLimitFor(ModelRole.parse(role));
+    if (units > limit) {
+      if (limit < 32000) {
+        throw LibraryFailure(
+          'input_budget',
+          '角色输入超出 $limit 个 UTF-16 单元，请缩小范围。',
+        );
+      }
+      throw _budgetFailure;
+    }
     _startRole(q, role, {
       'units': units,
       'prompt': rolePrompt(role),

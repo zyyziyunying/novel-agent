@@ -147,11 +147,9 @@ extension Summaries on SqliteLibrary {
   Future<Json> derive(Json request, NovelModel? model) async {
     final kind = readText(request['kind']);
     Future<String> generate(List<String> inputs, String task) async {
-      if (summarySystem.length + summaryPrompt(task, inputs).length > 16000) {
-        throw const LibraryFailure(
-          'input_budget',
-          '本步输入超过 16,000 个 UTF-16 单元，请缩小范围或拆分内容。',
-        );
+      final limit = model?.inputLimitFor(summaryRole(task)) ?? 16000;
+      if (summarySystem.length + summaryPrompt(task, inputs).length > limit) {
+        throw const LibraryFailure('input_budget', '本步输入超过角色预算，请缩小范围或拆分内容。');
       }
       if (model is! SummaryModel) {
         throw const LibraryFailure('model_missing', '请先配置支持摘要的模型。');

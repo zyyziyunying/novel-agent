@@ -303,13 +303,22 @@ extension TaskContexts on SqliteLibrary {
                 .single['n']
             as int;
     _db.execute('INSERT INTO task_calls VALUES(?,?,?,NULL)', [...key, n + 1]);
-    final value = await _flowCall(
-      s.data['request'],
-      s.data['operation'] == 'proposeEdit' ? 'edit' : 'write',
-      'generation',
-      s.data['generation']['units'],
-      invoke,
-    );
+    late final T value;
+    try {
+      value = await _flowCall(
+        s.data['request'],
+        s.data['operation'] == 'proposeEdit' ? 'edit' : 'write',
+        'generation',
+        s.data['generation']['units'],
+        invoke,
+      );
+    } on DeepSeekFailure catch (e) {
+      _db.execute(
+        'UPDATE task_calls SET usage=? WHERE work=? AND request=? AND attempt=?',
+        [jsonEncode(e.usage), ...key, n + 1],
+      );
+      rethrow;
+    }
     _db.execute(
       'UPDATE task_calls SET usage=? WHERE work=? AND request=? AND attempt=?',
       [jsonEncode(value is ModelDraft ? value.usage : const {}), ...key, n + 1],
@@ -367,6 +376,11 @@ extension TaskContexts on SqliteLibrary {
     final basis = turn?.basis ?? base.captureBasis(w);
     final task = command.operation;
     final edit = task == 'proposeEdit';
+    final generationRole = discussion != null
+        ? ModelRole.discussion
+        : edit
+        ? ModelRole.edit
+        : ModelRole.write;
     final instruction = readText(
       command.payload[discussion == null ? 'instruction' : 'body'],
     );
@@ -520,10 +534,11 @@ extension TaskContexts on SqliteLibrary {
     };
     // Drop optional background before refusing mandatory material. Inputs
     // are copied per step so generation cannot rewrite a completed selection.
-    int fit(Json input, int Function() measure, String label) {
+    int fit(Json input, int Function() measure, String label, ModelRole role) {
+      final limit = model.inputLimitFor(role);
       var units = measure();
       final discarded = <String>[];
-      while (units > 32000) {
+      while (units > limit) {
         final recent = input['discussionMessages'] as List?;
         final abstracts = input['summaries'] as List;
         if (recent != null && recent.length > 1) {
@@ -534,6 +549,12 @@ extension TaskContexts on SqliteLibrary {
           input['summaries'] = abstracts.take(abstracts.length - 1).toList();
           discarded.add('辅助摘要');
         } else {
+          if (limit < 32000) {
+            throw LibraryFailure(
+              'input_budget',
+              '$label必要输入超出 $limit 个 UTF-16 单元，请缩小范围。',
+            );
+          }
           throw _budgetFailure;
         }
         units = measure();
@@ -610,6 +631,7 @@ extension TaskContexts on SqliteLibrary {
             selectionSystem.length +
             selectionPrompt(directory, instruction).length,
         '选材',
+        ModelRole.selection,
       );
       final result = await _flowCall(
         request,
@@ -714,7 +736,12 @@ extension TaskContexts on SqliteLibrary {
       'evidence': supplements,
     };
     if (blocked(input)) throw denied;
-    final units = fit(input, () => taskUnits(task, input, instruction), '生成');
+    final units = fit(
+      input,
+      () => taskUnits(task, input, instruction),
+      '生成',
+      generationRole,
+    );
     bool includes(Json step, Json read) {
       if (read['kind'] == 'summary') {
         return (step['summaries'] as List).any(
@@ -750,7 +777,7 @@ extension TaskContexts on SqliteLibrary {
       'number': n,
       'until': until,
       'node': node,
-      'provider': model.name,
+      'provider': model.roleProvider(generationRole),
       'policy': _policyKey(w, n, policy),
       'plans': [for (final p in plans) p['version']],
       'reads': reads,

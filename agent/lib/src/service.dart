@@ -186,6 +186,12 @@ class NovelService {
         if (body.length > 100000) {
           throw const NovelFailure('invalid_output', '改写后的整章超过原型限制，提案未保存。');
         }
+        final role = edit ? ModelRole.edit : ModelRole.write;
+        final provider = model!.roleProvider(role);
+        final adapter = model;
+        final params = adapter is DeepSeekNovelModel
+            ? adapter.forRole(role).parameters.values
+            : null;
         final proposal = Proposal(
           id: 'proposal-${base.revision + 1}',
           chapterId: target?.id ?? _nextChapterId(base),
@@ -194,7 +200,7 @@ class NovelService {
           baseHeads: base.currentHeads,
           baseRevision: base.revision,
           status: 'pending',
-          provider: model!.name,
+          provider: provider,
           context: prepared.snapshot == null
               ? prepared.context
               : {
@@ -212,10 +218,14 @@ class NovelService {
             ...draft.usage,
             'generation': {
               'template': edit ? 'selection-v1' : 'chapter-v1',
-              'provider': model!.name,
-              if (model is DeepSeekNovelModel) ...{
-                'maxTokens': 8192,
-                'reasoningEffort': 'none',
+              'provider': provider,
+              if (params != null) ...{
+                'maxTokens': params['maxOutputTokens'],
+                'reasoningEffort': params['thinking'] == 'off'
+                    ? 'none'
+                    : params['thinking'],
+                'temperature': ?params['temperature'],
+                'topP': ?params['topP'],
               },
             },
             if (prepared.usage.isNotEmpty) 'knowledgeSelection': prepared.usage,

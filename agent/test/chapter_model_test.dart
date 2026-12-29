@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:genkit/genkit.dart';
-import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:novel_agent/novel_agent.dart';
@@ -51,12 +49,7 @@ void main() {
       );
     });
     addTearDown(client.close);
-    final model = DeepSeekNovelModel(
-      Genkit(
-        isDevEnv: false,
-        plugins: [deepSeek(apiKey: 'fixture', httpClient: client)],
-      ),
-    );
+    final model = DeepSeekNovelModel(apiKey: 'fixture', client: client);
     final input = ChapterInput(
       workId: 'w',
       chapterId: 'b',

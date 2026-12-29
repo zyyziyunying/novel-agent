@@ -323,7 +323,7 @@ extension _DiscussionService on LibraryService {
           id: id,
           role: 'assistant',
           body: body!,
-          provider: model!.name,
+          provider: model!.roleProvider(ModelRole.discussion),
         );
       }
       final next = await _saveDiscussion(

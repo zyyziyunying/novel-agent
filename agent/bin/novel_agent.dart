@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:genkit/genkit.dart';
 import 'package:genkit/io.dart';
-import 'package:genkit_openai/genkit_openai.dart';
+import 'package:http/http.dart' as http;
 import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_agent/src/local_http.dart';
 
@@ -31,12 +31,10 @@ Future<void> main(List<String> args) async {
     exitCode = 73;
     return;
   }
+  final client = http.Client();
   try {
     // The SDK reflection server bypasses this entry point's session checks.
-    final ai = Genkit(
-      isDevEnv: false,
-      plugins: !fixture && configured ? [deepSeek()] : [],
-    );
+    final ai = Genkit(isDevEnv: false);
     if (args.contains('--rollback-format2')) {
       SqliteLibrary.rollback(directory);
       stdout.writeln('已核验格式 2 原件与备份并归档新库，请使用旧版 Agent。');
@@ -47,7 +45,8 @@ Future<void> main(List<String> args) async {
         ? FixtureNovelModel()
         : configured
         ? DeepSeekNovelModel(
-            ai,
+            client: client,
+            apiKey: env['DEEPSEEK_API_KEY']!,
             modelName: env['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
           )
         : null;
@@ -95,6 +94,7 @@ Future<void> main(List<String> args) async {
     stderr.writeln('Agent 启动或运行失败；请检查端口与工作区文件，已有快照不会重置。');
     exitCode = 74;
   } finally {
+    client.close();
     await lock.close();
   }
 }

@@ -56,20 +56,15 @@ Future<RoleResult> _workflowDeepSeek(
     },
     parse: (v) => object(v, {'rows'}),
   );
-  final response = await model.ai.generate(
-    model: deepSeek.model(model.modelName),
+  return model._generate(
+    ModelRole.parse(role),
     system: rolePrompt(role),
     prompt: jsonEncode(input),
-    outputSchema: schema,
-    outputFormat: 'json',
-    config: OpenAIChatOptions(maxTokens: 4096, reasoningEffort: 'none'),
-  );
-  if (response.finishReason != FinishReason.stop || response.output == null) {
-    throw const FormatException('角色输出不完整');
-  }
-  return RoleResult(
-    items(response.output!['rows'], (v) => object(v, fields.keys.toSet())),
-    usage: response.usage?.toJson() ?? {},
+    schema: schema,
+    decode: (output, usage) => RoleResult(
+      items(output['rows'], (v) => object(v, fields.keys.toSet())),
+      usage: usage,
+    ),
   );
 }
 

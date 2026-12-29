@@ -523,11 +523,8 @@ extension ImpactReplay on SqliteLibrary {
       ],
     };
     final units = impactSystem.length + jsonEncode(input).length;
-    if (units > 24000) {
-      throw const LibraryFailure(
-        'input_budget',
-        '本次影响分析超过 24,000 个 UTF-16 单元，请缩小范围。',
-      );
+    if (units > model!.inputLimitFor(ModelRole.impactAdvice)) {
+      throw const LibraryFailure('input_budget', '本次影响分析超过角色输入预算，请缩小范围。');
     }
     final last = covered(w);
     final head = _active(w, last);

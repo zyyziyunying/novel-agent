@@ -63,10 +63,11 @@ extension CreativeStore on SqliteLibrary {
         [used == null || used.isEmpty ? null : jsonEncode(used), key],
       );
       return result;
-    } on Object {
-      _db.execute("UPDATE creative_calls SET status='failed' WHERE rowid=?", [
-        key,
-      ]);
+    } on Object catch (error) {
+      _db.execute(
+        "UPDATE creative_calls SET status='failed',usage=? WHERE rowid=?",
+        [error is DeepSeekFailure ? jsonEncode(error.usage) : null, key],
+      );
       rethrow;
     }
   }

@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:genkit/genkit.dart';
 import 'package:genkit/io.dart';
-import 'package:genkit_openai/genkit_openai.dart';
+import 'package:http/http.dart' as http;
 import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_agent/src/local_http.dart';
 
@@ -33,15 +33,17 @@ Future<void> main(List<String> args) async {
     exitCode = 73;
     return;
   }
+  final client = http.Client();
   // The SDK reflection server bypasses this entry point's session checks.
-  final ai = Genkit(isDevEnv: false, plugins: fixture ? [] : [deepSeek()]);
+  final ai = Genkit(isDevEnv: false);
   final repository = await FileWorkspaceRepository.open(
     '${directory.path}/workspace.json',
   );
   final NovelModel model = fixture
       ? FixtureNovelModel()
       : DeepSeekNovelModel(
-          ai,
+          client: client,
+          apiKey: env['DEEPSEEK_API_KEY']!,
           modelName: env['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
         );
   final service = NovelService(repository, model);
@@ -56,6 +58,7 @@ Future<void> main(List<String> args) async {
   stdout.writeln('工作台会话令牌：$token');
   stdout.writeln('Flutter 启动参数：--dart-define=NOVEL_AGENT_TOKEN=$token');
   Future<void> stop() async {
+    client.close();
     await server.close(force: true);
     await lock.close();
     exit(0);

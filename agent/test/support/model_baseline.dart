@@ -1,8 +1,6 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:genkit/genkit.dart';
-import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:novel_agent/novel_agent.dart';
@@ -10,7 +8,7 @@ import 'package:novel_contracts/novel_contracts.dart';
 
 /// ferry-v1. Capture the SDK's serialized input (including the injected schema)
 /// without reading credentials, opening a socket or using the author's library.
-Future<Map<String, Json>> captureBaseline() async {
+Future<Map<String, Json>> captureBaseline({SettingsPreview? preview}) async {
   final captured = <String, Json>{};
   var role = '';
   final client = MockClient((request) async {
@@ -49,10 +47,9 @@ Future<Map<String, Json>> captureBaseline() async {
   });
   try {
     final model = DeepSeekNovelModel(
-      Genkit(
-        isDevEnv: false,
-        plugins: [deepSeek(apiKey: 'offline', httpClient: client)],
-      ),
+      apiKey: 'offline',
+      client: client,
+      preview: preview,
     );
     const instruction = '写林舟登船。';
     const text = '林舟收下密封信。';

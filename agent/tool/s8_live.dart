@@ -2,75 +2,84 @@
 // Genkit adapter. The trace never serializes headers or error responses.
 import 'dart:convert';
 import 'dart:io';
-import 'package:genkit/genkit.dart';
-import 'package:genkit_openai/genkit_openai.dart';
 import 'package:http/http.dart' as http;
 import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 import '../test/support/library_commands.dart';
 
-class _Meter extends http.BaseClient {
-  _Meter(this.output);
+/// This legacy runner accepts only sanitized adapter receipts. Never decode
+/// provider bodies here, even for a successful request.
+class SmokeMeter extends http.BaseClient {
+  SmokeMeter(this.output, this.client);
   final File output;
-  final client = http.Client();
+  final http.Client client;
   int sent = 0;
-  void log(Json j) => output.writeAsStringSync(
-    '${jsonEncode(j)}\n',
+  void log(Json data) => output.writeAsStringSync(
+    '${jsonEncode(data)}\n',
     mode: FileMode.append,
     flush: true,
   );
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (sent >= 8 ||
-        request.url.scheme != 'https' ||
-        request.url.host != 'api.deepseek.com' ||
-        request is! http.Request) {
-      throw StateError('Outside smoke budget or provider');
-    }
-    final id = ++sent;
-    request.followRedirects = false;
-    final data = jsonDecode(utf8.decode(request.bodyBytes)) as Json;
+
+  void record(Json usage) {
+    final attempt = usage['attempt'] as Json;
     log({
-      'call': id,
+      'call': attempt['sequence'],
+      for (final k in [
+        'role',
+        'model',
+        'responseModel',
+        'status',
+        'startedAt',
+        'elapsedMs',
+        'queueMs',
+        'httpStatus',
+        'finishReason',
+        'parameterDigest',
+        'capabilityVersion',
+        'systemFingerprint',
+      ])
+        k: attempt[k],
       'request': {
         for (final k in [
           'model',
-          'messages',
           'max_tokens',
+          'temperature',
+          'top_p',
           'reasoning_effort',
-          'response_format',
         ])
-          if (data.containsKey(k)) k: data[k],
+          if (attempt['request']?.containsKey(k) == true)
+            k: attempt['request'][k],
+        'thinking': {'type': attempt['request']?['thinking']?['type']},
+        'response_format': {
+          'type': attempt['request']?['response_format']?['type'],
+        },
+      },
+      'usage': {
+        for (final k in ['currency', 'priceVersion', 'estimatedCost', 'cost'])
+          if (usage.containsKey(k)) k: usage[k],
+        for (final k in [
+          'inputTokens',
+          'outputTokens',
+          'totalTokens',
+          'cachedInputTokens',
+          'uncachedInputTokens',
+          'reasoningTokens',
+        ])
+          if (usage[k] is int) k: usage[k],
       },
     });
-    final sw = Stopwatch()..start();
-    try {
-      final res = await client.send(request);
-      final bytes = await res.stream.toBytes();
-      final reply = res.statusCode == 200
-          ? jsonDecode(utf8.decode(bytes)) as Json
-          : null;
-      log({
-        'response': id,
-        'status': res.statusCode,
-        'ms': sw.elapsedMilliseconds,
-        if (reply != null) ...{
-          'model': reply['model'],
-          'usage': reply['usage'],
-          'choices': reply['choices'],
-        },
-      });
-      return http.StreamedResponse(
-        Stream.value(bytes),
-        res.statusCode,
-        headers: res.headers,
-        request: request,
-        reasonPhrase: res.reasonPhrase,
-      );
-    } on Object catch (e) {
-      log({'response': id, 'transport': e.runtimeType.toString()});
-      rethrow;
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (sent >= 8 ||
+        request.method != 'POST' ||
+        request.url != Uri.parse('https://api.deepseek.com/chat/completions')) {
+      throw StateError('Outside smoke budget or provider');
     }
+    sent++;
+    request.followRedirects = false;
+    return client.send(request);
   }
 
   @override
@@ -87,14 +96,15 @@ Future<void> main(List<String> args) async {
   }
   final root = Directory('.local/s8')..createSync(recursive: true);
   final trace = File('${root.path}/live.jsonl')..createSync(exclusive: true);
-  final client = _Meter(trace);
+  final client = SmokeMeter(trace, http.Client());
   final dir = root.createTempSync('live-');
   final db = SqliteLibrary.open(dir);
-  final ai = Genkit(isDevEnv: false, plugins: [deepSeek(httpClient: client)]);
   final service = LibraryService(
     db,
     model: DeepSeekNovelModel(
-      ai,
+      client: client,
+      apiKey: Platform.environment['DEEPSEEK_API_KEY']!,
+      onAttempt: client.record,
       modelName: Platform.environment['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
     ),
   );
@@ -188,7 +198,7 @@ Future<void> main(List<String> args) async {
     client.log({
       'result': 'completed',
       'calls': client.sent,
-      'events': db.impacts(w)['events'],
+      'eventCount': (db.impacts(w)['events'] as List).length,
     });
   } on Object catch (e) {
     client.log({
