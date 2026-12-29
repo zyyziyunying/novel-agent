@@ -152,6 +152,19 @@ curl http://127.0.0.1:4100/libraryAction \
 
 资料服务支持创建／命名知识库以及追加资料版本，不调用模型。提交时使用当前 revision、明确目标、未使用的请求 ID；更新资料需匹配预期 head，并使用新版本 ID。结果未知时保留原请求，服务优先检查已提交回执。资料写入不自动采用到作品；`setKnowledgeLinks` 以作品为目标，提交完整关联库清单及各库的资料 ID → 版本 ID 映射（空映射仅关联）。版本必须存在；取消采用与关联也通过该操作提交。讨论与成果采用已开放；外部工具新增／更新资料、来源字段、冲突与原请求重试说明及可运行 JSON 示例见 [外部工具写入资料](docs/external-write.md)。外部保存后通过工作台顶部“刷新作品”查看资料与历史。
 
+## 中文小说离线评测
+
+开发分支提供 [S5 运行手册](tool/s5/README.md)和[可复算的三批模拟记录](docs/research/2026-12-29-s5-evaluation.md)。使用 Python 3.11 以上和现有 Dart 依赖。在仓库根目录执行，无需启动工作台、提供密钥或指定作者目录。
+
+```sh
+python3 -B tool/s5/evaluate.py plan
+python3 -B tool/s5/evaluate.py run rehearsal
+python3 -B tool/s5/evaluate.py report rehearsal
+python3 -B -m unittest discover -s tool/s5 -v
+```
+
+每次新运行使用新编号。结果在 `.local/evaluations/rehearsal/report.md`。工具用固定虚构稿验证生成、评分、盲评和预算流程，不提供付费入口。正式评测与默认模型选择仍待确认。
+
 ## 验证
 
 仓库根目录：
