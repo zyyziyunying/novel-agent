@@ -4,6 +4,8 @@
 
 0.4.0 已新增 [S1 角色配置与预览](architecture/model-settings.md)，包括调用职责、继承、冲突处理和 v3 契约。[S2 DeepSeek 适配](architecture/deepseek-adapter.md)已接入模型调用路径。无覆盖时沿用 0.3.0 参数，[S3 任务绑定与格式 4 迁移](architecture/model-bindings.md)已接入。[S4 工作台配置与历史核对](architecture/model-workbench.md)已接入，包含跨页修订校验和异步受理流程。[S5 中文小说离线评测](architecture/evaluation.md)复用角色解析和 Genkit 请求校验，独立保存题库、预算、稿件、盲评和复算证据。下文按交付阶段记录历史设计，当前启动、备份和恢复以 S3 为准。
 
+**已认可的演进方向，尚未实现**　[小说版 Codex 总体架构提案](architecture/novel-agent-harness.md)对照知识库 `09964dc`，讨论主创会话、动态子任务与作者写入边界。以下已实现行为仍以各阶段记录为准。
+
 ## 包与权威状态
 
 ```text

@@ -1,0 +1,1 @@
+请独立调研 [Codex](https://github.com/openai/codex) 和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 如何组织 Subagents。以“查前 37 章，判断师父在第 38 章归来是否突兀”为例，追踪主 Agent 如何决定亲自处理、使用 Skills 和 Tools 或临时委派，子 Agent 如何获取指令与上下文、调查并回报，以及新证据如何改变下一步。请依据官方文档、源码和测试，用一张 Mermaid 时序图说明模型与宿主各自的职责，附关键源码链接和你对小说创作的设计建议。仅做调研，不调用付费模型。
