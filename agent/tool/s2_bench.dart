@@ -11,7 +11,7 @@ void check(bool value) {
   if (!value) throw StateError('S2 verification failed');
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   final root = Directory('.local/s2');
   final texts = items(
     jsonDecode(File('${root.path}/texts.json').readAsStringSync()),
@@ -20,9 +20,12 @@ Future<void> main() async {
   final policy = jsonDecode(File('tool/s1/protocol.json').readAsStringSync());
   for (final int n in policy['sizes']) {
     for (int round = 1; round <= policy['rounds']; round++) {
-      final dir = root.createTempSync('trial-');
+      final site = args.contains('--author') ? AuthorSite.create() : null;
+      final dir = site == null
+          ? root.createTempSync('trial-')
+          : Directory('.local/${site.token}');
       try {
-        await trial(dir, texts.take(n).toList(), round, policy);
+        await trial(dir, texts.take(n).toList(), round, policy, site);
       } finally {
         dir.deleteSync(recursive: true);
       }
@@ -35,6 +38,7 @@ Future<void> trial(
   List<List<String>> texts,
   int round,
   Json policy,
+  AuthorSite? site,
 ) async {
   final n = texts.length;
   final result = <String, dynamic>{
@@ -62,17 +66,21 @@ Future<void> trial(
     discussions: [],
   );
   final base = LibraryWorkspace(
-    revision: 0,
+    revision: site == null ? 0 : 1,
     works: [work],
     libraries: [],
     receipts: {},
   );
-  File(
-    '${dir.path}/library-workspace.json',
-  ).writeAsStringSync(jsonEncode(base.toJson()));
+  if (site == null) {
+    File(
+      '${dir.path}/library-workspace.json',
+    ).writeAsStringSync(jsonEncode(base.toJson()));
+  }
   final timer = Stopwatch()..start();
   double ms() => timer.elapsedMicroseconds / 1000;
-  var store = SqliteLibrary.open(dir);
+  SqliteLibrary open() => site?.open() ?? SqliteLibrary.open(dir);
+  var store = open();
+  if (site != null) await store.save(base, 0);
   var service = LibraryService(store);
   int size() => Directory('${dir.path}/store-v3')
       .listSync()
@@ -80,7 +88,7 @@ Future<void> trial(
       .where((f) => !f.path.endsWith('.backup'))
       .fold(0, (a, f) => a + f.lengthSync());
   result['initialBytes'] = size();
-  var rev = 0;
+  var rev = base.revision;
   Future<void> write(int i, String body, {bool restore = false}) async {
     final command = LibraryCommand(
       requestId: 'r$rev',
@@ -108,7 +116,8 @@ Future<void> trial(
   result['builtBytes'] = size();
   store.close();
   final path = '${dir.path}/${SqliteLibrary.fileName}';
-  String id(int i, int j) => j == 0 ? 'v1' : 'version-${i * 10 + j}';
+  String id(int i, int j) =>
+      j == 0 ? 'v1' : 'version-${i * 10 + j + base.revision}';
   final order = List.generate(n * 11, (i) => i);
   for (final compact in [false, true]) {
     final db = sqlite3.open(path);
@@ -131,7 +140,7 @@ Future<void> trial(
     check(db.select('SELECT count(*) AS n FROM objects').single['n'] == n * 11);
     db.dispose();
     timer.reset();
-    store = SqliteLibrary.open(dir);
+    store = open();
     service = LibraryService(store);
     await service.initialize();
     check(store.revision == rev);
@@ -184,6 +193,11 @@ Future<void> trial(
     timer.reset();
     await write(i, '第$k次：$version');
     samples['save']!.add(ms());
+  }
+  if (site != null) {
+    result['samples'] = {
+      for (final e in samples.entries) e.key: e.value.toList(),
+    };
   }
   for (final entry in samples.entries) {
     final values = entry.value..sort();

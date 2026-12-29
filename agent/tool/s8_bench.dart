@@ -86,14 +86,19 @@ int logical(Database sql) {
   return bytes(all);
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   const w = 'work-a';
-  final root = (Directory(
-    '.local/s8',
-  )..createSync(recursive: true)).createTempSync('bench-');
+  final site = args.contains('--author') ? AuthorSite.create() : null;
+  final root = site != null
+      ? Directory('.local/${site.token}')
+      : (Directory(
+          '.local/s8',
+        )..createSync(recursive: true)).createTempSync('bench-');
   final model = _Synthetic();
   late Database sql;
-  SqliteLibrary open() => SqliteLibrary.open(root, onOpen: (s) => sql = s);
+  SqliteLibrary open() =>
+      site?.open(onOpen: (s) => sql = s) ??
+      SqliteLibrary.open(root, onOpen: (s) => sql = s);
   var store = open();
   var service = LibraryService(store, model: model);
   final token = base64UrlEncode(

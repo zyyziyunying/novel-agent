@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -13,6 +14,15 @@ import 'model.dart';
 import 'model_settings.dart';
 import 'knowledge_reader.dart';
 
+import 'harness/harness.dart';
+import 'harness/ledger.dart';
+import 'harness/materials.dart';
+import 'harness/protocol.dart' show digest;
+import 'harness/skills.dart';
+
+part 'author_store.dart';
+part 'author_changes.dart';
+part 'author_run.dart';
 part 'sqlite_changes.dart';
 part 'model_store.dart';
 part 'model_bindings.dart';
@@ -175,7 +185,15 @@ class SqliteLibrary implements LibraryRepository {
     );
   }
 
-  void close() => _db.dispose();
+  String? _siteId;
+  RandomAccessFile? _authorLock;
+  bool get authorLab => _authorLock != null;
+  void close() {
+    _db.dispose();
+    _authorLock?.closeSync();
+    if (_siteId != null) AuthorSite._held.remove(_siteId);
+  }
+
   int get revision =>
       _db.select('SELECT revision FROM state').single['revision'] as int;
   T _transaction<T>(T Function() write) {

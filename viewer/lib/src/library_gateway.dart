@@ -145,6 +145,40 @@ class ScopedGateway extends HttpLibraryGateway {
   final _confirmed = <String, BoundReceipt>{};
   Json? _resources;
 
+  bool authorLab = false;
+  AuthorRequest? pendingAuthor;
+  Future<Json> authorView(String work) async {
+    final q = pendingAuthor;
+    final result = await _call(
+      'author',
+      query: {'work': work, if (q?.work == work) 'request': q!.id},
+    );
+    if (result['work'] != work) throw const GatewayFailure('工作稿归属不符。');
+    if (q != null &&
+        result['receipt']?['request'] == q.id &&
+        pendingAuthor == q) {
+      pendingAuthor = null;
+    }
+    return result;
+  }
+
+  Future<void> submitAuthor(AuthorRequest q) async {
+    if (pendingAuthor != null && pendingAuthor != q) {
+      throw const GatewayFailure('请先核对原操作。');
+    }
+    pendingAuthor = q;
+    try {
+      final r = await _call('author', request: q.data);
+      if (r['result']?['request'] != q.id || r['result']?['work'] != q.work) {
+        throw const GatewayFailure('原操作待核对。', uncertain: true);
+      }
+      pendingAuthor = null;
+    } on GatewayFailure catch (e) {
+      if (!e.uncertain) pendingAuthor = null;
+      rethrow;
+    }
+  }
+
   Object settingsSession = Object();
 
   // Client request IDs must also be distinct in two tabs opened together.
@@ -153,6 +187,7 @@ class ScopedGateway extends HttpLibraryGateway {
 
   void resume(ScopedGateway previous) {
     settingsSession = previous.settingsSession;
+    pendingAuthor = previous.pendingAuthor;
     _watched.addAll(previous._watched);
     _requests.addAll(previous._requests);
   }
@@ -594,6 +629,7 @@ class ScopedGateway extends HttpLibraryGateway {
     try {
       for (var i = 0; i < 3; i++) {
         final data = await _call('index');
+        authorLab = data['authorLab'] == true;
         final revision = integer(data['revision']);
         for (final command in _requests.values.toList()) {
           if (_confirmed.containsKey(command.requestId)) continue;

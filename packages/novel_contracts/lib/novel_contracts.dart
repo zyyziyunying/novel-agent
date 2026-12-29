@@ -15,3 +15,4 @@ export 'src/impact.dart';
 export 'src/workflow.dart';
 export 'src/model_settings.dart';
 export 'src/v2/validation.dart' show sortedJson;
+export 'src/author_request.dart';

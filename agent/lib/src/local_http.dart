@@ -112,6 +112,16 @@ Future<bool> handleScoped(
   try {
     Json result;
     switch ((request.method, path)) {
+      case ('GET', '/v3/author'):
+        result = store.authorView(
+          readText(params['work']),
+          request: params['request'],
+        );
+      case ('POST', '/v3/author'):
+        final q = AuthorRequest.fromJson(
+          jsonDecode(await utf8.decoder.bind(request).join()),
+        );
+        result = {'result': await store.author(q)};
       case ('GET', modelSettingsPath):
         result = store
             .readSettings(SettingsQuery.fromJson(params), service.model)
@@ -154,7 +164,11 @@ Future<bool> handleScoped(
           ),
         };
       case ('GET', '/v3/index'):
-        result = {...store.index(), 'provider': service.model?.name};
+        result = {
+          ...store.index(),
+          if (store.authorLab) 'authorLab': true,
+          'provider': service.model?.name,
+        };
       case ('GET', '/v3/resources'):
         result = {
           'resourcesRevision': store.resourceRevision,

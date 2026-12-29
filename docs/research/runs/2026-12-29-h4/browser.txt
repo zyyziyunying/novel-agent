@@ -1,0 +1,45 @@
+[fresh]
+OK 当前选段 · 门外响起两短一长。
+POST start 200 10176
+OK 稿 B · 授权试稿
+OK 原号重试
+POST register 200 11353
+OK 接受正文
+OK 接受正文
+POST acceptProposal 200 12418
+OK 已接受
+OK 已保存 · 第 3 版
+OK 门外传来轻轻的叩响。
+POST restoreVersion 200 15023
+OK 已保存 · 第 2 版
+OK 门外响起两短一长。
+OK 有未保存草稿
+OK 主创工作稿" [disabled]
+OK 未保存测试
+OK 未保存测试
+[extra]
+OK 当前选段 · 门外响起两短一长。
+POST start 200 9981
+OK 模拟派发 1 次
+POST add 200 11597
+OK 稿 B · 主创
+POST correct 200 13148
+OK 目标 2 · 允许认出哥哥
+POST register 200 13667
+OK 接受正文
+POST acceptProposal 409 14218
+OK 依据已变化
+POST rejectProposal 200 15284
+OK 已拒绝
+POST stop 200 15800
+OK 已停止
+POST disable 200 16333
+OK 已停止新任务与登记
+OK 已保存 · 第 2 版
+[reopen]
+OK 门外响起两短一长。
+OK 已停止新任务与登记
+OK 已拒绝
+OK 已停止
+OK 关闭原型
+OK 未配置模型

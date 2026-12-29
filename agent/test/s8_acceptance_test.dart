@@ -52,7 +52,9 @@ class _Story extends RecordingModel {
   }
 }
 
-void main() {
+void main() => acceptance();
+void acceptance({bool author = false}) {
+  AuthorSite? site;
   const w = 'work-a';
   late Directory dir;
   late SqliteLibrary db;
@@ -61,12 +63,17 @@ void main() {
   late _Story model;
   var seq = 0;
   void open() {
-    db = SqliteLibrary.open(dir, onOpen: (v) => sql = v);
+    db =
+        site?.open(onOpen: (v) => sql = v) ??
+        SqliteLibrary.open(dir, onOpen: (v) => sql = v);
     service = LibraryService(db, model: model);
   }
 
   setUp(() async {
-    dir = Directory.systemTemp.createTempSync('s8-test-');
+    if (author) site = AuthorSite.create();
+    dir = author
+        ? Directory('.local/${site!.token}')
+        : Directory.systemTemp.createTempSync('s8-test-');
     model = _Story();
     open();
     await service.executeChange(createWork());
@@ -318,7 +325,41 @@ void main() {
       expect(state(2), unorderedEquals(expected['originalAtTwo']));
       expect(model.calls.map((e) => e.number), [2]);
       model.calls.clear();
-      await act('saveChapter', {'chapterId': chapter, 'body': edits['sealed']});
+      if (author) {
+        await db.author(
+          AuthorRequest.fromJson({
+            'id': 'sealed',
+            'work': w,
+            'op': 'start',
+            'revision': db.revision,
+            'chapter': chapter,
+            'version': (await db.load()).work(w).currentHeads[chapter],
+            'start': 0,
+            'end': edits['whitespace'].length,
+            'text': '改成明日再拆信，保留火灾。',
+          }),
+        );
+        final draft = db.authorView(w)['goals'].single['drafts'].single;
+        final reg = await db.author(
+          AuthorRequest.fromJson({
+            'id': 'register',
+            'work': w,
+            'op': 'register',
+            'revision': db.revision,
+            'control': 1,
+            'round': 1,
+            'root': 'sealed',
+            'draft': draft['id'],
+          }),
+        );
+        expect(db.covered(w), 7);
+        await act('acceptProposal', {'proposalId': reg['proposal']});
+      } else {
+        await act('saveChapter', {
+          'chapterId': chapter,
+          'body': edits['sealed'],
+        });
+      }
       expect(db.covered(w), 1);
       expect(model.calls, isEmpty);
       await act('rebuildMemory');
@@ -502,6 +543,7 @@ void main() {
     expect(state(2), unorderedEquals(expected['originalAtTwo']));
   });
 
+  if (author) return;
   test('双审查之间强杀进程，切换同名章节作品与方案后仅重试文笔，不重复生成提案', () async {
     await add(1, sample['chapters'].first);
     await act('rebuildMemory');

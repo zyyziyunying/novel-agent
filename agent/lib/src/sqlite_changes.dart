@@ -8,15 +8,21 @@ extension LibraryChanges on SqliteLibrary {
     int seq,
     String? parent,
   ) {
-    _db.execute('INSERT INTO versions VALUES(?,?,?,?,?,?,?)', [
-      work,
-      chapter,
-      version.id,
-      seq,
-      parent,
-      _put(version.body),
-      version.body.trim().isEmpty ? 1 : 0,
-    ]);
+    _db.execute(
+      authorLab
+          ? 'INSERT INTO versions VALUES(?,?,?,?,?,?,?,?)'
+          : 'INSERT INTO versions VALUES(?,?,?,?,?,?,?)',
+      [
+        work,
+        chapter,
+        version.id,
+        seq,
+        parent,
+        _put(version.body),
+        version.body.trim().isEmpty ? 1 : 0,
+        if (authorLab) version.body.length,
+      ],
+    );
   }
 
   void _changed(
@@ -140,9 +146,13 @@ extension LibraryChanges on SqliteLibrary {
     _db.execute('UPDATE state SET resources=revision+1');
   }
 
-  void _editChapter(LibraryCommand command) {
+  void _editChapter(
+    LibraryCommand command, {
+    String? approvedBody,
+    String? chapter,
+  }) {
     final work = command.target.workId!;
-    final id = command.payload['chapterId'] as String;
+    final id = chapter ?? command.payload['chapterId'] as String;
     if (_db.select('SELECT 1 FROM works WHERE id=?', [work]).isEmpty) {
       throw const LibraryFailure('target_missing', '请求指定的目标不存在。');
     }
@@ -155,7 +165,9 @@ extension LibraryChanges on SqliteLibrary {
     final original = body(work, id, head);
     final next = revision + 1;
     final restore = command.operation == 'restoreVersion';
-    final text = restore ? original : command.payload['body'] as String;
+    final text = restore
+        ? original
+        : approvedBody ?? command.payload['body'] as String;
     if (!restore && (text.trim().isEmpty || text.length > 100000)) {
       throw const LibraryFailure(
         'invalid_body',
@@ -326,16 +338,22 @@ extension LibraryChanges on SqliteLibrary {
             'context': {},
             'usage': {},
           }..remove('body');
-          _db.execute('INSERT INTO proposals VALUES(?,?,?,?,?,?)', [
-            id,
-            p.id,
-            p.status,
-            jsonEncode(summary),
-            _put(jsonEncode(_pack(item.toJson()))),
-            _put(p.body),
-          ]);
+          _db.execute(
+            authorLab
+                ? "INSERT INTO proposals VALUES(?,?,?,?,?,?,'ordinary',NULL)"
+                : 'INSERT INTO proposals VALUES(?,?,?,?,?,?)',
+            [
+              id,
+              p.id,
+              p.status,
+              jsonEncode(summary),
+              _put(jsonEncode(_pack(item.toJson()))),
+              _put(p.body),
+            ],
+          );
           _recordDraft(id, command, p);
         } else if (before.proposal.status != p.status) {
+          if (authorLab && _dynamic(id, p.id)) throw _invalidDraft;
           _db.execute('UPDATE proposals SET status=? WHERE work=? AND id=?', [
             p.status,
             id,

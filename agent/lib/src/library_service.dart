@@ -84,6 +84,12 @@ class LibraryService {
         return {'reused': true};
       }
     }
+    if (store is SqliteLibrary &&
+        store.authorLab &&
+        {'acceptProposal', 'rejectProposal'}.contains(command.operation)) {
+      final decision = store.authorDecision(command);
+      if (decision != null) return decision;
+    }
     final result = await (store is SqliteLibrary
         ? store.bindCommand(command, model, () => _execute(command))
         : _execute(command));

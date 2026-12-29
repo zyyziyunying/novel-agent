@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:novel_contracts/novel_contracts.dart';
 
 import 'task_details.dart';
+import 'author_dialog.dart';
 import 'model_controls.dart';
 
 import 'controller.dart';
@@ -557,10 +558,25 @@ class _ChapterEditorState extends State<ChapterEditor> {
     _body.addListener(_changed);
   }
 
-  void _changed() => setState(() {});
+  // Web semantics can collapse the selection before the button fires.
+  // Only reuse the displayed range on the exact same saved chapter.
+  TextSelection? _authorRange;
+  void _changed() {
+    if (dirty || conflict) {
+      _authorRange = null;
+    } else if (_body.selection.isValid && !_body.selection.isCollapsed) {
+      _authorRange = _body.selection;
+    }
+    setState(() {});
+  }
+
   @override
   void didUpdateWidget(ChapterEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.chapter.head != widget.chapter.head ||
+        oldWidget.chapter.id != widget.chapter.id) {
+      _authorRange = null;
+    }
     final save = widget.controller.chapterSave(widget.chapter.id);
     final ownSave = save != null && save.requestId != _lastSaveId;
     _lastSaveId = save?.requestId;
@@ -626,6 +642,19 @@ class _ChapterEditorState extends State<ChapterEditor> {
               icon: const Icon(Icons.auto_fix_high_outlined),
               label: const Text('改写选段'),
             ),
+            if (widget.controller.details?.gateway.authorLab == true)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.auto_stories_outlined),
+                label: const Text('主创工作稿'),
+                onPressed: enabled && !dirty && !conflict
+                    ? () => showAuthor(
+                        context,
+                        widget.controller,
+                        widget.chapter,
+                        _authorRange ?? _body.selection,
+                      )
+                    : null,
+              ),
             if (widget.controller.details != null &&
                 !_body.selection.isCollapsed &&
                 _body.selection.isValid)

@@ -1,0 +1,50 @@
+642c524 + H4 · 2026-12-29 · 仅隔离合成数据
+Analyzing novel-agent-lab...
+No issues found!
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+$ dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+register before retry 0 = 2777 ms
+register before retry 1 = 3916 ms
+register during retry 0 = 2690 ms
+register during retry 1 = 2518 ms
+register committed retry 0 = 2216 ms
+register committed retry 1 = 2507 ms
+register received retry 0 = 2041 ms
+register received retry 1 = 2014 ms
+accept before retry 0 = 2036 ms
+accept before retry 1 = 2005 ms
+accept during retry 0 = 2041 ms
+accept during retry 1 = 2018 ms
+accept committed retry 0 = 1977 ms
+accept committed retry 1 = 2068 ms
+accept received retry 0 = 1835 ms
+accept received retry 1 = 1772 ms
+01:54 +549: All tests passed!
+单独复跑摘录
+00:03 +25: All tests passed!
+00:04 +4: All tests passed!
+00:00 +0: 回环两客户端争登记和 acceptProposal，验证授权、请求指纹与重启
+00:00 +1: 回环两客户端争登记和 saveChapter，验证授权、请求指纹与重启
+00:00 +2: 回环两客户端争登记和 rejectProposal，验证授权、请求指纹与重启
+00:00 +3: All tests passed!
+00:01 +21: agent/test/harness/h4/continuity_test.dart: 渡口来信 · 证词 none · 规划、接受、修改、恢复和未来试算
+00:02 +22: agent/test/harness/h4/continuity_test.dart: 渡口来信 · 证词 before · 规划、接受、修改、恢复和未来试算
+00:02 +23: agent/test/harness/h4/continuity_test.dart: 渡口来信 · 证词 after · 规划、接受、修改、恢复和未来试算
+00:02 +24: agent/test/harness/h4/continuity_test.dart: 首个验证闭环 · 带来源的资料、两次接受、首章改线、续写与撤销
+00:02 +25: All tests passed!
+$ python3 -B -m unittest discover -s tool/s5
+----------------------------------------------------------------------
+Ran 43 tests in 3.327s
+
+OK
+$ dart run agent/tool/s3_upgrade.dart
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+$ dart run viewer/tool/s4_roundtrip.dart
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用
+$ cd viewer
+$ flutter test --no-pub -r expanded
+00:11 +154: All tests passed!
+$ flutter build web --no-pub --no-web-resources-cdn --output=../.local/h4/web
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h4/web
