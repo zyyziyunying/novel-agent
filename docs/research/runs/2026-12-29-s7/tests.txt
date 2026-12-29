@@ -1,0 +1,61 @@
+00:00 +0: loading agent/test/s8_acceptance_test.dart
+00:00 +0: agent/test/s8_acceptance_test.dart: 渡口来信 · 证词 none · 规划、接受、修改、恢复和未来试算
+00:00 +1: agent/test/s8_acceptance_test.dart: 渡口来信 · 证词 before · 规划、接受、修改、恢复和未来试算
+00:00 +2: agent/test/s8_acceptance_test.dart: 渡口来信 · 证词 after · 规划、接受、修改、恢复和未来试算
+00:00 +3: agent/test/s8_acceptance_test.dart: 首个验证闭环 · 带来源的资料、两次接受、首章改线、续写与撤销
+00:00 +4: agent/test/s8_acceptance_test.dart: 双审查之间强杀进程，切换同名章节作品与方案后仅重试文笔，不重复生成提案
+00:02 +5: agent/test/s8_acceptance_test.dart: 演示模型从第二章起草时标题不携带固定的第三章编号
+00:02 +6: agent/test/s8_acceptance_test.dart: 持有物投影升级后拒绝旧依据提案，正文版本保留
+00:02 +7: agent/test/s8_acceptance_test.dart: 真实响应离线回放 · 旧木牌和密封信可同时持有，位置仍为单值
+00:02 +8: loading agent/test/impact_test.dart
+00:02 +8: agent/test/impact_test.dart: 切换记忆参数保留三处未决复查、有效节点和旧提取来源
+00:02 +9: agent/test/impact_test.dart: 双线汇合：保存零调用，只重提第2章，三处复查和两项规划保留路径，逐项处理不改其他正文
+00:02 +10: agent/test/impact_test.dart: 独立证词保持事实身份，特定途径仍失效，后来的证词不能倒灌
+00:02 +11: agent/test/impact_test.dart: 字词校正重定位引文，无需无关复查或重提；新增提前获知识别否定条件
+00:02 +12: agent/test/impact_test.dart: 独立18章样例只列5、12、18，删除一条依赖后扩大核对
+00:02 +13: agent/test/impact_test.dart: 师父假死试算与显式切换：复仇依赖认知，重逢缺少原前提，建议只读
+00:03 +14: agent/test/impact_test.dart: 远期缺口不阻断本章，必要条件同时保护生成和接受
+00:03 +15: agent/test/impact_test.dart: 候选需要作者决定，重提不移除作者规则，迟到报告被拒绝
+00:03 +16: agent/test/impact_test.dart: 影响报告可通过本机 HTTP 回看，越权关系不写入
+00:05 +17: agent/test/impact_test.dart: 修订或恢复不抹掉未决项，补建后可按最新版本逐条结案
+00:05 +18: agent/test/impact_test.dart: 重提中断后重启从缺口继续，破损索引不能证明安全
+00:05 +19: agent/test/impact_test.dart: 没有可比事实时明确要求人工核对，重提同版不能清空复查
+00:05 +20: agent/test/impact_test.dart: 已经满足的本章约束变更也要重新核对旧提案来源
+00:05 +21: agent/test/impact_test.dart: 提取器忽略引文前的否定字时，标记原句并沿依赖扩大复查
+00:05 +22: agent/test/impact_test.dart: 刚指定的否定条件立即检查已写段落，并汇总同一事件的不同原因
+00:05 +23: agent/test/impact_test.dart: 同一事实撤销后重新取得，旧途径不复活，较晚的变化不改早期规划判断
+00:05 +24: agent/test/impact_test.dart: 旧库升级回填历史证据，识别经作者核实的候选关系
+00:05 +25: loading agent/test/workflow_test.dart
+00:05 +25: agent/test/workflow_test.dart: 十章只推演一次，候选无事实，选定后重启按原版写一章，拒绝无记忆
+00:05 +26: agent/test/workflow_test.dart: 独立审查失败，重启只重试文笔，保存后补建失败不重复写入
+00:05 +27: agent/test/workflow_test.dart: 改稿只发送替换结果给文笔角色，历史证据可核对，精确查询不调用模型
+00:05 +28: agent/test/workflow_test.dart: 审查期间拒绝提案，迟到结果失效，重复编号和跨作品重试被拒绝
+00:05 +29: agent/test/workflow_test.dart: 伪造审查证据不能落库，来源换版后重试不调用模型
+00:05 +30: agent/test/workflow_test.dart: 写作失败后重启保留原快照，步骤进度不推进业务修订
+00:05 +31: agent/test/workflow_test.dart: 运行中退出的步骤被标为中断，重放已完成提案不重复写作
+00:05 +32: agent/test/workflow_test.dart: 本机 HTTP 规划、只读回看、重复请求和校验
+00:07 +33: agent/test/workflow_test.dart: 补建只重试缺口，后续起草中断后复用选材，避免重复读取
+00:07 +34: agent/test/workflow_test.dart: 推演预算超限不调用模型，角色清单和重试参数严格受控
+00:07 +35: agent/test/workflow_test.dart: 模拟供应商 HTTP 核对规划和两类审查的实际输入及用量
+00:07 +36: loading agent/test/model_persistence_test.dart
+00:07 +36: agent/test/model_persistence_test.dart: SIGKILL selection 后不自动恢复，显式继续沿用原参数与已提交成果
+00:09 +37: agent/test/model_persistence_test.dart: SIGKILL proposal 后不自动恢复，显式继续沿用原参数与已提交成果
+00:11 +38: agent/test/model_persistence_test.dart: SIGKILL memory 后不自动恢复，显式继续沿用原参数与已提交成果
+00:13 +39: agent/test/model_persistence_test.dart: 格式 3 升级被强杀后旧数据和备份可读，重试成功且不重复迁移
+00:15 +40: agent/test/model_persistence_test.dart: 无模型 HTTP 设置保存与启用分开，过期并发写拒绝，重启重放不改业务修订
+00:19 +41: agent/test/model_persistence_test.dart: 模拟 HTTP 双审 style 先返回，任务间切换作品和方案，显式重试只发原文笔参数
+00:19 +42: agent/test/model_persistence_test.dart: 模拟 HTTP 双审 continuity 先返回，任务间切换作品和方案，显式重试只发原文笔参数
+00:20 +43: agent/test/model_persistence_test.dart: 不缓存无效选材，成功后快照写入失败仍复用已核验选材
+00:20 +44: agent/test/model_persistence_test.dart: 旧任务缺提供者时拒绝恢复，已知原提供者时按旧规则继续
+00:20 +45: agent/test/model_persistence_test.dart: 换方案重审链接原任务，原任务保持不变
+00:20 +46: agent/test/model_persistence_test.dart: 备份路径和缺少活动目录的已升级工作区拒绝初始化空库
+00:20 +47: agent/test/model_persistence_test.dart: 预览在启动前校验，重放先查回执，临时参数冲突，配置变更不阻止接受
+00:20 +48: agent/test/model_persistence_test.dart: 重算改变任务实际读取的摘要后，旧提案不可接受，历史仍能回看
+00:20 +49: agent/test/model_persistence_test.dart: 同一摘要不同参数并发重算各自调用，迟到请求不能覆盖先完成的选择
+00:20 +50: agent/test/model_persistence_test.dart: 重算失败保留旧摘要；成功只失效祖先，重放和缓存指向原产物，已保存简介不变
+00:20 +51: agent/test/model_persistence_test.dart: 单轮讨论、未关联资料和深度建议分别绑定，重复回看零调用
+00:20 +52: loading agent/test/s6_paths_test.dart
+00:20 +52: agent/test/s6_paths_test.dart: S6 同题改写 A 两次独立重建、重启和原编号重放
+00:20 +53: agent/test/s6_paths_test.dart: S6 同题改写 B 两次独立重建、重启和原编号重放
+00:20 +54: agent/test/s6_paths_test.dart: S6 同题改写 B-retry 两次独立重建、重启和原编号重放
+00:20 +55: All tests passed!

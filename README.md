@@ -167,6 +167,8 @@ python3 -B -m unittest discover -s tool/s5 -v
 
 [S6 旧架构对照](docs/research/2026-12-29-s6-baseline.md)复用《潮声铺》选段，比较单步命令、固定工作流和审查重试。根目录执行 `dart test agent/test/s6_roles_test.dart agent/test/s6_paths_test.dart -r expanded`，测试自建临时库，无需密钥或作者数据目录。
 
+[S7 跨章与恢复回归](docs/research/2026-12-29-s7-recovery.md#复跑)复用《渡口来信》和《师父假死》，在临时库验证正文改写、记忆回放、规划切换和双审查中断后的恢复。
+
 ## 验证
 
 仓库根目录：

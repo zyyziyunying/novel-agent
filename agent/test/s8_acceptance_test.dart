@@ -149,6 +149,55 @@ void main() {
   List<String> state(int n) => [
     for (final e in db.stateAt(w, n).values) names[e['evidence']['text']],
   ];
+
+  String verifyQuote(Json proof) {
+    final body = db.body(w, proof['chapter'], proof['version']);
+    ChapterEvidence(
+      start: proof['start'],
+      end: proof['end'],
+      text: proof['text'],
+    ).verify(body);
+    return body;
+  }
+
+  // An unchanged quotation can have the same proof in two different versions.
+  // Resolve the extraction through the node, never through the quotation alone.
+  final baseline = jsonDecode(
+    fixture('tool/model_settings/baseline/v0.3.0.json').readAsStringSync(),
+  );
+  Json extraction(Json proof) {
+    final body = verifyQuote(proof);
+    final origin = db.productOrigin(w, 'memory', proof['node'])!;
+    final history = db.bindingDetails(origin['binding'], work: w, inputs: true);
+    final call = history['attempts'].singleWhere(
+      (a) => a['seq'] == origin['seq'],
+    );
+    expect(call['role'], 'memory');
+    expect(call['status'], 'completed');
+    expect(call['target'], 'chapter-2');
+    expect(call['data']['chapterId'], proof['chapter']);
+    expect(call['data']['versionId'], proof['version']);
+    expect(call['data']['body'], body);
+    expect(history['provider'], model.name);
+    final preview = SettingsPreview.fromJson(history['preview']);
+    expect(preview.data['version'], compatibilityVersion);
+    final memory = preview.roles.singleWhere((r) => r.role == ModelRole.memory);
+    expect(memory.parameters.values, baseline['roles']['memory']['parameters']);
+    return history;
+  }
+
+  void checkReplay(Json previous, Json rebuilt) {
+    final old = previous['chapters'], current = rebuilt['chapters'];
+    expect(rebuilt['covered'], 7);
+    expect(current.first['node'], old.first['node']);
+    for (var i = 2; i < 7; i++) {
+      expect(current[i]['head'], old[i]['head']);
+      final origin = db.productOrigin(w, 'memory', current[i]['node'])!;
+      expect(origin['origin'], old[i]['node'], reason: '第 ${i + 1} 章');
+      expect(origin['seq'], isNull);
+    }
+  }
+
   for (final position in ['none', 'before', 'after']) {
     test('渡口来信 · 证词 $position · 规划、接受、修改、恢复和未来试算', () async {
       await service.executeChange(createWork(db.revision, 'other'));
@@ -222,6 +271,12 @@ void main() {
       expect(state(2), unorderedEquals(expected['originalAtTwo']));
       expect(jsonEncode(model.prompts), isNot(contains(sample['otherText'])));
       final evidence = {for (final p in page()['events']) names[p['text']]: p};
+      if (position != 'none') {
+        final witness = evidence['证词'], retelling = evidence['转述'];
+        expect(verifyQuote(witness), original[2]);
+        expect(verifyQuote(retelling), original[2]);
+        expect(witness['end'] <= retelling['start'], position == 'before');
+      }
       for (final row in sample['edges']) {
         final source = evidence[row[0]];
         await act('addCondition', {
@@ -248,6 +303,8 @@ void main() {
       final chapter = evidence['读信']['chapter'];
       final version = evidence['读信']['version'];
       final prior = (await db.load()).work(w).currentHeads;
+      final initial = page();
+      final originalCall = extraction(evidence['读信']);
       model.calls.clear();
       await act('saveChapter', {
         'chapterId': chapter,
@@ -255,7 +312,10 @@ void main() {
       });
       expect(model.calls, isEmpty);
       await act('rebuildMemory');
-      expect(page()['reviews'], isEmpty);
+      final whitespace = page();
+      checkReplay(initial, whitespace);
+      expect(whitespace['reviews'], isEmpty);
+      expect(state(2), unorderedEquals(expected['originalAtTwo']));
       expect(model.calls.map((e) => e.number), [2]);
       model.calls.clear();
       await act('saveChapter', {'chapterId': chapter, 'body': edits['sealed']});
@@ -265,9 +325,18 @@ void main() {
       expect(model.calls.map((e) => e.number), [2]);
       expect(state(2), unorderedEquals(expected['sealedAtTwo']));
       final changed = page();
+      checkReplay(whitespace, changed);
+      expect(changed['chapters'][1]['head'], isNot(version));
       expect([
         for (final r in changed['reviews']) r['number'],
       ], expected[position]);
+      expect(
+        [for (final r in changed['reviews']) names[r['event']['text']]],
+        [
+          if (position != 'before') ...['转述', '调查', '跟踪'],
+          '笔迹',
+        ],
+      );
       expect([
         for (final p in changed['plans'])
           if (p['status'] == 'missing') p['first'],
@@ -282,9 +351,41 @@ void main() {
       expect(state(7), containsAll(expected['unaffected']));
       db.close();
       open();
+      expect(page(), changed);
+      final pen = changed['reviews'].singleWhere((r) => r['number'] == 7);
+      final check = pen['checks'].single;
+      expect(verifyQuote(pen['event']), original[6]);
+      expect(check['mode'], 'via');
+      expect(check['status'], 'missing');
+      expect(pen['event']['text'], evidence['笔迹']['text']);
+      expect(pen['event']['version'], evidence['笔迹']['version']);
+      final change = changed['changes'].first;
+      final removed = change['result']['removed'].single;
+      expect(removed['proof'], evidence['读信']['proof']);
+      expect(check['paths'], [
+        [removed['proof'], evidence['笔迹']['anchor']],
+      ]);
+      expect(removed['version'], whitespace['chapters'][1]['head']);
+      expect(removed['version'], isNot(version));
+      expect(change['beforeVersion'], removed['version']);
+      expect(change['afterVersion'], changed['chapters'][1]['head']);
+      expect(db.body(w, chapter, removed['version']), edits['whitespace']);
+      final removedCall = extraction(removed);
+      expect(removedCall['id'], isNot(originalCall['id']));
+      expect(extraction(evidence['读信']), originalCall);
       await act('restoreVersion', {'chapterId': chapter, 'versionId': version});
       expect((await db.load()).work(w).currentHeads, prior);
-      expect(page()['reviews'], isNotEmpty);
+      final restored = page();
+      expect(restored['covered'], 7);
+      expect(db.body(w, chapter, version), original[1]);
+      expect(db.body(w, chapter, change['afterVersion']), edits['sealed']);
+      expect(restored['events'], initial['events']);
+      expect(state(2), unorderedEquals(expected['originalAtTwo']));
+      expect(
+        restored['reviews'].map((r) => r['id']),
+        changed['reviews'].map((r) => r['id']),
+      );
+      expect(extraction(removed), removedCall);
       await expectLater(
         act('proposeChapter', {'instruction': '继续'}),
         throwsA(
@@ -316,7 +417,10 @@ void main() {
         'title': expected['reveal'],
         'dependencies': ['hint', 'help'],
       });
-      final rev = db.revision, head = page()['chapters'].last['node'];
+      final beforeTrial = page();
+      expect(beforeTrial['reviews'], isEmpty);
+      expect(beforeTrial['blockers'], isEmpty);
+      final priorWork = (await db.load()).work(w);
       final trial = db.impacts(w, trial: 'fake');
       expect([for (final p in trial['related']) p['first']], expected['trial']);
       expect(trial['related'][3]['status'], 'planned');
@@ -327,16 +431,21 @@ void main() {
         ),
         isTrue,
       );
-      expect(db.revision, rev);
-      expect(page()['chapters'].last['node'], head);
+      expect(page(), beforeTrial);
+      expect((await db.load()).work(w).toJson(), priorWork.toJson());
       final next = await run('write', {'instruction': '展开相遇', 'reviews': []});
+      expect(jsonEncode(model.prompts.last), isNot(contains('假死')));
+      expect(model.prompts.last['until'], 7);
       expect(
-        jsonEncode(model.prompts.last),
-        isNot(contains(expected['reveal'])),
+        model.prompts.last['memory']['id'],
+        initial['chapters'].last['node'],
       );
       await act('rejectProposal', {'proposalId': next['proposal']});
       final view = await db.load();
       expect(view.work(w).currentHeads, prior);
+      expect(view.work(w).toJson()['chapters'], priorWork.toJson()['chapters']);
+      expect(page()['events'], initial['events']);
+      expect(page()['reviews'], isEmpty);
       expect(view.work('other').chapters.single.body, sample['otherText']);
     });
   }
@@ -393,7 +502,11 @@ void main() {
     expect(state(2), unorderedEquals(expected['originalAtTwo']));
   });
 
-  test('双审查之间强杀进程，显式继续仅重试文笔，不重复生成提案', () async {
+  test('双审查之间强杀进程，切换同名章节作品与方案后仅重试文笔，不重复生成提案', () async {
+    await add(1, sample['chapters'].first);
+    await act('rebuildMemory');
+    final original = (await db.load()).work(w);
+    final memory = db.stateAt(w, 1);
     final script = fixture('agent/test/support/crash_review.dart');
     db.close();
     late ProcessResult child;
@@ -418,6 +531,59 @@ void main() {
       [for (final step in task['steps']) step['status']],
       ['completed', 'completed', 'interrupted'],
     );
+    final binding = task['binding'] as Json;
+    final prior = binding['attempts'] as List;
+    expect(prior.map((a) => a['role']), ['write', 'continuity', 'style']);
+    expect(prior.last['status'], 'interrupted');
+    expect(binding['preview']['version'], compatibilityVersion);
+    final style = (binding['preview']['roles'] as List).singleWhere(
+      (r) => r['role'] == 'style',
+    );
+    expect(style['parameters']['thinking'], 'off');
+
+    // The second work has a chapter with the same ID and title. Change the
+    // active workspace profile while the original reviews are interrupted.
+    await service.executeChange(createWork(db.revision, 'other'));
+    await add(1, sample['otherText'], 'other');
+    final before = await db.load();
+    final saved = db.changeSettings(
+      SettingsChange.fromJson({
+        'requestId': 'save-style',
+        'action': 'save',
+        'expectedConfigRevision': 0,
+        'profile': 'new-style',
+        'name': '新文笔方案',
+        'parent': compatibilityVersion,
+        'overrides': {
+          'roles': {
+            'style': {'thinking': 'high'},
+          },
+        },
+      }),
+      model,
+    );
+    db.changeSettings(
+      SettingsChange.fromJson({
+        'requestId': 'activate-style',
+        'action': 'activate',
+        'expectedConfigRevision': 1,
+        'version': saved.selected.id,
+      }),
+      model,
+    );
+    final current = db.previewSettings(
+      SettingsPreviewRequest.fromJson({'kind': 'style', 'work': 'other'}),
+      model,
+    );
+    expect(current.roles.single.parameters.values['thinking'], 'high');
+    expect(
+      () => db.bindingDetails(binding['id'], work: 'other'),
+      throwsA(
+        isA<LibraryFailure>().having((e) => e.code, 'code', 'target_missing'),
+      ),
+    );
+    final replay = WorkflowRequest.fromJson(task['request']);
+    expect((await db.runWorkflow(replay, service))['runs'].single, task);
     final id = task['proposal'];
     final request = WorkflowRequest.fromJson({
       'work': w,
@@ -433,11 +599,28 @@ void main() {
       ], everyElement('completed'));
       expect([for (final step in done['steps']) step['attempts']], [1, 1, 2]);
       expect(done['proposal'], id);
+      expect(done['binding']['id'], binding['id']);
+      expect(done['binding']['preview'], binding['preview']);
+      final attempts = done['binding']['attempts'] as List;
+      expect(attempts.take(prior.length), prior);
+      expect(attempts, hasLength(prior.length + 1));
+      expect(attempts.last['role'], 'style');
+      expect(attempts.last['status'], 'completed');
+      expect(attempts.last['input'], prior.last['input']);
+      expect(jsonEncode(done), isNot(contains(sample['otherText'])));
     }
     expect(model.prompts, isEmpty);
-    final work = (await db.load()).work(w);
-    expect(work.proposals.single.proposal.id, id);
-    expect(work.chapters, isEmpty);
+    expect((await db.load()).toJson(), before.toJson());
+    expect(before.work(w).proposals.single.proposal.id, id);
+    await act('rejectProposal', {'proposalId': id});
+    final after = await db.load();
+    expect(
+      after.work(w).chapters.single.toJson(),
+      original.chapters.single.toJson(),
+    );
+    expect(db.covered(w), 1);
+    expect(db.stateAt(w, 1), memory);
+    expect(after.work('other').toJson(), before.work('other').toJson());
   });
 
   test('演示模型从第二章起草时标题不携带固定的第三章编号', () async {

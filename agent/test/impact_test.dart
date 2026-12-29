@@ -315,7 +315,7 @@ void main() {
       true,
     );
   });
-  test('候选反查25、28、35、60：客观存活与主角认知分开，仅换计划不调用模型', () async {
+  test('师父假死试算与显式切换：复仇依赖认知，重逢缺少原前提，建议只读', () async {
     await seed(List.filled(20, '环境'));
     await choose(p(25, 'hint', ['伏笔']));
     await choose(p(28, 'help', ['协助者']));
@@ -326,7 +326,7 @@ void main() {
       'savePlan',
       p(30, 'fake', ['假死', '主角相信死亡'], point: 'teacher', deps: ['hint', 'help']),
     );
-    final before = (await db.load()).work(w).currentHeads;
+    final before = (await db.load()).work(w).toJson();
     final memory = db.index()['works'].single['memoryId'];
     final old = (page()['plans'] as List).firstWhere(
       (p) => p['version'] == 'dead',
@@ -336,7 +336,10 @@ void main() {
       'plan:revenge',
       mode: 'outcome',
     );
-    final rev = db.revision;
+    final rev = db.revision, selected = page();
+    int attempts() =>
+        sql.select('SELECT count(*) AS n FROM model_attempts').single['n'];
+    final count = attempts();
     final trial = page('fake');
     expect(trial['related'].map((p) => p['first']).toList(), [
       25,
@@ -351,15 +354,39 @@ void main() {
       )['selected'],
       false,
     );
-    final audit = await db.impactAdvice(w, rev, 30, 'fake', model);
+    expect(page(), selected);
+    expect(attempts(), count);
+    final motive = trial['related'][3]['checks'].single;
+    expect(motive['label'], '主角相信死亡');
+    expect(motive['status'], 'planned');
+    final missing = trial['related'][4]['checks'].where(
+      (c) => c['status'] == 'missing',
+    );
+    expect(missing.single['label'], '死亡');
+    Future<Json> advise() =>
+        db.impactAdvice(w, rev, 30, 'fake', model, requestId: 'teacher-advice');
+    final audit = await advise();
     expect(audit['input']['original'].single['version'], 'dead');
     expect(trial['related'][3]['status'], 'planned');
     expect(trial['related'][4]['status'], 'missing');
-    expect(db.revision, rev);
-    expect(page()['plans'][2]['version'], 'dead');
+    expect(await advise(), {...audit, 'replayed': true});
+    final calls = db.bindingDetails(audit['bindingId'], work: w)['attempts'];
+    expect(calls.single['role'], 'impactAdvice');
+    expect(attempts(), count + 1);
+    expect(page(), selected);
+    expect(selected['plans'][2]['version'], 'dead');
     await act('choosePlan', {'version': 'fake'});
-    expect((await db.load()).work(w).currentHeads, before);
+    db.close();
+    open();
+    final active = page();
+    expect(active['plans'][2]['version'], 'fake');
+    expect(active['plans'], trial['related']);
+    expect(active['conditions'], selected['conditions']);
+    expect(active['events'], selected['events']);
+    expect(active['chapters'], selected['chapters']);
+    expect((await db.load()).work(w).toJson(), before);
     expect(db.index()['works'].single['memoryId'], memory);
+    expect(attempts(), count + 1);
     expect(model.calls, isEmpty);
   });
   test('远期缺口不阻断本章，必要条件同时保护生成和接受', () async {
