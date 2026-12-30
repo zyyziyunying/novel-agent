@@ -6,6 +6,7 @@
 
 ### 小说版 Codex 隔离原型
 
+- [OpenAI L1 主创决策](docs/research/2026-12-30-openai-l1-preflight.md) 新增按权限生成的决策结构、父子共享计量和终止封存，支持公开题离线演练、匿名换位与独立复算。已完成[首批真实查证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)。
 - [OpenAI 同题验证](docs/research/2026-12-30-openai-preflight.md) 新增 Responses 草稿适配器和独立双模型试验入口。生成前计数、美元预留、匿名换位与只读对账已在本机回环验收。已独立完成[首批真实短题](docs/research/2026-12-30-openai-l0.md)，未启用自动切换。
 - [L0 接入准备](docs/research/2026-12-30-l0-readiness.md) 新增独立短题执行器。默认仅离线列计划，一次认领，串行预留，重启只查账。已在回环服务器验证，未获准调用真实模型。
 - [H6](docs/spec/harness/H6.md) 增加独立离线命令，冻结短题和主子决策清单，核验最终报文并原子预留整批额度。未知用量保留占额，重启只读对账。真实模型仍未启用。

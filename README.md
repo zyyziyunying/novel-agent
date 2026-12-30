@@ -41,6 +41,18 @@ python3 -B docs/research/runs/2026-12-30-h6/verify.py
 
 [H6 规格](docs/spec/harness/H6.md) · [归档验收](docs/research/2026-12-30-h6-acceptance.md) · [真实验证提案](docs/research/2026-12-30-live-validation-plan.md)。复读只能核账，不会重发。最后一条命令复算归档样本。该入口未接入供应商或作者库。
 
+## OpenAI L1 主创决策
+
+[L1 同题方案与预算](docs/research/2026-12-30-openai-l1-preflight.md) · [冻结清单](docs/research/runs/2026-12-30-openai-l1-preflight/plan.json)。[首批真实验证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)已完成，其他批次未授权。以下命令在仓库根目录离线运行，无需密钥。
+
+```sh
+dart agent/tool/openai_l1.dart plan
+dart agent/tool/openai_l1.dart mock | python3 -B docs/research/runs/2026-12-30-openai-l1-preflight/verify.py
+dart test agent/test/l1 -j 1
+```
+
+无参只列首批计划。模拟使用 H6 公开题，覆盖两模型、六题和两种委派权限。真实入口与模拟分开，普通写作流程保持原样。
+
 ## OpenAI 同题短测
 
 [试验边界与预算](docs/research/2026-12-30-openai-preflight.md) · [完整请求](docs/research/runs/2026-12-30-openai-preflight/plan.json)。[OpenAI 首批真实短题与盲评](docs/research/2026-12-30-openai-l0.md)已完成，DeepSeek 真实请求暂缓。仓库根目录可无密钥运行以下离线检查。

@@ -1,0 +1,19 @@
+2026-12-30 OpenAI L1 offline only, base fb74e3a. No provider requests.
+dart analyze
+No issues found!
+dart test agent/test/l1 -j 1 -r expanded
+00:13 +33: All tests passed!
+dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+02:30 +749: All tests passed!
+python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 3.748s
+
+OK
+dart run tool/version.dart --check
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+plan == no args (byte equality). Repeated plan matches.
+mock | python3 -B docs/research/runs/2026-12-30-openai-l1-preflight/verify.py
+PASS: pilot 716800, matrix 4838400 microUSD. Mock only: 24 roots, 60 + 60, 330000 microUSD.
+Local credential bridge: type check only, no Keychain read.
