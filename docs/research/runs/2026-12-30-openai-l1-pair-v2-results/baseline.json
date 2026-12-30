@@ -1,0 +1,418 @@
+{
+  "batch": "openai-l1-pair-sol-03-04-v2",
+  "manifest": "1d01bbf82a8cd7d35da7c2d4b9e25bb05990a28dc704ba52716b7f2a206ca090",
+  "model": "gpt-6.2-sol",
+  "template": "openai-independent-read-2",
+  "inputCap": 4096,
+  "outputCap": 2048,
+  "sampleSha256": "72e2cb03027e93f37741fe58f28bfded7768f8c2451f3995a326ca5644256126",
+  "complete": true,
+  "stop": null,
+  "counts": 10,
+  "generations": 10,
+  "knownMicroUsd": 44934,
+  "heldMicroUsd": 0,
+  "groups": {
+    "D/pair": {
+      "wallMs": 25242,
+      "firstResultMs": 25241,
+      "sessions": {
+        "leader": {
+          "initial": {
+            "calls": 1,
+            "input": 1428,
+            "cacheRead": 0,
+            "cacheWrite": 1425,
+            "ordinary": 3,
+            "output": 217,
+            "reasoning": 113,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": -7125,
+            "inputTenthMicroUsd": 35685,
+            "totalMicroUsd": 5739,
+            "countMs": 1600,
+            "generateMs": 4852
+          },
+          "followups": {
+            "calls": 4,
+            "input": 7163,
+            "cacheRead": 0,
+            "cacheWrite": 7151,
+            "ordinary": 12,
+            "output": 554,
+            "reasoning": 125,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": -35755,
+            "inputTenthMicroUsd": 179015,
+            "totalMicroUsd": 23443,
+            "countMs": 4473,
+            "generateMs": 13842
+          },
+          "all": {
+            "calls": 5,
+            "input": 8591,
+            "cacheRead": 0,
+            "cacheWrite": 8576,
+            "ordinary": 15,
+            "output": 771,
+            "reasoning": 238,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": -42880,
+            "inputTenthMicroUsd": 214700,
+            "totalMicroUsd": 29182,
+            "countMs": 6073,
+            "generateMs": 18694
+          }
+        },
+        "fresh-1": {
+          "initial": {
+            "calls": 1,
+            "input": 855,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 855,
+            "output": 36,
+            "reasoning": 16,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 17100,
+            "totalMicroUsd": 2070,
+            "countMs": 1427,
+            "generateMs": 2256
+          },
+          "followups": {
+            "calls": 1,
+            "input": 934,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 934,
+            "output": 209,
+            "reasoning": 95,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 18680,
+            "totalMicroUsd": 3958,
+            "countMs": 1158,
+            "generateMs": 4005
+          },
+          "all": {
+            "calls": 2,
+            "input": 1789,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 1789,
+            "output": 245,
+            "reasoning": 111,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 35780,
+            "totalMicroUsd": 6028,
+            "countMs": 2585,
+            "generateMs": 6261
+          }
+        },
+        "fresh-2": {
+          "initial": {
+            "calls": 1,
+            "input": 855,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 855,
+            "output": 43,
+            "reasoning": 23,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 17100,
+            "totalMicroUsd": 2140,
+            "countMs": 1060,
+            "generateMs": 2065
+          },
+          "followups": {
+            "calls": 1,
+            "input": 934,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 934,
+            "output": 125,
+            "reasoning": 0,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 18680,
+            "totalMicroUsd": 3118,
+            "countMs": 1037,
+            "generateMs": 2814
+          },
+          "all": {
+            "calls": 2,
+            "input": 1789,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 1789,
+            "output": 168,
+            "reasoning": 23,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 35780,
+            "totalMicroUsd": 5258,
+            "countMs": 2097,
+            "generateMs": 4879
+          }
+        }
+      },
+      "combined": {
+        "initial": {
+          "calls": 3,
+          "input": 3138,
+          "cacheRead": 0,
+          "cacheWrite": 1425,
+          "ordinary": 1713,
+          "output": 296,
+          "reasoning": 152,
+          "cachedRequests": 0,
+          "netSavingTenthMicroUsd": -7125,
+          "inputTenthMicroUsd": 69885,
+          "totalMicroUsd": 9949,
+          "countMs": 4087,
+          "generateMs": 9173
+        },
+        "followups": {
+          "calls": 6,
+          "input": 9031,
+          "cacheRead": 0,
+          "cacheWrite": 7151,
+          "ordinary": 1880,
+          "output": 888,
+          "reasoning": 220,
+          "cachedRequests": 0,
+          "netSavingTenthMicroUsd": -35755,
+          "inputTenthMicroUsd": 216375,
+          "totalMicroUsd": 30519,
+          "countMs": 6668,
+          "generateMs": 20661
+        },
+        "all": {
+          "calls": 9,
+          "input": 12169,
+          "cacheRead": 0,
+          "cacheWrite": 8576,
+          "ordinary": 3593,
+          "output": 1184,
+          "reasoning": 372,
+          "cachedRequests": 0,
+          "netSavingTenthMicroUsd": -42880,
+          "inputTenthMicroUsd": 286260,
+          "totalMicroUsd": 40468,
+          "countMs": 10755,
+          "generateMs": 29834
+        }
+      }
+    },
+    "C/pair": {
+      "wallMs": 6623,
+      "firstResultMs": 6623,
+      "sessions": {
+        "leader": {
+          "initial": {
+            "calls": 1,
+            "input": 958,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 958,
+            "output": 255,
+            "reasoning": 133,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 19160,
+            "totalMicroUsd": 4466,
+            "countMs": 1109,
+            "generateMs": 5496
+          },
+          "followups": null,
+          "all": {
+            "calls": 1,
+            "input": 958,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "ordinary": 958,
+            "output": 255,
+            "reasoning": 133,
+            "cachedRequests": 0,
+            "netSavingTenthMicroUsd": 0,
+            "inputTenthMicroUsd": 19160,
+            "totalMicroUsd": 4466,
+            "countMs": 1109,
+            "generateMs": 5496
+          }
+        }
+      },
+      "combined": {
+        "initial": {
+          "calls": 1,
+          "input": 958,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 958,
+          "output": 255,
+          "reasoning": 133,
+          "cachedRequests": 0,
+          "netSavingTenthMicroUsd": 0,
+          "inputTenthMicroUsd": 19160,
+          "totalMicroUsd": 4466,
+          "countMs": 1109,
+          "generateMs": 5496
+        },
+        "followups": null,
+        "all": {
+          "calls": 1,
+          "input": 958,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 958,
+          "output": 255,
+          "reasoning": 133,
+          "cachedRequests": 0,
+          "netSavingTenthMicroUsd": 0,
+          "inputTenthMicroUsd": 19160,
+          "totalMicroUsd": 4466,
+          "countMs": 1109,
+          "generateMs": 5496
+        }
+      }
+    }
+  },
+  "assessmentAtCapture": {
+    "status": "needsHumanReview",
+    "independentSessions": true,
+    "twoSourcedReports": true,
+    "bothDispositions": true,
+    "controlIsolated": true,
+    "sameReportText": false
+  },
+  "authorPreference": "B",
+  "labels": {
+    "A": "C",
+    "B": "D"
+  },
+  "steps": [
+    {
+      "session": "D 主创",
+      "action": "spawn 读者1",
+      "countMs": 1600,
+      "generateMs": 4852,
+      "input": 1428,
+      "output": 217,
+      "cached": 0,
+      "writes": 1425,
+      "reasoning": 113,
+      "microUsd": 5739
+    },
+    {
+      "session": "D 主创",
+      "action": "spawn 读者2",
+      "countMs": 1204,
+      "generateMs": 3447,
+      "input": 1544,
+      "output": 138,
+      "cached": 0,
+      "writes": 1541,
+      "reasoning": 32,
+      "microUsd": 5239
+    },
+    {
+      "session": "D 读者1",
+      "action": "selection",
+      "countMs": 1427,
+      "generateMs": 2256,
+      "input": 855,
+      "output": 36,
+      "cached": 0,
+      "writes": 0,
+      "reasoning": 16,
+      "microUsd": 2070
+    },
+    {
+      "session": "D 读者1",
+      "action": "report",
+      "countMs": 1158,
+      "generateMs": 4005,
+      "input": 934,
+      "output": 209,
+      "cached": 0,
+      "writes": 0,
+      "reasoning": 95,
+      "microUsd": 3958
+    },
+    {
+      "session": "D 读者2",
+      "action": "selection",
+      "countMs": 1060,
+      "generateMs": 2065,
+      "input": 855,
+      "output": 43,
+      "cached": 0,
+      "writes": 0,
+      "reasoning": 23,
+      "microUsd": 2140
+    },
+    {
+      "session": "D 主创",
+      "action": "wait 读者1",
+      "countMs": 1133,
+      "generateMs": 2704,
+      "input": 1662,
+      "output": 73,
+      "cached": 0,
+      "writes": 1659,
+      "reasoning": 45,
+      "microUsd": 4884
+    },
+    {
+      "session": "D 读者2",
+      "action": "report",
+      "countMs": 1037,
+      "generateMs": 2814,
+      "input": 934,
+      "output": 125,
+      "cached": 0,
+      "writes": 0,
+      "reasoning": 0,
+      "microUsd": 3118
+    },
+    {
+      "session": "D 主创",
+      "action": "wait 读者2",
+      "countMs": 1024,
+      "generateMs": 2012,
+      "input": 1869,
+      "output": 26,
+      "cached": 0,
+      "writes": 1866,
+      "reasoning": 0,
+      "microUsd": 4931
+    },
+    {
+      "session": "D 主创",
+      "action": "answer",
+      "countMs": 1112,
+      "generateMs": 5679,
+      "input": 2088,
+      "output": 317,
+      "cached": 0,
+      "writes": 2085,
+      "reasoning": 48,
+      "microUsd": 8389
+    },
+    {
+      "session": "C 主创",
+      "action": "ask",
+      "countMs": 1109,
+      "generateMs": 5496,
+      "input": 958,
+      "output": 255,
+      "cached": 0,
+      "writes": 0,
+      "reasoning": 133,
+      "microUsd": 4466
+    }
+  ]
+}

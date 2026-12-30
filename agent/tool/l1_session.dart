@@ -102,7 +102,7 @@ Future<Json> _batch(
       book.halt(e is Denied ? e.reason : 'session');
     }
   }
-  return _Book.read(book.base, book.mock);
+  return _Book.read(book.base, book.mock, pair: book.pair);
 }
 
 final class _Session {
@@ -213,6 +213,7 @@ final class _Session {
     Json input,
     Json body, {
     int? counted,
+    _PairNames? names,
   }) async {
     final count = counted == null;
     final began = now();
@@ -245,6 +246,8 @@ final class _Session {
         );
         receipt['inputTokens'] = n;
       } else {
+        // Store only allowlisted response metadata, never partial text.
+        receipt['completion'] = completionMetadata(raw);
         final responseId = raw['id'];
         final u = raw['usage'];
         if (u is Json) {
@@ -276,19 +279,22 @@ final class _Session {
         );
         receipt['responseId'] = responseId;
         receipt['inputTokens'] = counted;
-        final usage = writer.meter(u, counted, _output);
+        final usage = writer.meter(u, counted, book.outputLimit);
         receipt['usage'] = usage;
         ledger.settle(run, id, {
           'inputTokens': usage['input'],
           'outputTokens': usage['output'],
         });
-        _require(usage['output'] > usage['reasoning'], 'noVisibleTokens');
+        receipt['atOutputLimit'] = usage['output'] == book.outputLimit;
         final decision = parseDecisionResponse(
           raw,
           input,
           child: run != ledger.parent,
         );
+        _require(usage['output'] > usage['reasoning'], 'noVisibleTokens');
         _require(!jsonEncode(decision).contains(key), 'secret');
+        if (book.pair) _validatePairDecision(decision, input);
+        names?.restore(decision);
         receipt['decision'] = decision;
       }
       guard(run, end);
@@ -354,12 +360,16 @@ final class _Session {
         if (input.containsKey('collaboration'))
           'children': 2 - ledger.jobs.map((j) => j['session']).toSet().length,
       };
-      final body = decisionInput(writer, input, child: child);
+      if (book.pair) _projectPair(input, child);
+      final names = book.pair && input.containsKey('collaboration')
+          ? _PairNames(input)
+          : null;
+      final body = decisionInput(writer, input, child: child, pair: book.pair);
       ledger.reserve(
         run,
         id,
         [body],
-        _output,
+        book.outputLimit,
         binding: {'model': writer.id, 'template': book.plan['template']},
       );
       final counted = await call(run, id, input, body);
@@ -368,8 +378,9 @@ final class _Session {
         run,
         id,
         input,
-        generationBody(body, _output),
+        generationBody(body, book.outputLimit),
         counted: counted['inputTokens'],
+        names: names,
       );
       return result['decision'] as Json;
     } on Object catch (e) {
@@ -483,6 +494,20 @@ final class _Session {
         'reason': ?result['reason'],
         'firstResultMs': first,
         'totalMs': now() - start,
+        if (book.pair)
+          'readers': [
+            for (final j in ledger.jobs)
+              {
+                'run': j['run'],
+                'session': j['session'],
+                'mode': j['spec']['mode'],
+                'state': j['state'],
+                'revoked': j['revoked'],
+                'report': events
+                    .where((e) => e['kind'] == 'report' && e['run'] == j['run'])
+                    .firstOrNull?['data']['report'],
+              },
+          ],
         'children': ledger.jobs.map((j) => j['session']).toSet().length,
         'tools': [
           for (final e in events)

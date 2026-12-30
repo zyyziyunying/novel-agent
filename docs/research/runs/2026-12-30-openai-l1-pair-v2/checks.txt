@@ -1,0 +1,27 @@
+2026-12-30 · L1 pair V2, offline only, baseline 1d7cbff + changes pinned in SHA256SUMS.
+No provider requests, no credential access. Archived pilot and V1 book/lock hashes unchanged.
+V1 masked boundary: HTTP 200, input 2543/4096, output 768/768, reasoning 212.
+V1 local error incomplete. Provider status/reason unavailable. No partial text recovered.
+Synthetic classification comparison on V1 and V2 parsers:
+synthetic: incomplete -> maxOutputTokens
+synthetic: incomplete -> contentFilter
+synthetic: incomplete -> storage
+synthetic: incomplete -> effort
+synthetic: incomplete -> providerTools
+dart analyze
+No issues found!
+dart test agent/test/l1 -r expanded
+00:16 +71: All tests passed!
+dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+02:32 +787: All tests passed!
+python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 2.997s
+
+OK
+dart run tool/version.dart --check
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+pair-v2-plan repeated byte equality. verify.py PASS, 20 + 20, 614400 microUSD maximum.
+pair-v2-mock | verify.py PASS, 10 + 10 synthetic requests, 22000 mock microUSD.
+Local Swift helper type check only. No live V2 claim or trial.

@@ -1,0 +1,21 @@
+2026-12-30 OpenAI L1 pair offline preflight, base 1d7cbff. No provider requests.
+dart analyze
+No issues found!
+dart test agent/test/l1/pair_test.dart -r expanded
+00:04 +18: All tests passed!
+dart test agent/test/l1 -j 1 -r expanded
+00:19 +51: All tests passed!
+dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+02:13 +767: All tests passed!
+python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 3.120s
+
+OK
+dart run tool/version.dart --check
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+pair-plan repeated byte equality. verify.py: frozen plan PASS, max 20 + 20, 358400 microUSD.
+pair-mock | verify.py: PASS, D 9 + C 1, 2 independent reports, 22000 mock microUSD.
+Old pilot read-only inspection: 8 + 8, 84059 microUSD, unchanged.
+Local Swift helper: type check only, no Keychain read.

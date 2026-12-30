@@ -37,7 +37,11 @@ final class _Book {
   final Json plan;
   late final Json data;
   bool get mock => plan['mode'] == 'mock';
-  String get path => '${base.path}/${mock ? "l1-public" : _pilot}';
+  int get outputLimit => plan['outputPerCall'] as int;
+  bool get pair => plan['batch'] == (mock ? _pairMock : _pair);
+  String get path => '${base.path}/${_name(mock, pair)}';
+  static String _name(bool mock, bool pair) =>
+      pair ? (mock ? _pairMock : _pair) : (mock ? 'l1-public' : _pilot);
   List<Json> get rows => data['attempts'];
   List<Json> get outcomes => data['outcomes'];
   bool get stopped => data['stopped'] != null;
@@ -74,7 +78,7 @@ final class _Book {
     final kind = count ? 'count' : 'generate';
     final matching = rows.where((r) => r['kind'] == kind);
     _require(
-      matching.length < plan['maxGenerations'] &&
+      matching.length < plan[count ? 'maxCounts' : 'maxGenerations'] &&
           matching.where((r) => r['root'] == task['id']).length <
               task['requests'] &&
           !matching.any((r) => r['key'] == key),
@@ -87,16 +91,25 @@ final class _Book {
       _require(
         prior['state'] == 'ok' &&
             prior['inputTokens'] <= _input &&
-            digest(generationBody(prior['body'], _output)) == digest(body),
+            digest(generationBody(prior['body'], outputLimit)) == digest(body),
         'countMismatch',
       );
     }
-    final reserve = count ? 0 : model.reserve(_input, _output);
+    final reserve = count ? 0 : model.reserve(_input, outputLimit);
     _require(
       rows.fold<int>(reserve, (s, r) => s + (r['reserve'] as int)) <=
           plan['maxMicroUsd'],
       'budget',
     );
+    if (pair) {
+      _require(
+        rows
+                .where((r) => r['root'] == task['id'])
+                .fold<int>(reserve, (s, r) => s + (r['reserve'] as int)) <=
+            plan['rootMicroUsd'],
+        'rootBudget',
+      );
+    }
     final row = <String, dynamic>{
       'key': key,
       'kind': kind,
@@ -113,12 +126,19 @@ final class _Book {
     return row;
   }
 
-  static Json read(Directory base, bool mock) {
+  static Json read(
+    Directory base,
+    bool mock, {
+    bool pair = false,
+    bool archivedPair = false,
+  }) {
+    _require(!archivedPair || (pair && !mock), 'mode');
+    final name = archivedPair ? _pairV1 : _name(mock, pair);
     _require(
       base.resolveSymbolicLinksSync() == base.absolute.path,
       'directory',
     );
-    final file = File('${base.path}/${mock ? "l1-public" : _pilot}.json');
+    final file = File('${base.path}/$name.json');
     _require(file.resolveSymbolicLinksSync() == file.absolute.path, 'path');
     final record = jsonDecode(file.readAsStringSync());
     final data = record['data'] as Json;
@@ -126,7 +146,9 @@ final class _Book {
     _require(
       digest(data) == record['hash'] &&
           approvalId(plan) == data['approvalId'] &&
-          plan['batch'] == (mock ? 'l1-public' : _pilot) &&
+          plan['batch'] == name &&
+          plan['outputPerCall'] ==
+              (pair && !archivedPair ? _pairOutput : _output) &&
           plan['mode'] == (mock ? 'mock' : 'live'),
       'integrity',
     );
@@ -135,11 +157,26 @@ final class _Book {
     var known = 0, held = 0;
     for (final r in rows) {
       _require(r['hash'] == digest(r['body']), 'wire');
+      if (r['kind'] == 'generate') {
+        final model = OpenAiWriter.values.singleWhere(
+          (m) => m.id == r['model'],
+        );
+        _require(
+          r['body']['max_output_tokens'] == plan['outputPerCall'] &&
+              r['reserve'] ==
+                  model.reserve(plan['inputPerCall'], plan['outputPerCall']),
+          'wireBudget',
+        );
+      }
       if (r['usage'] == null) {
         held += r['reserve'] as int;
       } else {
         final m = OpenAiWriter.values.singleWhere((m) => m.id == r['model']);
-        final u = m.meter(r['reported'], r['inputTokens'], _output);
+        final u = m.meter(
+          r['reported'],
+          r['inputTokens'],
+          plan['outputPerCall'],
+        );
         _require(digest(u) == digest(r['usage']), 'usage');
         known += u['microUsd'] as int;
       }
@@ -160,6 +197,7 @@ final class _Book {
       'knownMicroUsd': known,
       'heldMicroUsd': held,
       'outcomes': outcomes,
+      if (pair) 'assessment': _pairAssessment(data, completed),
       'swaps': data['swaps'],
       'attempts': [for (final row in rows) Map.of(row)..remove('body')],
     };

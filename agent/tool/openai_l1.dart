@@ -21,6 +21,7 @@ import 'package:novel_contracts/novel_contracts.dart';
 part 'l1_plan.dart';
 part 'l1_book.dart';
 part 'l1_session.dart';
+part 'l1_pair.dart';
 
 void _require(bool ok, String reason) {
   if (!ok) throw Denied(reason);
@@ -38,14 +39,16 @@ void checkApproval(Json plan, String line, DateTime now) {
     'maxMicroUsd',
   });
   final at = DateTime.parse(a['checkedUtc']);
+  final pair = plan['batch'] == _pair;
+  final expected = pair ? pairPlan() : l1Plan();
   _require(
-    plan['batch'] == _pilot &&
+    (pair || plan['batch'] == _pilot) &&
         plan['mode'] == 'live' &&
-        digest(plan) == digest(l1Plan()) &&
+        digest(plan) == digest(expected) &&
         a['approve'] == approvalId(plan) &&
         a['ratesAndBalanceVerified'] == true &&
         a['countsAndGenerations'] == true &&
-        a['maxMicroUsd'] == _pilotLimit &&
+        a['maxMicroUsd'] == expected['maxMicroUsd'] &&
         at.isUtc &&
         !now.isBefore(at) &&
         now.difference(at) < const Duration(minutes: 10) &&
@@ -60,8 +63,8 @@ Future<void> main(List<String> args) async {
     final command = args.isEmpty ? 'plan' : args.single;
     final local = Directory('${_root()}/.local');
     switch (command) {
-      case 'plan':
-        final plan = l1Plan();
+      case 'plan' || 'pair-v2-plan':
+        final plan = command == 'plan' ? l1Plan() : pairPlan();
         stdout.writeln(
           jsonEncode({
             'digest': digest(plan),
@@ -69,9 +72,11 @@ Future<void> main(List<String> args) async {
             ...plan,
           }),
         );
-      case 'mock':
+      case 'mock' || 'pair-v2-mock':
         local.createSync();
-        final report = await rehearseL1(local.createTempSync('l1-mock-'));
+        final report = command == 'mock'
+            ? await rehearseL1(local.createTempSync('l1-mock-'))
+            : await rehearsePair(local.createTempSync('l1-pair-mock-'));
         stdout.writeln(jsonEncode(report));
         if (report['complete'] != true) exitCode = 1;
       case 'inspect' || 'review' || 'reverse':
@@ -83,22 +88,38 @@ Future<void> main(List<String> args) async {
                 : blindReview(report, reverse: command == 'reverse'),
           ),
         );
-      case 'execute':
+      case 'pair-inspect':
+        stdout.writeln(
+          jsonEncode(_Book.read(local, false, pair: true, archivedPair: true)),
+        );
+      case 'pair-v2-inspect' || 'pair-v2-review' || 'pair-v2-reverse':
+        final report = _Book.read(local, false, pair: true);
+        stdout.writeln(
+          jsonEncode(
+            command == 'pair-v2-inspect'
+                ? report
+                : pairReview(report, reverse: command == 'pair-v2-reverse'),
+          ),
+        );
+      case 'execute' || 'pair-execute':
+        // Spent batches cannot be relaunched, even if the original files move.
+        throw const Denied('retired');
+      case 'pair-v2-execute':
         _require(
           Platform.script.toFilePath() ==
               '${_root()}/agent/tool/openai_l1.dart',
           'root',
         );
-        final p = l1Plan();
+        final p = pairPlan();
         final line = stdin.readLineSync() ?? '';
         checkApproval(p, line, DateTime.now().toUtc());
-        local.createSync();
-        final book = _Book(local, p, checked: jsonDecode(line)['checkedUtc']);
         final key = Platform.environment['OPENAI_API_KEY'] ?? '';
         _require(
           RegExp(r'^[a-zA-Z0-9._-]{12,512}$').hasMatch(key),
           'credential',
         );
+        local.createSync();
+        final book = _Book(local, p, checked: jsonDecode(line)['checkedUtc']);
         final report = await _batch(book, key: key);
         stdout.writeln(
           jsonEncode({

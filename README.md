@@ -43,15 +43,15 @@ python3 -B docs/research/runs/2026-12-30-h6/verify.py
 
 ## OpenAI L1 主创决策
 
-[L1 同题方案与预算](docs/research/2026-12-30-openai-l1-preflight.md) · [冻结清单](docs/research/runs/2026-12-30-openai-l1-preflight/plan.json)。[首批真实验证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)已完成，其他批次未授权。以下命令在仓库根目录离线运行，无需密钥。
+[第一批真实验证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)已验收并提交为 `1d7cbff`，第二批暂缓。[第三、四批原试验](docs/research/2026-12-30-openai-l1-pair-preflight.md)未完成。[截断复盘和新版对照](docs/research/2026-12-30-openai-l1-pair-v2.md)已完成[真实双初读与基线归档](docs/research/2026-12-30-openai-l1-pair-v2-results.md)，阶段验收已获作者确认。以下命令在仓库根目录离线运行，无需密钥。
 
 ```sh
-dart agent/tool/openai_l1.dart plan
-dart agent/tool/openai_l1.dart mock | python3 -B docs/research/runs/2026-12-30-openai-l1-preflight/verify.py
+dart agent/tool/openai_l1.dart pair-v2-plan | python3 -B docs/research/runs/2026-12-30-openai-l1-pair-v2/verify.py
+dart agent/tool/openai_l1.dart pair-v2-mock | python3 -B docs/research/runs/2026-12-30-openai-l1-pair-v2/verify.py
 dart test agent/test/l1 -j 1
 ```
 
-无参只列首批计划。模拟使用 H6 公开题，覆盖两模型、六题和两种委派权限。真实入口与模拟分开，普通写作流程保持原样。
+无参仍列第一批计划，旧 `execute` 和 `pair-execute` 已关闭，`inspect` 和 `pair-inspect` 分别只读第一批和旧双初读账本。`mock` 仍可模拟 H6 公开六题。第一批的[源码指纹与复算](docs/research/2026-12-30-openai-l1-preflight.md#离线复核)请在 `1d7cbff` 上执行。新清单与新账本独立，不改变工作台。
 
 ## OpenAI 同题短测
 
