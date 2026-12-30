@@ -190,6 +190,8 @@ final class _Book {
       'batch': plan['batch'],
       'mock': mock,
       'manifest': digest(plan),
+      'template': plan['template'],
+      'outputPerCall': plan['outputPerCall'],
       'complete': completed,
       'stopped': data['stopped'] ?? (completed ? null : 'unfinished'),
       'counts': rows.where((r) => r['kind'] == 'count').length,

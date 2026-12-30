@@ -6,6 +6,7 @@
 
 ### 小说版 Codex 隔离原型
 
+- [上下文离线对照](docs/research/2026-12-30-context-offline.md)支持按当前授权拆分固定任务、历史事件与最新额度，检查同轨迹语义和消息边界。增加解盲后的 L1 双初读 V2 账本只读汇总。另在离线回调中[对照显式缓存断点](docs/research/2026-12-30-context-abc.md)。候选模板仅在模拟中可选，未改变默认请求、作品存储或工作台。
 - [L1 双初读](docs/research/2026-12-30-openai-l1-pair-preflight.md) 新增同一模型的委派权限对照、分组限额、独立证据与取舍核对、匿名换位。[新版](docs/research/2026-12-30-openai-l1-pair-v2.md)区分响应终止原因，缩短模型侧运行编号，统一输出与计费上限。旧批次只读。
 - [OpenAI L1 主创决策](docs/research/2026-12-30-openai-l1-preflight.md) 新增按权限生成的决策结构、父子共享计量和终止封存，支持公开题离线演练、匿名换位与独立复算。已完成[首批真实查证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)。
 - [OpenAI 同题验证](docs/research/2026-12-30-openai-preflight.md) 新增 Responses 草稿适配器和独立双模型试验入口。生成前计数、美元预留、匿名换位与只读对账已在本机回环验收。已独立完成[首批真实短题](docs/research/2026-12-30-openai-l0.md)，未启用自动切换。

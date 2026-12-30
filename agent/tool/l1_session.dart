@@ -1,16 +1,30 @@
 part of 'openai_l1.dart';
 
+// A different template may only be selected by a public rehearsal.
+// Keep the task set, cost caps and credential boundary unchanged.
+Json _rehearsalPlan(Json plan, ContextLayout layout) {
+  _require(plan['mode'] == 'mock', 'mode');
+  if (layout == ContextLayout.events) {
+    plan['template'] = eventTemplate;
+  }
+  return plan;
+}
+
 typedef Fixture = Future<Json> Function(Json projection);
 typedef Reply = Future<Json> Function(bool count, Json body, int ordinal);
 
 Future<Json> rehearseL1(
   Directory directory, {
   Fixture fixture = authorFixture,
+  ContextLayout layout = ContextLayout.snapshot,
   Reply? reply,
   int? port,
   int? timeoutMs,
 }) async {
-  final book = _Book(directory, l1Plan(rehearsal: true));
+  final book = _Book(
+    directory,
+    _rehearsalPlan(l1Plan(rehearsal: true), layout),
+  );
   return _batch(
     book,
     key: 'fixture-only-l1',
@@ -31,7 +45,7 @@ Future<Json> simulate(
   Fixture fixture = authorFixture,
 ]) async {
   if (count) return {'object': 'response.input_tokens', 'input_tokens': 600};
-  final input = jsonDecode(body['input'].last['content']) as Json;
+  final input = simulationProjection(body);
   final d = Map<String, dynamic>.of(await fixture(input));
   final kind = d.remove('kind');
   final Json action;
@@ -364,7 +378,21 @@ final class _Session {
       final names = book.pair && input.containsKey('collaboration')
           ? _PairNames(input)
           : null;
-      final body = decisionInput(writer, input, child: child, pair: book.pair);
+      final split = book.plan['template'] == eventTemplate;
+      _require(!split || book.mock, 'mode');
+      final body = decisionInput(
+        writer,
+        input,
+        child: child,
+        pair: book.pair,
+        layout: split ? ContextLayout.events : ContextLayout.snapshot,
+      );
+      if (book.mock) {
+        _require(
+          digest(simulationProjection(body)) == digest(input),
+          'projection',
+        );
+      }
       ledger.reserve(
         run,
         id,

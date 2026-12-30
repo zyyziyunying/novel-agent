@@ -1,0 +1,6 @@
+a21e817b8946a9d7692d5e5b72980985a3d92b063d1bbec8a605c6053bf5d405  agent/tool/context_abc.dart
+1793323449c3d2920717f8cfca40b4eac033d89a77011454bca44377bd4dfe1e  agent/test/l1/context_abc_test.dart
+1fe3ecf0ed6f47ef6ae2cfb69f1be3c089e1edbf55fcc2990701b25995798184  docs/research/2026-12-30-context-abc.md
+fd909abebf513e56556780ccc9f630fb62536317f43ff580ffdefaf571be1f6a  docs/research/runs/2026-12-30-context-offline/SHA256SUMS
+b85565219a40fc55f017545635c4f3741250847867af14c8ed743f8883a56b71  docs/research/runs/2026-12-30-context-abc/compare.json
+09b85dc85075060a85999674c3b775e928fde64f46776f9f1864959a2e62d6b7  docs/research/runs/2026-12-30-context-abc/checks.txt

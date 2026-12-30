@@ -1,0 +1,11 @@
+2026-12-30  Sol A/B/C 公开合成轨迹离线回放  基线 6b0ec02 + 已保存的本地 A/B 离线实现
+dart analyze                                               PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 4 -r expanded   PASS  809
+dart test agent/test/l1 -j 1 -r expanded                   PASS  93 (subset, includes 8 explicit tests)
+dart run tool/version.dart --check                         PASS  0.3.0
+dart agent/tool/context_abc.dart                            PASS  重复运行摘要与归档逐字节一致
+A/B 清单与各会话指标复核                                     PASS  与先前归档一致
+C 模拟报文核对                                              PASS  10 对计数/生成，主创四个接续位置均保留已有标记
+计数和生成拒绝、上限、计量失配                               PASS  停批，生成未知保留 30720 微美元，不补发
+历史 V2 原始账本和验收报告、A/B 工件完整性                     PASS  指纹未改变
+C 仅经过本地模拟回调，无真实模型计数、生成、预热、重试。未运行工作台 UI。

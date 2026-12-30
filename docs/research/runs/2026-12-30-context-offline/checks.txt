@@ -1,0 +1,13 @@
+2026-12-30  上下文离线验证  起点 6b0ec02  仅公开合成演练和已解盲的历史只读核账
+dart analyze                                                    PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 2 -r expanded  PASS  801
+dart test agent/test/l1 -j 1 -r expanded                        PASS  85 (subset)
+python3 -B -m unittest discover -s tool/s5                       PASS  43
+dart run tool/version.dart --check                              PASS  0.3.0
+dart agent/tool/context_lab.dart                                PASS  两次独立运行输出 cmp 一致
+公开双初读对照                                                     PASS  4 个独立会话，10 次模拟决策，默认 0/6，候选 6/6
+候选布局完整公开演练                                                PASS  24 个根任务，60 次模拟计数和 60 次模拟生成
+历史 inspect / pair-inspect / pair-v2-inspect                   PASS  第一批已完成，V1 未完成，V2 已完成
+pair-v2-metrics | verify_metrics.py                             PASS  V2 已归档各组及各会话全部分轮字段一致
+历史账本指纹及 V2 归档 SHA256SUMS                                  PASS  未变
+本阶段真实 API 计数 0，生成 0，未做预热或重试。未修改工作台或作品数据，未运行 Flutter UI 测试。

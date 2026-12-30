@@ -1,0 +1,81 @@
+{
+  "mode": "public-mock-only",
+  "snapshotManifest": "1573d90f114fe54c017f3cdd491ef12380f671e97ae1401fce41e8d4794be5cf",
+  "eventsManifest": "d9e1e5d820c52494a9ef79fdd9abe9dc4659c1bd79deb1dc0a4704f538bba36b",
+  "explicitPolicy": "sol-stable-first-four-v1",
+  "explicitWireDigest": "bb2c142c4018770a001db0ca09c6067966f1c75a26f5eb58708f1dfbb286164a",
+  "model": "gpt-6.2-sol",
+  "inputCap": 4096,
+  "outputCap": 2048,
+  "reserveMicroUsdPerGeneration": 30720,
+  "sessions": [
+    {
+      "group": "D",
+      "role": "leader",
+      "decisions": 5,
+      "adjacent": 4,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 4,
+      "snapshotRequestBytes": 33980,
+      "eventsRequestBytes": 34624,
+      "explicitRequestBytes": 35917,
+      "marksByRequest": [
+        1,
+        2,
+        3,
+        4,
+        4
+      ],
+      "transitionsWithRetainedMarks": 4
+    },
+    {
+      "group": "D",
+      "role": "reader-1",
+      "decisions": 2,
+      "adjacent": 1,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 1,
+      "snapshotRequestBytes": 7869,
+      "eventsRequestBytes": 7973,
+      "explicitRequestBytes": 8059,
+      "marksByRequest": [
+        0,
+        0
+      ],
+      "transitionsWithRetainedMarks": 0
+    },
+    {
+      "group": "D",
+      "role": "reader-2",
+      "decisions": 2,
+      "adjacent": 1,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 1,
+      "snapshotRequestBytes": 7869,
+      "eventsRequestBytes": 7973,
+      "explicitRequestBytes": 8059,
+      "marksByRequest": [
+        0,
+        0
+      ],
+      "transitionsWithRetainedMarks": 0
+    },
+    {
+      "group": "C",
+      "role": "leader",
+      "decisions": 1,
+      "adjacent": 0,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 0,
+      "snapshotRequestBytes": 4072,
+      "eventsRequestBytes": 4098,
+      "explicitRequestBytes": 4141,
+      "marksByRequest": [
+        0
+      ],
+      "transitionsWithRetainedMarks": 0
+    }
+  ],
+  "countGenerationPairs": 10,
+  "semanticMatch": true
+}

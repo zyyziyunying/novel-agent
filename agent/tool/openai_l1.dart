@@ -15,8 +15,11 @@ import 'package:novel_agent/src/harness/protocol.dart';
 import 'package:novel_agent/src/harness/skills.dart';
 import 'package:novel_agent/src/harness/trial.dart';
 import 'package:novel_agent/src/openai_decision.dart';
+import 'package:novel_agent/src/openai_context.dart';
 import 'package:novel_agent/src/openai_responses.dart';
 import 'package:novel_contracts/novel_contracts.dart';
+
+import 'context_metrics.dart';
 
 part 'l1_plan.dart';
 part 'l1_book.dart';
@@ -87,6 +90,11 @@ Future<void> main(List<String> args) async {
                 ? report
                 : blindReview(report, reverse: command == 'reverse'),
           ),
+        );
+      case 'pair-v2-metrics':
+        // Only the previously unblinded V2 baseline has this view.
+        stdout.writeln(
+          jsonEncode(pairUsageSummary(_Book.read(local, false, pair: true))),
         );
       case 'pair-inspect':
         stdout.writeln(

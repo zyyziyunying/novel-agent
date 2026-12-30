@@ -139,10 +139,12 @@ Json l1Plan({bool rehearsal = false}) {
     'sources': {
       for (final path in [
         'agent/tool/openai_l1.dart',
+        'agent/tool/context_metrics.dart',
         'agent/tool/l1_plan.dart',
         'agent/tool/l1_session.dart',
         'agent/tool/l1_book.dart',
         'agent/lib/src/openai_decision.dart',
+        'agent/lib/src/openai_context.dart',
         'agent/lib/src/openai_responses.dart',
         'packages/novel_contracts/lib/src/workspace.dart',
         if (!rehearsal) _holdout,

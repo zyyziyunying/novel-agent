@@ -5,6 +5,7 @@ import 'dart:isolate';
 
 import 'package:novel_agent/src/harness/author_fixture.dart';
 import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/openai_context.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 import 'package:test/test.dart';
 
@@ -258,45 +259,48 @@ void main() {
       }
     });
   }
-  test('父子并发，第二份先到。按运行号关联原句和取舍，隔离问题与私有观察', () async {
-    var started = 0;
-    final release = Completer<void>();
-    final r = await l1.rehearsePair(
-      dir,
-      fixture: (j) async {
-        if (child(j)) {
-          expect(jsonEncode(j), isNot(contains('不应转发')));
-          if (j['history'].isNotEmpty) {
-            final first = ++started == 1;
-            if (first) {
-              await release.future.timeout(const Duration(seconds: 2));
-            } else {
-              release.complete();
+  for (final layout in ContextLayout.values) {
+    test('$layout 父子并发，第二份先到。按运行号关联原句和取舍，隔离问题与私有观察', () async {
+      var started = 0;
+      final release = Completer<void>();
+      final r = await l1.rehearsePair(
+        dir,
+        layout: layout,
+        fixture: (j) async {
+          if (child(j)) {
+            expect(jsonEncode(j), isNot(contains('不应转发')));
+            if (j['history'].isNotEmpty) {
+              final first = ++started == 1;
+              if (first) {
+                await release.future.timeout(const Duration(seconds: 2));
+              } else {
+                release.complete();
+              }
+              return {
+                'kind': 'report',
+                'text': first ? '不应转发甲' : '不应转发乙',
+                'refs': ['e1'],
+                'counterRefs': [],
+                'gaps': [],
+              };
             }
-            return {
-              'kind': 'report',
-              'text': first ? '不应转发甲' : '不应转发乙',
-              'refs': ['e1'],
-              'counterRefs': [],
-              'gaps': [],
-            };
           }
-        }
-        final step = await authorFixture(j);
-        if (step['name'] == 'spawn') {
-          step['args']['question'] = '不应转发问题';
-        }
-        return step;
-      },
-    );
-    expect(r['complete'], true, reason: r['stopped']);
-    expect(r['assessment']['bothDispositions'], true);
-    expect(r['assessment']['sameReportText'], false);
-    expect(r['outcomes'].first['readers'].map((x) => x['report']['text']), [
-      '不应转发甲',
-      '不应转发乙',
-    ]);
-  });
+          final step = await authorFixture(j);
+          if (step['name'] == 'spawn') {
+            step['args']['question'] = '不应转发问题';
+          }
+          return step;
+        },
+      );
+      expect(r['complete'], true, reason: r['stopped']);
+      expect(r['assessment']['bothDispositions'], true);
+      expect(r['assessment']['sameReportText'], false);
+      expect(r['outcomes'].first['readers'].map((x) => x['report']['text']), [
+        '不应转发甲',
+        '不应转发乙',
+      ]);
+    });
+  }
   test('超额计数即停，不得开始对照组或重启', () async {
     final r = await l1.rehearsePair(
       dir,

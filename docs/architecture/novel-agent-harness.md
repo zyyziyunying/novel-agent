@@ -304,6 +304,10 @@ flowchart LR
 
 [批次账本](../../agent/lib/src/harness/trial_journal.dart)与作品持久化分开，不能兑换作者写入资格。用 [S5 账本复算](../research/runs/2026-12-30-h6/verify.py)核对请求、输出与金额，避免两套计量逻辑悄然分叉。具体时序见 [H6 规格](../spec/harness/H6.md)。[真实试验建议](../research/2026-12-30-live-validation-plan.md)仍需独立准入与授权。
 
+### L1 上下文消息边界
+
+[离线同轨迹对照](../research/2026-12-30-context-offline.md)在宿主完成限权和双初读短编号映射后，比较默认快照与[逐事件编码](../../agent/lib/src/openai_context.dart)。每次依据当前获准投影重建全部消息。旧消息能否复用由相邻请求的内容和边界决定，客户端不持有可跨会话复用的旧观察。每个读者独立构造，主创只看已领取并映射的报告。工具和委派权限仍由宿主校验。候选布局只接公开模拟。[显式断点探针](../research/2026-12-30-context-abc.md)进一步在模拟回调中保留相同输入块，生成报文另带顶层显式模式。该步骤没有接入真实派发或改写历史账本。
+
 ## 从知识库到项目决策
 
 知识库依据为 `KnowledgeBase@09964dce2aad29c6cb28bd9b45ce4890e725089c`。正文位于 `knowledge/ai/agent-harness/小说创作中的动态委派.md`，追踪位于同目录的 `子代理源码追踪.md`，证据及回放位于 `evidence/ai/agent-harness/subagents/`。下表的 C、D、O 编号对应源码追踪小节，方便独立复核，无需把另一仓库的文件复制进项目。

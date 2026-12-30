@@ -74,11 +74,12 @@ Json pairPlan({bool rehearsal = false}) {
 Future<Json> rehearsePair(
   Directory dir, {
   Fixture fixture = authorFixture,
+  ContextLayout layout = ContextLayout.snapshot,
   Reply? reply,
   int? port,
   int? timeoutMs,
 }) async => _batch(
-  _Book(dir, pairPlan(rehearsal: true)),
+  _Book(dir, _rehearsalPlan(pairPlan(rehearsal: true), layout)),
   key: 'fixture-only-l1',
   port: port,
   timeoutMs: timeoutMs,

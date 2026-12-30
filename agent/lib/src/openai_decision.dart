@@ -5,6 +5,7 @@ import 'package:novel_contracts/novel_contracts.dart';
 import 'harness/ledger.dart' show Denied;
 import 'harness/protocol.dart';
 import 'openai_responses.dart';
+import 'openai_context.dart';
 
 const decisionPrompt =
     '处理作者的小说任务。返回一个 JSON decision，工具与委派操作以 tool_ 或 delegate_ 为前缀，不输出推理过程。'
@@ -125,6 +126,7 @@ Json decisionInput(
   Json input, {
   required bool child,
   bool pair = false,
+  ContextLayout layout = ContextLayout.snapshot,
 }) => {
   'model': model.id,
   'input': [
@@ -138,7 +140,7 @@ Json decisionInput(
               ? (pair ? pairTeamPrompt : teamPrompt)
               : ''),
     },
-    {'role': 'user', 'content': jsonEncode(input)},
+    ...contextMessages(input, layout),
   ],
   'text': {
     'format': {

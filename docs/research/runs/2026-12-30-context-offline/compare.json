@@ -1,0 +1,82 @@
+{
+  "mode": "public-rehearsal",
+  "snapshotManifest": "1573d90f114fe54c017f3cdd491ef12380f671e97ae1401fce41e8d4794be5cf",
+  "eventsManifest": "d9e1e5d820c52494a9ef79fdd9abe9dc4659c1bd79deb1dc0a4704f538bba36b",
+  "sessions": [
+    {
+      "group": "D",
+      "role": "leader",
+      "decisions": 5,
+      "adjacent": 4,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 4,
+      "snapshotRequestBytes": 33980,
+      "eventsRequestBytes": 34624
+    },
+    {
+      "group": "D",
+      "role": "reader-1",
+      "decisions": 2,
+      "adjacent": 1,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 1,
+      "snapshotRequestBytes": 7869,
+      "eventsRequestBytes": 7973
+    },
+    {
+      "group": "D",
+      "role": "reader-2",
+      "decisions": 2,
+      "adjacent": 1,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 1,
+      "snapshotRequestBytes": 7869,
+      "eventsRequestBytes": 7973
+    },
+    {
+      "group": "C",
+      "role": "leader",
+      "decisions": 1,
+      "adjacent": 0,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 0,
+      "snapshotRequestBytes": 4072,
+      "eventsRequestBytes": 4098
+    }
+  ],
+  "historyProbes": {
+    "1": {
+      "decisions": 2,
+      "adjacent": 1,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 1,
+      "snapshotRequestBytes": 12229,
+      "eventsRequestBytes": 12333
+    },
+    "2": {
+      "decisions": 3,
+      "adjacent": 2,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 2,
+      "snapshotRequestBytes": 18658,
+      "eventsRequestBytes": 18891
+    },
+    "5": {
+      "decisions": 6,
+      "adjacent": 5,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 5,
+      "snapshotRequestBytes": 39205,
+      "eventsRequestBytes": 40131
+    },
+    "10": {
+      "decisions": 11,
+      "adjacent": 10,
+      "oldThroughHistory": 0,
+      "newThroughHistory": 10,
+      "snapshotRequestBytes": 77653,
+      "eventsRequestBytes": 80754
+    }
+  },
+  "semanticMatch": true
+}
