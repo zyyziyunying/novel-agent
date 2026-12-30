@@ -1,6 +1,6 @@
 # Novel Agent Lab 项目定义
 
-更新日期 2026-12-29。[小说版 Codex 隔离原型计划](docs/spec/harness/README.md)已确认。[H1 离线验收记录](docs/spec/harness/H1.md#验收记录)已获作者确认并提交为 `edfa238`。[H2 隔离验收](docs/spec/harness/H2.md#验收记录)已确认并提交为 `588e035`。[H3 离线对照](docs/research/2026-12-29-h3-acceptance.md)已确认并提交为 `b3bece6`。[H4.1 存储边界与作者事务评审](docs/architecture/h4-author-transactions.md)已通过并提交为 `642c524`。[H4 合成验收](docs/research/2026-12-29-h4-acceptance.md)已获作者确认。
+更新日期 2026-12-29。[小说版 Codex 隔离原型计划](docs/spec/harness/README.md)已确认。[H1 离线验收记录](docs/spec/harness/H1.md#验收记录)已获作者确认并提交为 `edfa238`。[H2 隔离验收](docs/spec/harness/H2.md#验收记录)已确认并提交为 `588e035`。[H3 离线对照](docs/research/2026-12-29-h3-acceptance.md)已确认并提交为 `b3bece6`。[H4.1 存储边界与作者事务评审](docs/architecture/h4-author-transactions.md)已通过并提交为 `642c524`。[H4 合成验收](docs/research/2026-12-29-h4-acceptance.md)已获作者确认并提交为 `1448ed6`。[H1–H4 复盘与下一阶段建议](docs/research/2026-12-29-harness-retrospective.md)中复盘结论及 H5 离线计划已获确认，H6 与真实试验未授权。
 
 当前发布基线为 [0.3.0](VERSION)。下一版本 [0.4.0](docs/spec/0.4.0/README.md) 的 [S1](docs/spec/0.4.0/S1.md#验收记录) 已验收，[S2](docs/spec/0.4.0/S2.md#验收记录) 已验收，[S3](docs/spec/0.4.0/S3.md#验收记录) 已验收，[S4](docs/spec/0.4.0/S4.md#验收记录) 已验收，[S5](docs/spec/0.4.0/S5.md#验收记录) 已验收，[S6](docs/spec/0.4.0/S6.md#验收记录) 已验收，[S7](docs/spec/0.4.0/S7.md#验收记录) 已验收。[S8.1](docs/spec/0.4.0/S8.md#s81-验收记录) 离线工程检查点已验收。0.3.0 已完成 [S1–S8](docs/spec/0.3.0/S8.md#验收记录)，支持逐章记忆、[双向影响分析](docs/spec/0.3.0/S6.md#验收记录)和[多角色创作任务与恢复](docs/spec/0.3.0/S7.md#验收记录)，保留版本 2 兼容接口。
 
