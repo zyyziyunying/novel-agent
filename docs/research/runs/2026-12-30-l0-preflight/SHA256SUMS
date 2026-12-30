@@ -1,0 +1,6 @@
+0cb25bf4266feb83113bf6987edf9145c27bb18729932e2c948f28adb10505a8  agent/test/l0/l0_test.dart
+98a072e115971b9551de9033991dd99baf9c61bf913bd153b3a1c53eb4e4a3ab  agent/test/l0/worker.dart
+8840cd3c4fc7f0510be2a60f32e44ceafbdf883049a9a543efea57739f92ec7d  agent/tool/l0.dart
+84616f6ed94fdb37c7dfa0490436f4682a7093a92dbcb4d13b36f68889b79a26  agent/tool/l0_journal.dart
+25316dc2ac4df9aebfe29bee0bf100eab9fc40e2fc237b2778edf37db6aab450  docs/research/runs/2026-12-30-l0-preflight/checks.txt
+ee778c4313e8d710989ae34667ed5e3ce0fef950fa5a9351d9e2cc87e9da50c2  docs/research/runs/2026-12-30-l0-preflight/plan.json

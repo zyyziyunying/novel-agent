@@ -1,0 +1,16 @@
+L0 preflight only / H6 df27484
+API requests = 0
+plan repeated: MATCH
+d1f6aaf71abff6e4c060180ad364dfb99cb5b662399e5343a13cfe82c9fa0f01
+[analyze]
+No issues found!
+[final]
+00:13 +41: All tests passed!
+[all]
+02:01 +683: All tests passed!
+[s5]
+Ran 43 tests in 3.093s
+
+OK
+[version]
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。

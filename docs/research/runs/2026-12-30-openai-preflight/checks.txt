@@ -1,0 +1,14 @@
+OpenAI preflight / synthetic only / 0 external API calls
+plan == default (byte match)
+[analyze]
+No issues found!
+[focus]
+00:09 +33: All tests passed!
+[all]
+02:08 +716: All tests passed!
+[s5]
+Ran 43 tests in 3.267s
+
+OK
+[version]
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。

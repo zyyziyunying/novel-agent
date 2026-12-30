@@ -41,6 +41,24 @@ python3 -B docs/research/runs/2026-12-30-h6/verify.py
 
 [H6 规格](docs/spec/harness/H6.md) · [归档验收](docs/research/2026-12-30-h6-acceptance.md) · [真实验证提案](docs/research/2026-12-30-live-validation-plan.md)。复读只能核账，不会重发。最后一条命令复算归档样本。该入口未接入供应商或作者库。
 
+## OpenAI 同题短测
+
+[试验边界与预算](docs/research/2026-12-30-openai-preflight.md) · [完整请求](docs/research/runs/2026-12-30-openai-preflight/plan.json)。[OpenAI 首批真实短题与盲评](docs/research/2026-12-30-openai-l0.md)已完成，DeepSeek 真实请求暂缓。仓库根目录可无密钥运行以下离线检查。
+
+```sh
+dart agent/tool/openai_l0.dart plan
+dart agent/tool/openai_l0.dart band
+dart test agent/test/openai -j 1 -r expanded
+```
+
+无参数与 `plan` 等价。`band` 只提示 DeepSeek 时段，在工作日候选高峰返回 `checkHoliday`，不会自动选择付费服务。真实批次需要单独批准，计数也会发送题面。完成后先用 `review` 匿名看两稿，再用 `inspect` 解盲与核账。普通工作台不读 OpenAI 凭证。
+
+## DeepSeek L0 短题接入检查
+
+从仓库根目录运行 `dart agent/tool/l0.dart plan` 离线生成两份冻结请求和本地审批标识。运行 `dart test agent/test/l0 -j 1 -r expanded` 在本机回环上验证传输和中断。已有批次仅用 `dart agent/tool/l0.dart inspect` 只读复核。以上操作无需供应商凭证。
+
+[接入审查与执行提案](docs/research/2026-12-30-l0-readiness.md)限定本次短题的范围。真实执行须单独授权。不要将密钥、审批输入或本地账本提交到仓库。
+
 ## 本地运行
 
 0.3.0 在 Flutter 3.47.8、Dart 3.13.7 与 macOS 系统 SQLite 3.54.0 上验证。Agent 需要本机 SQLite 动态库。Genkit 相关依赖固定为 1.0.0，根目录提交 `pubspec.lock`。

@@ -1,0 +1,6 @@
+fcc36e1780c0e0f40ee385cfa02f5241f634c27fe94355d1530a8b74563914d2  agent/lib/src/openai_responses.dart
+997dd9dd35f4a240e3a0ab6268fc93f530923f42f109cd3a6439562432596c66  agent/test/openai/responses_test.dart
+9f2306c864c989000b87c3d14e279d2b779df9ef921881dbde15b08aa005fd79  agent/test/openai/worker.dart
+77ffb658f9993eda874bc082761c37d4da14a5ea18289adbb9b5b4f7614ecb4a  agent/tool/openai_l0.dart
+f3d41a00b0143addc2a46371425c9a8f88f37404ec97354abaa70e68efb347a5  docs/research/runs/2026-12-30-openai-preflight/checks.txt
+465157ddc739401380ca0206c8991db8cb1a532682f93a79bd7430b72ae20f99  docs/research/runs/2026-12-30-openai-preflight/plan.json
