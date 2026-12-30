@@ -6,7 +6,7 @@
 
 **开发分支升级提示**　0.4.0 S3 首次打开 0.3.0 数据目录时会自动把 SQLite 从格式 3 升到 4，包括演示模式和无密钥模式。请先停服、完整备份整个目录，并优先使用独立副本试跑。路径仍为 `store-v3/library.sqlite`。旧程序会拒绝打开升级后的库。详见[备份、迁移和失败恢复](docs/architecture/model-bindings.md#升级和恢复)。开发分支已接入[模型设置、参数预览和历史核对](#模型设置和调用记录)。
 
-**小说版 Codex 隔离原型**　[H1–H5 计划](docs/spec/harness/README.md)已确认。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
+**小说版 Codex 隔离原型**　[H1–H6 计划](docs/spec/harness/README.md)已确认。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
 <a id="h4-合成工作台"></a>
 
@@ -21,6 +21,25 @@
 - 以 `H5_DELAY_MS=1400 dart agent/tool/h4_lab.dart` 启动可观察在途控制。允许独立调查后输入“双盲读”，停止一个调查，查看另一份意见并回答主创。收紧权限请使用“补充并另拟”或“更正目标”。
 
 [H5 操作边界](docs/spec/harness/H5.md)与[验收记录](docs/research/2026-12-30-h5-acceptance.md)。每次无参启动均新建格式 6 合成库，旧格式 5 票据不可用，不迁移旧库。只使用模拟回复，不读取供应商密钥、默认数据目录或真实作品。服务重启只核账与回看，不续跑原循环。无界面复跑沿用 `dart agent/tool/h4_replay.dart`。
+
+## H6 离线演练
+
+在仓库根目录运行。无参数时只打印两份计划。每次 `mock` 新建一批，标准输出是合成结果摘要，标准错误首行是本地复读票据。不要分享票据。下面用独立目录保存本次结果。
+
+```sh
+dart agent/tool/h6_trial.dart
+mkdir -p .local
+out=$(mktemp -d .local/h6-check-XXXXXX)
+for batch in l0 l1; do
+  dart agent/tool/h6_trial.dart mock "$batch" > "$out/$batch.json" 2> "$out/$batch.ticket"
+  dart agent/tool/h6_trial.dart inspect < "$out/$batch.ticket" > "$out/$batch.check"
+  cmp "$out/$batch.json" "$out/$batch.check"
+done
+dart test agent/test/harness/h6 -j 1 -r expanded
+python3 -B docs/research/runs/2026-12-30-h6/verify.py
+```
+
+[H6 规格](docs/spec/harness/H6.md) · [归档验收](docs/research/2026-12-30-h6-acceptance.md) · [真实验证提案](docs/research/2026-12-30-live-validation-plan.md)。复读只能核账，不会重发。最后一条命令复算归档样本。该入口未接入供应商或作者库。
 
 ## 本地运行
 

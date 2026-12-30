@@ -1,6 +1,6 @@
 # Novel Agent Lab 项目定义
 
-更新日期 2026-12-30。[小说版 Codex 隔离原型计划](docs/spec/harness/README.md)已确认。[H1 离线验收记录](docs/spec/harness/H1.md#验收记录)已获作者确认并提交为 `edfa238`。[H2 隔离验收](docs/spec/harness/H2.md#验收记录)已确认并提交为 `588e035`。[H3 离线对照](docs/research/2026-12-29-h3-acceptance.md)已确认并提交为 `b3bece6`。[H4.1 存储边界与作者事务评审](docs/architecture/h4-author-transactions.md)已通过并提交为 `642c524`。[H4 合成验收](docs/research/2026-12-29-h4-acceptance.md)已获作者确认并提交为 `1448ed6`。[H1–H4 复盘与下一阶段建议](docs/research/2026-12-29-harness-retrospective.md)已确认 H5 离线计划并提交为 `10703cc`。[H5 合成验收](docs/research/2026-12-30-h5-acceptance.md)已获作者确认，H6 限离线准备，真实试验未授权。
+更新日期 2026-12-30。[小说版 Codex 隔离原型计划](docs/spec/harness/README.md)已确认。[H1 离线验收记录](docs/spec/harness/H1.md#验收记录)已获作者确认并提交为 `edfa238`。[H2 隔离验收](docs/spec/harness/H2.md#验收记录)已确认并提交为 `588e035`。[H3 离线对照](docs/research/2026-12-29-h3-acceptance.md)已确认并提交为 `b3bece6`。[H4.1 存储边界与作者事务评审](docs/architecture/h4-author-transactions.md)已通过并提交为 `642c524`。[H4 合成验收](docs/research/2026-12-29-h4-acceptance.md)已获作者确认并提交为 `1448ed6`。[H1–H4 复盘与下一阶段建议](docs/research/2026-12-29-harness-retrospective.md)已确认 H5 离线计划并提交为 `10703cc`。[H5 合成验收](docs/research/2026-12-30-h5-acceptance.md)已获作者确认并提交为 `8d126eb`。[H6 离线验收](docs/research/2026-12-30-h6-acceptance.md)已获作者确认，[真实验证](docs/research/2026-12-30-live-validation-plan.md)未授权。
 
 当前发布基线为 [0.3.0](VERSION)。下一版本 [0.4.0](docs/spec/0.4.0/README.md) 的 [S1](docs/spec/0.4.0/S1.md#验收记录) 已验收，[S2](docs/spec/0.4.0/S2.md#验收记录) 已验收，[S3](docs/spec/0.4.0/S3.md#验收记录) 已验收，[S4](docs/spec/0.4.0/S4.md#验收记录) 已验收，[S5](docs/spec/0.4.0/S5.md#验收记录) 已验收，[S6](docs/spec/0.4.0/S6.md#验收记录) 已验收，[S7](docs/spec/0.4.0/S7.md#验收记录) 已验收。[S8.1](docs/spec/0.4.0/S8.md#s81-验收记录) 离线工程检查点已验收。0.3.0 已完成 [S1–S8](docs/spec/0.3.0/S8.md#验收记录)，支持逐章记忆、[双向影响分析](docs/spec/0.3.0/S6.md#验收记录)和[多角色创作任务与恢复](docs/spec/0.3.0/S7.md#验收记录)，保留版本 2 兼容接口。
 
@@ -10,7 +10,7 @@
 
 | 版本 | 状态 | 规格入口 |
 | --- | --- | --- |
-| 后续功能版本（未编号） | H1–H5 已验收 | [小说版 Codex 主创会话与动态委派](docs/spec/harness/README.md) |
+| 后续功能版本（未编号） | H1–H6 已验收 | [小说版 Codex 主创会话与动态委派](docs/spec/harness/README.md) |
 | 0.4.0 | S1–S7、S8.1 已验收，交付暂缓 | [角色模型配置、思考模式与中文写作评测](docs/spec/0.4.0/README.md) |
 | 0.3.0 | S1–S8 已完成，本地发布标签 `v0.3.0` | <a id="030-长篇写作需求"></a><a id="030-目标架构"></a>[长篇写作需求与架构总图](docs/spec/0.3.0/README.md) |
 | 0.2.0 | M1–M7 已完成，本地发布标签 `v0.2.0` | <a id="020-推进计划"></a>[多作品与知识库](docs/spec/0.2.0/README.md) · <a id="m6外部资料写入与行为验收"></a>[M6 外部写入](docs/spec/0.2.0/M6.md) · <a id="m7整体验收与发布"></a>[M7 验收](docs/spec/0.2.0/M7.md) |
@@ -20,7 +20,7 @@
 
 ## 小说版 Codex 架构改造
 
-**工程起点**　[0.4.0 S8.1](docs/research/2026-12-29-s81-acceptance.md) 已验收并在本地提交，工作台修复 `fc89488`，验收归档 `81a28af`。沿用[架构提案](docs/architecture/novel-agent-harness.md)和[调研路线](docs/research/2026-12-29-roadmap-review.md)。[总体计划](docs/spec/harness/README.md)已确认。H1–H3 只通过测试入口运行。H3 已确认保留一层可选委派，纯查证优先使用工具，减少重复复核提示。H4 专用合成入口已实现作者登记、接受与恢复。作者明确无需兼容老版本。H4 仅在新建合成库验证，不读取或迁移已有作品，不适配旧客户端。H5 在全新格式 6 合成库验证分支授权、可中断对话及逐稿来源。普通服务、现有作品和发布范围不变。
+**工程起点**　[0.4.0 S8.1](docs/research/2026-12-29-s81-acceptance.md) 已验收并在本地提交，工作台修复 `fc89488`，验收归档 `81a28af`。沿用[架构提案](docs/architecture/novel-agent-harness.md)和[调研路线](docs/research/2026-12-29-roadmap-review.md)。[总体计划](docs/spec/harness/README.md)已确认。H1–H3 只通过测试入口运行。H3 已确认保留一层可选委派，纯查证优先使用工具，减少重复复核提示。H4 专用合成入口已实现作者登记、接受与恢复。作者明确无需兼容老版本。H4 仅在新建合成库验证，不读取或迁移已有作品，不适配旧客户端。H5 在全新格式 6 合成库验证分支授权、可中断对话及逐稿来源。H6 仅在专用命令验证模拟派发和原子预留。普通服务、现有作品和发布范围不变。
 
 | 阶段 | 验收重点 |
 | --- | --- |
@@ -29,6 +29,7 @@
 | [H3 同题对照](docs/spec/harness/H3.md) | 比较单步命令、固定工作流、主创加工具及可选委派。失败和零委派都保留 |
 | [H4 工作稿与作者事务](docs/spec/harness/H4.md) | 评审写入资格与数据保护，再在合成库验证多稿并存、作者登记与接受、历史恢复及当前各入口同等保护 |
 | [H5 主创会话与作者控制](docs/spec/harness/H5.md) | 同入口验证权限收紧、异步控制、临时调查、证据改判、逐稿来源与中断对账 |
+| [H6 真实模型接入的离线准备](docs/spec/harness/H6.md) | 冻结有效输入与计价依据，验证传输前共账、失败停批和重启只读对账 |
 
 只在隔离合成数据上工作。每阶段验收后汇报，待确认再提交与转段。启用真实模型、接入现有作品、迁移活动库、改变默认值和发布分别决策。
 

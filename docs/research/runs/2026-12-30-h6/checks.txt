@@ -1,0 +1,26 @@
+H6 synthetic only / H5 base 8d126eb
+[final-analysis]
+No issues found!
+[final-h6]
+00:10 +52: All tests passed!
+[final]
+02:09 +642: All tests passed!
+[flutter]
+00:11 +156: All tests passed!
+[build]
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h6/web
+[s5]
+Ran 43 tests in 3.680s
+
+OK
+[s3]
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+[s4]
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用
+[version]
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+l0 inspect MATCH
+l1 inspect MATCH
+plan MATCH

@@ -79,6 +79,8 @@ final class Delegation {
     required this.ledger,
     required this.driver,
     this.allowed = true,
+    this.allowRetry = true,
+    this.onDenied,
     this.allowDraft = false,
     this.requiredReaders = 0,
     this.protectPrivateReads = false,
@@ -115,8 +117,9 @@ final class Delegation {
   final Harness leader;
   final RunLedger ledger;
   final DriverFactory driver;
-  final bool allowed, allowDraft, protectPrivateReads;
+  final bool allowed, allowDraft, protectPrivateReads, allowRetry;
   final int requiredReaders;
+  final void Function(String)? onDenied;
   final Set<Tool> _transferable;
   final Set<String> _methodPins;
   final _children = <String, Harness>{};
@@ -160,7 +163,8 @@ final class Delegation {
     'followup': ['key', 'run', 'question'],
     'blindFollowup': 'evidence',
     'send': ['key', 'run', 'ref'],
-    for (final op in ['cancel', 'wait', 'retry']) op: ['key', 'run'],
+    for (final op in ['cancel', 'wait', if (allowRetry) 'retry'])
+      op: ['key', 'run'],
     'requiredReaders': requiredReaders,
     if (protectPrivateReads && allowDraft) 'neutralTrial': _neutralTrial,
   };
@@ -286,6 +290,7 @@ final class Delegation {
             'prompted': true,
           }, previous: run);
         case 'retry':
+          if (!allowRetry) throw const Denied('retryDisabled');
           if (!_eligible(run) ||
               child._state != _State.failed ||
               child._frozen == null) {
@@ -296,6 +301,7 @@ final class Delegation {
           throw const Denied('denied');
       }
     } on Denied catch (e) {
+      onDenied?.call(e.reason);
       return {'gap': e.reason};
     }
   }
@@ -495,8 +501,12 @@ final class Delegation {
     Json? report;
     try {
       final result = await (retry ? child.retry(key) : child.start(key: key));
+      if (result['kind'] == 'stopped' && ledger.valid(run)) {
+        onDenied?.call(result['reason'] ?? 'invalidChild');
+      }
       report = _report(result, child);
     } on Exception {
+      onDenied?.call('childFailure');
       // Report failure without disclosing provider or loader details.
       report = null;
     } finally {

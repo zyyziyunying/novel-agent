@@ -7,6 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'protocol.dart';
 
 part 'quota.dart';
+part 'trial_journal.dart';
 
 /// No path argument. A worker can only reopen a freshly allocated fixture
 /// identified by its directory token and original file identity.
