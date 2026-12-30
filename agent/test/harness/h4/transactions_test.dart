@@ -54,6 +54,7 @@ void main() {
           'version': 'version-5',
           'start': 2,
           'end': 11,
+          'grants': ['read', 'edit', 'delegate', 'draft'],
           'text': '查证伏笔，写两版',
         } else if (!['enable', 'disable'].contains(op)) ...{
           'root': 'g',

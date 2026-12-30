@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
@@ -26,6 +27,46 @@ class _AuthorDialog extends StatefulWidget {
 
 class _AuthorState extends State<_AuthorDialog> {
   final instruction = TextEditingController();
+  final viewpoint = TextEditingController();
+  final grants = <String>{'edit'};
+  static const labels = {
+    'edit': '主创改稿',
+    'read': '查阅前章',
+    'memory': '有效记忆',
+    'reference': '采用资料与本章规划',
+    'delegate': '独立调查',
+    'share': '转授前章',
+    'draft': '独立试稿',
+  };
+  Timer? poll;
+  int generation = 0;
+  bool polling = false;
+  Future<void> updateRunning() async {
+    if (busy || polling || data == null || api.pendingAuthor != null) return;
+    if (!(data!['goals'] as List).any(
+      (g) => (g['sessions'] as List).any(
+        (s) => s['state'] == 'running' || s['settling'] == true,
+      ),
+    )) {
+      return;
+    }
+    final epoch = generation;
+    polling = true;
+    try {
+      final next = await api.authorView(details.work);
+      if (!mounted || epoch != generation) return;
+      if (next['revision'] != data!['revision']) {
+        await refresh();
+      } else {
+        setState(() => data = next);
+      }
+    } on GatewayFailure catch (e) {
+      if (mounted && epoch == generation) setState(() => error = e.message);
+    } finally {
+      polling = false;
+    }
+  }
+
   late final WorkDetails details = widget.controller.details!;
   ScopedGateway get api => details.gateway;
   Json? data;
@@ -34,17 +75,24 @@ class _AuthorState extends State<_AuthorDialog> {
   @override
   void initState() {
     super.initState();
+    poll = Timer.periodic(
+      const Duration(milliseconds: 350),
+      (_) => updateRunning(),
+    );
     refresh();
   }
 
   @override
   void dispose() {
+    poll?.cancel();
+    viewpoint.dispose();
     instruction.dispose();
     super.dispose();
   }
 
   Future<void> refresh({Future<void> Function()? action}) async {
     if (busy) return;
+    generation++;
     setState(() {
       busy = true;
       error = null;
@@ -69,7 +117,7 @@ class _AuthorState extends State<_AuthorDialog> {
 
   void send(String op, [Json? goal, Json fields = const {}]) {
     final text = instruction.text.trim();
-    if (['start', 'add', 'correct'].contains(op) && text.isEmpty) {
+    if (['start', 'add', 'correct', 'wake'].contains(op) && text.isEmpty) {
       setState(() => error = '请先填写目标或补充说明。');
       return;
     }
@@ -80,13 +128,17 @@ class _AuthorState extends State<_AuthorDialog> {
           'work': details.work,
           'revision': data!['revision'],
           'id': api.nextModelRequest(),
+          if (['start', 'add', 'correct'].contains(op))
+            'grants': grants.toList(),
           if (op == 'start') ...{
+            if (viewpoint.text.trim().isNotEmpty)
+              'observer': viewpoint.text.trim(),
             'chapter': widget.chapter.id,
             'version': widget.chapter.head,
             'start': widget.selection.start,
             'end': widget.selection.end,
           },
-          if (['start', 'add', 'correct'].contains(op)) 'text': text,
+          if (['start', 'add', 'correct', 'wake'].contains(op)) 'text': text,
           if (goal != null) ...{'root': goal['id'], 'control': goal['control']},
           ...fields,
         });
@@ -158,10 +210,7 @@ class _AuthorState extends State<_AuthorDialog> {
                   SelectableText(
                     '原稿 r${d["revision"]} · 目标 ${d["target"]} · 授权 ${d["permission"]}\n${d["attempt"]}',
                   ),
-                  for (final h in d['sources'])
-                    Text(
-                      '第${h["chapter"]}章 · ${h["version"]} [${h["start"]}, ${h["end"]})',
-                    ),
+                  ...evidence(d),
                 ],
               ),
             Wrap(
@@ -188,6 +237,27 @@ class _AuthorState extends State<_AuthorDialog> {
     );
   }
 
+  Iterable<Widget> evidence(Json d) sync* {
+    if (d['selectionCited'] == true) yield const Text('已引用当前选段');
+    for (final h in d['sources'] ?? []) {
+      final cited = (d['cited'] as List? ?? []).any(
+        (x) => x['digest'] == h['digest'] && x['version'] == h['version'],
+      );
+      yield Text(
+        '${cited ? '已引用' : '已读'} · ${h["source"]} · 第${h["chapter"]}章 · ${h["version"]} [${h["start"]}, ${h["end"]})',
+      );
+    }
+    for (final h in d['received'] ?? []) {
+      yield Text('收到转交 · 第${h["chapter"]}章 · ${h["version"]}');
+    }
+    for (final r in d['reports'] ?? []) {
+      if (r['use'] case final Json use) {
+        yield Text('${use['adopt'] ? '采纳' : '未采纳'} · ${use['reason']}');
+      }
+      yield Text('${r["cited"] ? '引用报告证据' : '收到报告'} · ${r["text"]}');
+    }
+  }
+
   Widget group(Json g) {
     final List drafts = g['drafts'];
     final active = g['state'] == 'active';
@@ -205,10 +275,15 @@ class _AuthorState extends State<_AuthorDialog> {
         if (!active) Text(g['state'] == 'stop' ? '已停止' : '授权已收回'),
         for (final a in g['sessions'])
           ExpansionTile(
+            key: PageStorageKey(a['id']),
+            initiallyExpanded: a == g['sessions'].first,
             title: Text(switch (a['state']) {
               'running' => '正在处理',
               'done' => '已交稿',
-              'waiting' => '缺少依据，请补充',
+              'waiting' => '等待你的回答',
+              'answered' => '已答复',
+              'retryable' => '失败，可按原输入重试',
+              'stopped' => '主创已停止',
               'failed' => '生成失败',
               'stale' => '依据已变更',
               'interrupted' => '中断，需核对用量',
@@ -221,7 +296,57 @@ class _AuthorState extends State<_AuthorDialog> {
                     '模拟派发 ${a["log"]["attempts"].length} 次 · 已知 ${a["log"]["known"]} · 未知 ${a["log"]["unknown"]} 笔',
                   ),
             children: [
+              Text(a['instruction']),
+              Text(
+                '本分支 · ${['答复', for (final k in a['grants']) labels[k]].join('、')}${a['observer'] == null ? '' : ' · 视角 ${a['observer']}'}',
+              ),
+              if (a['state'] == 'running' && active)
+                for (final child in a['children'])
+                  Wrap(
+                    children: [
+                      Text(child['question']),
+                      button(
+                        '停止调查 ${(child['run'] as String).split('/')[1]}',
+                        () => send('cancelChild', g, {
+                          'session': a['id'],
+                          'run': child['run'],
+                        }),
+                      ),
+                    ],
+                  ),
               if (a['log'] != null) ...[
+                for (final m in a['dialog'] ?? [])
+                  Text(
+                    m['author'] == null
+                        ? '主创 · ${m['text']}'
+                        : '作者 · ${m['author']}',
+                  ),
+                if (a['log']['reason'] != null)
+                  Text('未交付 · ${a['log']['reason']}'),
+                if (a['state'] == 'waiting' &&
+                    a['continuable'] == true &&
+                    active &&
+                    enabled)
+                  button(
+                    '回答主创',
+                    () => send('wake', g, {'session': a['id']}),
+                    primary: true,
+                  ),
+                if (a['state'] == 'retryable' &&
+                    a['continuable'] == true &&
+                    active &&
+                    enabled)
+                  button(
+                    '按原输入重试',
+                    () => send('resume', g, {'session': a['id']}),
+                  ),
+                if (['waiting', 'retryable'].contains(a['state']) &&
+                    a['continuable'] != true)
+                  const Text('会话已离线，可在该分支补充并另拟。'),
+                ...evidence(a['log']),
+                for (final child in a['log']['children'] ?? [])
+                  if (child['state'] == 'cancelled')
+                    Text('已停止调查 · ${child['question']}'),
                 for (final op in a['log']['actions'])
                   Text(
                     const {
@@ -233,17 +358,24 @@ class _AuthorState extends State<_AuthorDialog> {
                         }[op] ??
                         op,
                   ),
-                for (final msg in a['log']['observations']) Text(msg),
+
                 for (final call in a['log']['attempts'])
                   Text('${call["role"]} · ${call["id"]}'),
               ],
-              if (active && !['cancelled', 'superseded'].contains(a['state']))
+              if (active &&
+                  g['target'] == a['target'] &&
+                  !['cancelled', 'superseded'].contains(a['state']))
                 Wrap(
                   children: [
                     button(
                       '取消此分支',
                       () => send('cancel', g, {'session': a['id']}),
                     ),
+                    if (enabled)
+                      button(
+                        '补充并另拟',
+                        () => send('add', g, {'session': a['id']}),
+                      ),
                     if (enabled)
                       button(
                         '替换此尝试',
@@ -258,7 +390,6 @@ class _AuthorState extends State<_AuthorDialog> {
           Wrap(
             children: [
               if (enabled) ...[
-                button('补充并另拟', () => send('add', g)),
                 button('更正目标', () => send('correct', g)),
                 if (picked) button('撤回选择并重选', () => send('reselect', g)),
               ],
@@ -346,8 +477,57 @@ class _AuthorState extends State<_AuthorDialog> {
                         border: OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    const Text('新目标授权 · 补充和更正只能收紧，回答与重试沿用原范围'),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final k in labels.keys)
+                          FilterChip(
+                            label: Text(labels[k]!),
+                            selected: grants.contains(k),
+                            onSelected:
+                                ((k == 'draft' &&
+                                        (!grants.contains('edit') ||
+                                            !grants.contains('delegate'))) ||
+                                    (k == 'share' &&
+                                        (!grants.contains('read') ||
+                                            !grants.contains('delegate'))))
+                                ? null
+                                : (on) => setState(() {
+                                    on ? grants.add(k) : grants.remove(k);
+                                    if (!grants.contains('delegate') ||
+                                        !grants.contains('edit')) {
+                                      grants.remove('draft');
+                                    }
+                                    if (!grants.contains('delegate') ||
+                                        !grants.contains('read')) {
+                                      grants.remove('share');
+                                    }
+                                  }),
+                          ),
+                      ],
+                    ),
+                    ExpansionTile(
+                      title: const Text('限定人物视角'),
+                      children: [
+                        TextField(
+                          controller: viewpoint,
+                          maxLength: 128,
+                          decoration: const InputDecoration(
+                            labelText: '人物名（新目标）',
+                            helperText: '填写后只允许查询该人物可见记忆，不开放前章和全知资料。',
+                            helperMaxLines: 2,
+                          ),
+                        ),
+                      ],
+                    ),
                     if (selected)
-                      button('生成工作稿', () => send('start'), primary: true),
+                      button(
+                        grants.contains('edit') ? '生成工作稿' : '只问主创',
+                        () => send('start'),
+                        primary: true,
+                      ),
                   ] else if (data != null)
                     const Text('已停止新任务与登记。历史和待审提案仍可核对。'),
                   if (data != null)

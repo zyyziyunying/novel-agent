@@ -1,10 +1,10 @@
 part of 'sqlite_library.dart';
 
-// Format 5 is only constructed in newly allocated synthetic directories.
+// Format 6 is only constructed in newly allocated synthetic directories.
 const _authorSchema = '''
 CREATE TABLE lab(id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, epoch INTEGER NOT NULL);
 CREATE TABLE goals(work TEXT REFERENCES works(id),id TEXT,control INTEGER,target INTEGER,permission INTEGER,round INTEGER,state TEXT,selection TEXT,goal TEXT,PRIMARY KEY(work,id));
-CREATE TABLE sessions(work TEXT,goal TEXT,id TEXT,control INTEGER,state TEXT,ticket TEXT,log TEXT,PRIMARY KEY(work,goal,id),FOREIGN KEY(work,goal) REFERENCES goals(work,id));
+CREATE TABLE sessions(work TEXT,goal TEXT,id TEXT,control INTEGER,state TEXT,ticket TEXT,context TEXT NOT NULL,dialog TEXT NOT NULL,log TEXT,PRIMARY KEY(work,goal,id),FOREIGN KEY(work,goal) REFERENCES goals(work,id));
 CREATE TABLE manuscripts(work TEXT,goal TEXT,session TEXT,id TEXT,proof TEXT NOT NULL REFERENCES objects(hash),
  PRIMARY KEY(work,id),UNIQUE(work,goal,id),FOREIGN KEY(work,goal,session) REFERENCES sessions(work,goal,id));
 CREATE TABLE registration(work TEXT,id TEXT,goal TEXT,round INTEGER,draft TEXT,proof TEXT NOT NULL,root TEXT NOT NULL,request TEXT UNIQUE REFERENCES receipts(id),rev INTEGER,
@@ -23,7 +23,7 @@ CREATE TRIGGER immutable_origin BEFORE UPDATE OF kind,origin,root,candidate,work
  BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER immutable_draft BEFORE UPDATE ON manuscripts BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER immutable_registration BEFORE UPDATE ON registration BEGIN SELECT RAISE(ABORT,'immutable'); END;
-PRAGMA user_version=5;
+PRAGMA user_version=6;
 ''';
 
 final class AuthorSite {
@@ -124,7 +124,7 @@ final class AuthorSite {
       }
       store._integrity(db);
       schema = _layout(db);
-      if (db.userVersion != 5) throw const FormatException('非合成格式');
+      if (db.userVersion != 6) throw const FormatException('非合成格式');
     } finally {
       store.close();
     }
@@ -150,7 +150,7 @@ final class AuthorSite {
     }
   }
 
-  SqliteLibrary open({void Function(Database)? onOpen}) {
+  SqliteLibrary open({void Function(Database)? onOpen, Decide? fixture}) {
     final lock = _lock();
     Database? db;
     try {
@@ -158,10 +158,11 @@ final class AuthorSite {
         '${_dir.path}/${SqliteLibrary.fileName}',
         mode: OpenMode.readWrite,
       );
-      if (db.userVersion != 5 || _layout(db) != schema) {
+      if (db.userVersion != 6 || _layout(db) != schema) {
         throw const FormatException('格式或结构异常');
       }
       final store = SqliteLibrary._(db)
+        .._fixture = fixture ?? authorFixture
         .._authorLock = lock
         .._siteId = token;
       store._integrity(db);
@@ -175,7 +176,7 @@ final class AuthorSite {
       );
       // Interruptions never authorize re-dispatch. Reconcile usage only.
       for (final row in db.select(
-        "SELECT rowid,ticket FROM sessions WHERE log IS NULL AND state='interrupted'",
+        "SELECT rowid,ticket,dialog,context FROM sessions WHERE log IS NULL AND ticket IS NOT NULL",
       )) {
         try {
           final ledger = RunLedger.reopen(
@@ -183,7 +184,16 @@ final class AuthorSite {
             () => 0,
           );
           try {
-            final log = _usageLog(ledger);
+            final c = _json(row['context']);
+            final scope = ledger.scope;
+            if (scope['root'] != c['session'] ||
+                scope['work'] != c['basis']['work'] ||
+                scope['workspace'] != c['basis']['library'] ||
+                scope['goal'] != digest(c['instruction'])) {
+              throw const FormatException('账本归属不符');
+            }
+            final log = _usageLog(ledger)
+              ..['dialog'] = jsonDecode(row['dialog']);
             db.execute('UPDATE sessions SET log=? WHERE rowid=?', [
               jsonEncode(log),
               row['rowid'],
@@ -266,7 +276,7 @@ final class AuthorBackup {
     AuthorSite._real(_directory);
     for (final e in _manifest.entries) {
       final f = File('${_directory.path}/${e.key}');
-      _check(f, e.key == 'library.sqlite' ? 5 : 201);
+      _check(f, e.key == 'library.sqlite' ? 6 : 201);
       if (_hash(f) != e.value) throw const FormatException('备份内容已变化');
     }
     final fresh = AuthorSite._publish(
@@ -347,7 +357,7 @@ extension AuthorRecovery on AuthorSite {
       final db = freeze(
         'library.sqlite',
         File('${_dir.path}/${SqliteLibrary.fileName}'),
-        5,
+        6,
       );
       if (AuthorSite._layout(db) != schema) throw const FormatException('结构异常');
       for (final row in db.select(

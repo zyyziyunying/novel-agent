@@ -8,6 +8,7 @@ import 'package:genkit/genkit.dart';
 import 'package:genkit/io.dart';
 import 'package:novel_agent/novel_agent.dart';
 import 'package:novel_agent/src/local_http.dart';
+import 'package:novel_agent/src/harness/author_fixture.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
 Future<void> seedLab(SqliteLibrary db) async {
@@ -49,7 +50,16 @@ Future<void> main(List<String> args) async {
   final site = args.isEmpty
       ? AuthorSite.create()
       : AuthorSite.fromTicket(args.single);
-  final db = site.open();
+  // Optional latency for exercising stop and revocation in the same dialog.
+  final delay = int.parse(
+    Platform.environment['H5_DELAY_MS'] ?? '0',
+  ).clamp(0, 3000);
+  final db = site.open(
+    fixture: (input) async {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      return authorFixture(input);
+    },
+  );
   if (args.isEmpty) await seedLab(db);
   final service = LibraryService(
     db,

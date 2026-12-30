@@ -20,12 +20,14 @@ extension AuthorRuns on SqliteLibrary {
             'selection': _json(g['selection']),
             'sessions': [
               for (final a in _db.select(
-                'SELECT id,state,log FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC',
+                'SELECT id,state,log,context,dialog FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC',
                 [w, g['id']],
               ))
                 {
                   'id': a['id'],
+                  ..._sessionView(a['id'], _json(a['context'])),
                   'state': a['state'],
+                  'dialog': jsonDecode(a['dialog']),
                   'log': a['log'] == null ? null : _json(a['log']),
                 },
             ],
@@ -61,6 +63,10 @@ extension AuthorRuns on SqliteLibrary {
       for (final k in [
         'fragment',
         'sources',
+        'cited',
+        'reports',
+        'received',
+        'selectionCited',
         'target',
         'permission',
         'attempt',
@@ -82,213 +88,326 @@ extension AuthorRuns on SqliteLibrary {
   Future<Json> author(
     AuthorRequest q, {
     void Function(String)? checkpoint,
+    bool background = false,
   }) async {
     _labOnly();
     final j = q.data, w = q.work, id = q.id, op = q.op;
     final root = op == 'start' ? id : j['root'] as String?;
-    RunFile? run;
-    Json? context;
-    final response = _transaction(() {
-      _requireWork(w);
-      final old = _db.select('SELECT * FROM control_results WHERE request=?', [
-        id,
-      ]).firstOrNull;
-      if (old != null) {
-        if (old['fp'] != q.fingerprint) throw _requestConflict;
-        return _json(old['data']);
-      }
-      if (op == 'register') {
-        final result = _register(q);
-        checkpoint?.call('registering');
-        return result;
-      }
-      if (receipt(id) != null ||
-          _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
-            id,
-          ]).isNotEmpty) {
-        throw _requestConflict;
-      }
-      final lab = _lab;
-      final result = <String, dynamic>{
-        'work': w,
-        'request': id,
-        'root': root,
-        'op': op,
-      };
-      if (root == null) {
-        if (j['epoch'] != lab['epoch']) throw _invalidDraft;
-        _db.execute('UPDATE lab SET enabled=?,epoch=epoch+1', [
-          op == 'enable' ? 1 : 0,
-        ]);
-        if (op == 'disable') {
-          _db.execute(
-            "UPDATE sessions SET state='cancelled' WHERE state='running'",
-          );
+    _AuthorTurn? created;
+    _AuthorTurn? continuing;
+    late Json response;
+    try {
+      response = _transaction(() {
+        _requireWork(w);
+        final old = _db.select(
+          'SELECT * FROM control_results WHERE request=?',
+          [id],
+        ).firstOrNull;
+        if (old != null) {
+          if (old['fp'] != q.fingerprint) throw _requestConflict;
+          return _json(old['data']);
         }
-      } else {
-        if (op == 'start') {
-          _expected(j['revision']);
-          final s = Selection(
-            w,
-            j['chapter'],
-            j['version'],
-            body(w, j['chapter'], j['version']),
-            j['start'],
-            j['end'],
-          );
-          if (s.end - s.start > 4096) throw const FormatException('请缩小选段');
-          _selection(w, s.visible);
-          _db.execute("INSERT INTO goals VALUES(?,?,1,1,1,1,'active',?,?)", [
-            w,
-            root,
-            jsonEncode(s.visible),
-            j['text'],
+        if (op == 'register') {
+          final result = _register(q);
+          checkpoint?.call('registering');
+          return result;
+        }
+        if (receipt(id) != null ||
+            _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
+              id,
+            ]).isNotEmpty) {
+          throw _requestConflict;
+        }
+        final lab = _lab;
+        final result = <String, dynamic>{
+          'work': w,
+          'request': id,
+          'root': root,
+          'op': op,
+        };
+        if (root == null) {
+          if (j['epoch'] != lab['epoch']) throw _invalidDraft;
+          _db.execute('UPDATE lab SET enabled=?,epoch=epoch+1', [
+            op == 'enable' ? 1 : 0,
           ]);
+          if (op == 'disable') {
+            _db.execute(
+              "UPDATE sessions SET state='cancelled' WHERE state IN ('running','waiting','retryable')",
+            );
+          }
         } else {
-          final g = _goal(w, root);
-          if (g['control'] != j['control'] || g['state'] != 'active') {
-            throw _invalidDraft;
-          }
-          if (op == 'stop' || op == 'revoke' || op == 'correct') {
-            _db.execute(
-              "UPDATE sessions SET state='cancelled' WHERE work=? AND goal=? AND state='running'",
-              [w, root],
+          if (op == 'start') {
+            _expected(j['revision']);
+            final s = Selection(
+              w,
+              j['chapter'],
+              j['version'],
+              body(w, j['chapter'], j['version']),
+              j['start'],
+              j['end'],
             );
-            _db.execute(
-              'UPDATE goals SET control=control+1,target=target+?,permission=permission+?,state=?,goal=? WHERE work=? AND id=?',
-              [
-                op == 'correct' ? 1 : 0,
-                op == 'revoke' ? 1 : 0,
-                op == 'correct' ? 'active' : op,
-                j['text'] ?? g['goal'],
-                w,
-                root,
-              ],
-            );
-          }
-          if (op == 'reselect') {
-            _db.execute(
-              'UPDATE goals SET round=round+1,control=control+1 WHERE work=? AND id=?',
-              [w, root],
-            );
-          }
-          if (op == 'cancel' || op == 'retry') {
-            final a = _authorSession(w, root, j['session']);
-            if (['cancelled', 'superseded'].contains(a['state'])) {
+            if (s.end - s.start > 4096) throw const FormatException('请缩小选段');
+            _selection(w, s.visible);
+            _db.execute("INSERT INTO goals VALUES(?,?,1,1,1,1,'active',?,?)", [
+              w,
+              root,
+              jsonEncode(s.visible),
+              j['text'],
+            ]);
+          } else {
+            final g = _goal(w, root);
+            if (g['control'] != j['control'] || g['state'] != 'active') {
               throw _invalidDraft;
             }
+            if (op == 'stop' || op == 'revoke' || op == 'correct') {
+              _db.execute(
+                "UPDATE sessions SET state='cancelled' WHERE work=? AND goal=? AND state IN ('running','waiting','retryable')",
+                [w, root],
+              );
+              _db.execute(
+                'UPDATE goals SET control=control+1,target=target+?,permission=permission+?,state=?,goal=? WHERE work=? AND id=?',
+                [
+                  op == 'correct' ? 1 : 0,
+                  op == 'revoke' ? 1 : 0,
+                  op == 'correct' ? 'active' : op,
+                  j['text'] ?? g['goal'],
+                  w,
+                  root,
+                ],
+              );
+            }
+            if (op == 'reselect') {
+              _db.execute(
+                'UPDATE goals SET round=round+1,control=control+1 WHERE work=? AND id=?',
+                [w, root],
+              );
+            }
+            if (op == 'cancelChild') {
+              final a = _authorSession(w, root, j['session']);
+              final t = _turns[j['session']];
+              if (t == null ||
+                  a['state'] != 'running' ||
+                  !t.children.any((x) => x['run'] == j['run'])) {
+                throw _invalidDraft;
+              }
+              t.ledger.cancel(t.h.id, 'author/$id', j['run']);
+            }
+            if (op == 'wake' || op == 'resume') {
+              _expected(j['revision']);
+              final a = _authorSession(w, root, j['session']);
+              final t = _turns[j['session']];
+              final prior = _json(a['context']);
+              if (lab['enabled'] != 1 ||
+                  t == null ||
+                  t.running ||
+                  a['state'] != (op == 'wake' ? 'waiting' : 'retryable') ||
+                  prior['target'] != g['target'] ||
+                  digest(_basis(w, t.h.selection.chapter)) !=
+                      digest(prior['basis'])) {
+                throw _invalidDraft;
+              }
+              if (_blocked(t.hidden, j['text'])) throw _visibility;
+              if (digest(_narrow(prior['grants'], j)) !=
+                  digest(prior['grants'])) {
+                throw const LibraryFailure('change_scope', '收紧权限请使用补充另拟或更正目标。');
+              }
+              continuing = t;
+              result['session'] = t.h.id;
+              _db.execute(
+                "UPDATE sessions SET state='running',log=NULL,dialog=? WHERE work=? AND goal=? AND id=?",
+                [
+                  jsonEncode([
+                    ...t.dialog,
+                    if (op == 'wake') {'author': j['text']},
+                  ]),
+                  w,
+                  root,
+                  t.h.id,
+                ],
+              );
+            }
+            if (op == 'cancel' || op == 'retry') {
+              final a = _authorSession(w, root, j['session']);
+              if (['cancelled', 'superseded'].contains(a['state'])) {
+                throw _invalidDraft;
+              }
+              _db.execute(
+                'UPDATE sessions SET state=? WHERE work=? AND goal=? AND id=?',
+                [
+                  op == 'cancel' ? 'cancelled' : 'superseded',
+                  w,
+                  root,
+                  j['session'],
+                ],
+              );
+            }
+          }
+          if ({'start', 'correct', 'add', 'retry'}.contains(op)) {
+            _expected(j['revision']);
+            if (lab['enabled'] != 1) throw _invalidDraft;
+            final g = _goal(w, root);
+            final s = _selection(w, _json(g['selection']));
+            var remaining = 32;
+            for (final prior in _db.select(
+              'SELECT context,log,state FROM sessions WHERE work=? AND goal=?',
+              [w, root],
+            )) {
+              final frozen = _json(prior['context']);
+              remaining -=
+                  prior['log'] == null ||
+                      (['waiting', 'retryable'].contains(prior['state']) &&
+                          _turns.containsKey(frozen['session']))
+                  ? frozen['limit'] as int
+                  : (_json(prior['log'])['attempts'] as List).length;
+            }
+            if (remaining <= 0) {
+              throw const LibraryFailure('request_limit', '本目标已用完模拟请求额度。');
+            }
+            final basis = _basis(w, s.chapter);
+            final parent = op == 'start'
+                ? null
+                : j['session'] ??
+                      _one(
+                        'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
+                        [w, root],
+                      )['id'];
+            final row = parent == null ? null : _authorSession(w, root, parent);
+            final prev = row == null ? null : _json(row['context']);
+            if (prev != null &&
+                op != 'correct' &&
+                (prev['target'] != g['target'] ||
+                    prev['permission'] != g['permission'] ||
+                    digest(prev['basis']) != digest(basis))) {
+              throw _invalidDraft;
+            }
+            if (op == 'add' &&
+                ['cancelled', 'superseded'].contains(row?['state'])) {
+              throw _invalidDraft;
+            }
+            final observer = prev?['observer'] ?? j['observer'];
+            final answers = [
+              if (row != null)
+                for (final m in jsonDecode(row['dialog']))
+                  if (m['author'] != null) '回答：${m['author']}',
+            ];
+            final inherited = [prev?['instruction'], ...answers].join('\n');
+            final instruction = switch (op) {
+              'add' => "$inherited\n补充：${j['text']}",
+              'retry' => inherited,
+              _ => g['goal'],
+            };
+            if (instruction.length > 4096) {
+              throw const FormatException('分支要求过长，请更正目标');
+            }
+            if (_blocked(_concealed(w, basis['number']), [
+              instruction,
+              s.visible,
+              observer,
+            ])) {
+              throw _visibility;
+            }
+            final rights = _narrow(
+              prev?['grants'] ?? j['grants'] ?? ['edit'],
+              j,
+            );
+            if (observer != null) {
+              rights.removeWhere(
+                (k) => ['read', 'reference', 'share'].contains(k),
+              );
+            }
+            final context = <String, dynamic>{
+              'limit': remaining.clamp(1, 10),
+              'root': root,
+              'session': id,
+              'parent': parent,
+              'grants': rights,
+              'observer': observer,
+              'target': g['target'],
+              'permission': g['permission'],
+              'selection': g['selection'],
+              'revision': revision,
+              'basis': basis,
+              'instruction': instruction,
+            };
+            final run = RunFile.create();
+            result['session'] = id;
             _db.execute(
-              'UPDATE sessions SET state=? WHERE work=? AND goal=? AND id=?',
-              [
-                op == 'cancel' ? 'cancelled' : 'superseded',
-                w,
-                root,
-                j['session'],
-              ],
+              "INSERT INTO sessions VALUES(?,?,?,?,'running',?,?,'[]',NULL)",
+              [w, root, id, g['control'], run.ticket, jsonEncode(context)],
+            );
+            created = _createTurn(w, context, run);
+          }
+        }
+        _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
+          id,
+          q.fingerprint,
+          jsonEncode(result),
+        ]);
+        return result;
+      });
+    } catch (_) {
+      created?.ledger.close();
+      rethrow;
+    }
+    checkpoint?.call('committed');
+    for (final t
+        in _turns.values.where((t) => !t.running && t != continuing).toList()) {
+      if (![
+        'waiting',
+        'retryable',
+      ].contains(_authorSession(t.w, t.context['root'], t.h.id)['state'])) {
+        _release(t);
+      }
+    }
+    if (created != null || continuing != null) {
+      Future<void> drive() async {
+        try {
+          final t = continuing ?? created!;
+          _turns[t.h.id] = t;
+          await _driveTurn(t, q);
+        } on Object {
+          if (!_closed) {
+            _db.execute(
+              "UPDATE sessions SET state='failed' WHERE work=? AND id=? AND state='running'",
+              [w, response['session']],
             );
           }
-        }
-        if ({'start', 'correct', 'add', 'retry'}.contains(op)) {
-          _expected(j['revision']);
-          if (lab['enabled'] != 1) throw _invalidDraft;
-          final g = _goal(w, root);
-          final s = _selection(w, _json(g['selection']));
-          // In-flight or interrupted sessions retain their whole ceiling.
-          var remaining = 32;
-          for (final prior in _db.select(
-            'SELECT log FROM sessions WHERE work=? AND goal=?',
-            [w, root],
-          )) {
-            remaining -= prior['log'] == null
-                ? 10
-                : (_json(prior['log'])['attempts'] as List).length;
-          }
-          if (remaining <= 0) {
-            throw const LibraryFailure('request_limit', '本目标已用完模拟请求额度。');
-          }
-          final basis = _basis(w, s.chapter);
-          final instruction = op == 'add'
-              ? "${g['goal']}\n补充：${j['text']}"
-              : g['goal'];
-          context = {
-            'limit': remaining.clamp(1, 10),
-            'root': root,
-            'session': id,
-            'target': g['target'],
-            'permission': g['permission'],
-            'selection': g['selection'],
-            'revision': revision,
-            'basis': basis,
-            'instruction': instruction,
-          };
-          run = RunFile.create();
-          _db.execute("INSERT INTO sessions VALUES(?,?,?,?,'running',?,NULL)", [
-            w,
-            root,
-            id,
-            g['control'],
-            run!.ticket,
-          ]);
+          if (!background) rethrow;
         }
       }
-      _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
-        id,
-        q.fingerprint,
-        jsonEncode(result),
-      ]);
-      return result;
-    });
-    checkpoint?.call('committed');
-    if (run != null) {
-      try {
-        await _compose(w, context!, run!);
-      } on Object {
-        _db.execute(
-          "UPDATE sessions SET state='failed' WHERE work=? AND id=? AND state='running'",
-          [w, id],
-        );
-        rethrow;
+
+      if (background) {
+        unawaited(drive());
+      } else {
+        await drive();
       }
     }
     return response;
   }
 
-  Future<void> _compose(String w, Json c, RunFile file) async {
+  void _release(_AuthorTurn t) {
+    _turns.remove(t.h.id);
+    t.ledger.close();
+  }
+
+  Json _sessionView(String id, Json c) {
+    final turn = _turns[id];
+    return {
+      for (final k in ['grants', 'instruction', 'observer', 'parent', 'target'])
+        k: c[k],
+      'continuable': turn != null && !turn.running,
+      'settling': turn?.running == true,
+      'children': turn?.children ?? [],
+    };
+  }
+
+  _AuthorTurn _createTurn(String w, Json c, RunFile file) {
     final String id = c['session'], root = c['root'];
     final s = _selection(w, _json(c['selection']));
     final int n = c['basis']['number'];
     final hidden = _concealed(w, n);
-    bool active() =>
-        _lab['enabled'] == 1 &&
-        _authorSession(w, root, id)['state'] == 'running';
-    final grants = <Passage>[];
-    final chapters = <int, String>{};
-    // Only completed chapters preceding the edit can be queried. Do not send
-    // their text before a tool asks for a specific authorized range.
-    for (final r in _db.select(
-      'SELECT c.id,c.head,c.number,v.units FROM chapters c JOIN versions v ON v.work=c.work AND v.chapter=c.id AND v.id=c.head WHERE c.work=? AND c.number<? ORDER BY c.number DESC LIMIT 8',
-      [w, n],
-    )) {
-      final String ch = r['id'], v = r['head'];
-      final int units = r['units'];
-      if (units == 0 || units > 4096) continue;
-      chapters[r['number']] = ch;
-      grants.add(
-        Passage(
-          work: w,
-          chapter: r['number'],
-          version: v,
-          start: 0,
-          end: units,
-          readerVisible: true,
-          transferable: true,
-          load: () {
-            final text = body(w, ch, v);
-            return hidden.any(text.contains) ? null : text;
-          },
-        ),
-      );
-    }
+    final List rights = c['grants'];
+    final grants = _materials(w, c, hidden);
     var ref = 0;
     final h = Harness(
       id: id,
@@ -298,15 +417,37 @@ extension AuthorRuns on SqliteLibrary {
       target: c['target'],
       permission: c['permission'],
       selection: s,
-      room: ReadingRoom(w, n, grants),
+      room: ReadingRoom(
+        w,
+        n,
+        grants,
+        observer: c['observer'],
+        adopted: grants.map((g) => g.document).whereType<DocumentReference>(),
+      ),
       now: () => 0,
       deadline: 10000,
-      enabled: active,
+      enabled: () =>
+          !_closed &&
+          _lab['enabled'] == 1 &&
+          _authorSession(w, root, id)['state'] == 'running',
+      selectionCurrent: () =>
+          digest(_basis(w, s.chapter)) == digest(c['basis']),
+      permits: (value) => !_blocked(hidden, value),
+      canEdit: rights.contains('edit'),
       newReference: () => 'pin-${++ref}',
       skills: methods,
+      allowed: [
+        Tool.selection,
+        Tool.skill,
+        if (rights.contains('edit')) Tool.diff,
+        if (rights.contains('read')) Tool.read,
+        if (rights.contains('read') || rights.contains('reference'))
+          Tool.search,
+        if (rights.contains('memory')) Tool.knowledge,
+      ],
       maxSteps: 16,
       maxTools: 12,
-      model: _offline(w, ModelRole.discussion),
+      model: _offline(w, ModelRole.discussion, _fixture),
     );
     final ledger = RunLedger.create(
       scope: Delegation.scopeOf(h),
@@ -318,114 +459,241 @@ extension AuthorRuns on SqliteLibrary {
       final team = Delegation(
         leader: h,
         ledger: ledger,
-        allowDraft: true,
-        allowed: !h.goal.contains('禁止委派'),
-        driver: (_, role) => (script: null, model: _offline(w, role)),
+        protectPrivateReads: true,
+        allowDraft: rights.contains('draft'),
+        allowed: rights.contains('delegate'),
+        driver: (_, role) => (script: null, model: _offline(w, role, _fixture)),
       );
-      final result = await h.start();
-      await team.drained;
-      final events = ledger.events;
-
-      final log = {
-        ..._usageLog(ledger),
-        'result': result['kind'],
-        'reason': ?result['reason'],
-        'observations': [
-          for (final e in events)
-            if (e['kind'] == 'report' &&
-                e['data']['report']['kind'] == 'observation')
-              e['data']['report']['text'],
-        ],
-      };
-      final sources = <Json>[
-        for (final e in h.trace)
-          if (e['kind'] == 'observed')
-            for (final m in e['observation']['matches'] ?? [])
-              {
-                'id': chapters[m['chapter']],
-                'version': m['version'],
-                'chapter': m['chapter'],
-                'start': m['start'],
-                'end': m['end'],
-                'digest': digest(m['quote']),
-              },
-      ];
-      _transaction(() {
-        final valid =
-            active() && digest(_basis(w, s.chapter)) == digest(c['basis']);
-        var count = 0;
-        void save(String fragment, String origin, String run) {
-          final full = s.replace(fragment);
-          if (full == s.body ||
-              full.trim().isEmpty ||
-              hidden.any(fragment.contains)) {
-            throw _invalidDraft;
-          }
-          final key = digest([root, id, run, fragment]);
-          final last = events.lastWhere(
-            (e) => e['kind'] == 'reserve' && e['run'] == run,
-          )['data'];
-          final proof = {
-            ...c,
-            'id': key,
-            'fragment': fragment,
-            'full': digest(full),
-            'origin': origin,
-            'sources': sources,
-            'binding': last['binding'],
-            'attempt': last['id'],
-            'inputs': log['attempts'],
-            'observations': log['observations'],
-          };
-          _db.execute('INSERT INTO manuscripts VALUES(?,?,?,?,?)', [
-            w,
-            root,
-            id,
-            key,
-            _put(jsonEncode(proof)),
-          ]);
-          count++;
-        }
-
-        if (valid && result['kind'] == 'replace') {
-          save(result['text'], '主创', id);
-          for (final e in events.where((e) => e['kind'] == 'report')) {
-            final r = e['data']['report'];
-            if (r['kind'] == 'candidate' &&
-                events.any(
-                  (a) => a['kind'] == 'consumed' && a['run'] == e['run'],
-                )) {
-              save(r['text'], '授权试稿', e['run']);
-            }
-          }
-        }
-        _db.execute(
-          "UPDATE sessions SET log=?,state=CASE WHEN state='running' THEN ? ELSE state END WHERE work=? AND goal=? AND id=?",
-          [
-            jsonEncode(log),
-            count > 0
-                ? 'done'
-                : valid
-                ? 'waiting'
-                : 'stale',
-            w,
-            root,
-            id,
-          ],
-        );
-      });
-    } finally {
+      return _AuthorTurn(w, c, h, team, hidden);
+    } catch (_) {
       ledger.close();
+      rethrow;
     }
   }
+
+  Future<void> _driveTurn(_AuthorTurn t, AuthorRequest q) async {
+    final h = t.h, c = t.context, w = t.w;
+    final String root = c['root'];
+    var retain = false;
+    t.running = true;
+    try {
+      if (q.op == 'wake') t.dialog.add({'author': q.data['text']});
+      final result = await switch (q.op) {
+        'wake' => h.wake('wake/${q.id}', q.data['text']),
+        'resume' => h.retry('retry/${q.id}'),
+        _ => h.start(),
+      };
+      await t.team.drained;
+      if (_closed) return;
+      _transaction(() {
+        final state = _authorSession(w, root, h.id)['state'];
+        final valid =
+            state == 'running' &&
+            _lab['enabled'] == 1 &&
+            digest(_basis(w, h.selection.chapter)) == digest(c['basis']);
+        final events = t.ledger.events;
+        final kind = result['kind'];
+        final log = <String, dynamic>{
+          ..._usageLog(t.ledger),
+          'result': kind,
+          'reason': ?result['reason'],
+          'children': t.tasks,
+          'dialog': t.dialog,
+        };
+        var next = 'stale';
+        if (valid) {
+          if (kind == 'replace') {
+            final candidates = <({String fragment, String origin, String run})>[
+              (fragment: result['text'], origin: '主创', run: h.id),
+              for (final e in events)
+                if (e['kind'] == 'report' &&
+                    e['data']['report']['kind'] == 'candidate' &&
+                    events.any(
+                      (a) => a['kind'] == 'consumed' && a['run'] == e['run'],
+                    ))
+                  (
+                    fragment: e['data']['report']['text'],
+                    origin: '授权试稿',
+                    run: e['run'],
+                  ),
+            ];
+            try {
+              // Validate all fragments before saving any member of this set.
+              final bodies = [
+                for (final m in candidates)
+                  _checkedBody(h.selection, m.fragment, t.hidden),
+              ];
+              for (final (i, m) in candidates.indexed) {
+                _saveManuscript(t, m.run, m.origin, m.fragment, bodies[i], log);
+              }
+              next = 'done';
+            } on LibraryFailure catch (e) {
+              log['reason'] = e.code;
+              next = 'failed';
+            }
+          } else {
+            next = switch (kind) {
+              'ask' || 'wait' => 'waiting',
+              'answer' => 'answered',
+              'stop' => 'stopped',
+              _ => result['retryable'] == true ? 'retryable' : 'failed',
+            };
+            if (result['text'] != null) {
+              log['text'] = result['text'];
+              t.dialog.add({'kind': kind, 'text': result['text']});
+            }
+          }
+          final evidence = _evidence(t, h.id);
+          log.addAll(evidence);
+          log['observations'] = [
+            for (final r in evidence['reports'])
+              if (r['kind'] == 'observation') r['text'],
+          ];
+        }
+        _db.execute(
+          "UPDATE sessions SET log=?,dialog=?,state=? WHERE work=? AND goal=? AND id=?",
+          [
+            jsonEncode(log),
+            jsonEncode(t.dialog),
+            state == 'running' ? next : state,
+            w,
+            root,
+            h.id,
+          ],
+        );
+        retain = next == 'waiting' || next == 'retryable';
+      });
+    } finally {
+      t.running = false;
+      if (!retain) _release(t);
+    }
+  }
+
+  Json _evidence(_AuthorTurn t, String run) {
+    final history = t.team.historyFor(run);
+    final trace = run == t.h.id ? t.h.trace : t.team.trace(run);
+    final result = trace.lastWhere(
+      (e) => e['kind'] == 'end' || e['kind'] == 'waiting',
+      orElse: () => {},
+    )['result'];
+    final refs = result?['refs'] ?? [];
+    final choices = {for (final use in result?['uses'] ?? []) use['run']: use};
+    final hits = <Json>[
+      for (final item in history)
+        for (final hit in item['observation']?['matches'] ?? []) hit,
+    ];
+    return {
+      'selectionCited': history.any(
+        (item) =>
+            item['decision']?['name'] == 'selection' &&
+            refs.contains(item['observation']?['ref']),
+      ),
+      'sources': [for (final hit in hits) _source(t.w, hit)],
+      'cited': [
+        for (final hit in hits)
+          if (refs.contains(hit['ref'])) _source(t.w, hit),
+      ],
+      'received': [
+        for (final item in history)
+          if (item['material'] case final List list)
+            for (final hit in list) _source(t.w, hit)
+          else if (item['material'] case final Json hit)
+            _source(t.w, hit),
+      ],
+      'reports': [
+        for (final item in history)
+          if (item['observation']?['report'] case final Json r)
+            {
+              'run': item['observation']['run'],
+              'kind': r['kind'],
+              'text': r['text'],
+              'use': ?choices[item['observation']['run']],
+              'cited': [
+                ...r['evidence'],
+                ...r['counterEvidence'],
+              ].any((e) => refs.contains(e['ref'])),
+              'sources': [
+                for (final hit in [...r['evidence'], ...r['counterEvidence']])
+                  if (hit['source'] != null) _source(t.w, hit),
+              ],
+            },
+      ],
+    };
+  }
+
+  void _saveManuscript(
+    _AuthorTurn t,
+    String run,
+    String origin,
+    String fragment,
+    String full,
+    Json log,
+  ) {
+    final c = t.context;
+    final evidence = _evidence(t, run);
+    final key = digest([c['root'], t.h.id, run, fragment]);
+    final last = t.ledger.events.lastWhere(
+      (e) => e['kind'] == 'reserve' && e['run'] == run,
+    )['data'];
+    final proof = {
+      ...c,
+      'id': key,
+      'fragment': fragment,
+      'full': digest(full),
+      'origin': origin,
+      ...evidence,
+      'dependencies': [
+        ...evidence['sources'],
+        ...evidence['received'],
+        for (final r in evidence['reports']) ...r['sources'],
+      ],
+      'binding': last['binding'],
+      'attempt': last['id'],
+      'inputs': [
+        for (final a in log['attempts'])
+          if (a['run'] == run) a,
+      ],
+    };
+    _db.execute('INSERT INTO manuscripts VALUES(?,?,?,?,?)', [
+      t.w,
+      c['root'],
+      t.h.id,
+      key,
+      _put(jsonEncode(proof)),
+    ]);
+  }
+}
+
+final class _AuthorTurn {
+  _AuthorTurn(this.w, this.context, this.h, this.team, this.hidden);
+  final String w;
+  final Json context;
+  final Harness h;
+  final Delegation team;
+  final List<String> hidden;
+  final dialog = <Json>[];
+  bool running = false;
+  RunLedger get ledger => team.ledger;
+  List<Json> get tasks => [
+    for (final j in ledger.jobs)
+      {
+        'run': j['run'],
+        'question': j['spec']['question'],
+        'mode': j['spec']['mode'],
+        'state': j['revoked'] == 1 ? 'cancelled' : j['state'],
+      },
+  ];
+  List<Json> get children =>
+      tasks.where((j) => j['state'] == 'running').toList();
 }
 
 // Deterministic fixture behind the actual Genkit mock transport. Only the
 // projected turn is available here. There is no production model fallback.
-OfflineDecisionModel _offline(String work, ModelRole role) =>
+OfflineDecisionModel _offline(String work, ModelRole role, Decide decide) =>
     OfflineDecisionModel(
       work: work,
       role: role,
+      authorSession: true,
       respond: (wire) async {
         final raw = wire['messages'].singleWhere(
           (m) => m['role'] == 'user',
@@ -433,7 +701,10 @@ OfflineDecisionModel _offline(String work, ModelRole role) =>
         final Json j = jsonDecode(
           raw is String ? raw : raw.map((p) => p['text']).join(),
         );
-        final reply = _nextAction(j, role);
+        final reply = await decide(j);
+        if (reply['fixtureStatus'] case final int status) {
+          return http.Response('{}', status);
+        }
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
@@ -461,88 +732,6 @@ OfflineDecisionModel _offline(String work, ModelRole role) =>
       },
     );
 
-Json _nextAction(Json j, ModelRole role) {
-  final String goal = j['goal'], text = j['selection']['text'];
-  final List history = j['history'];
-  dynamic seen(String name) => history
-      .where((e) => e['decision']?['name'] == name)
-      .firstOrNull?['observation'];
-  Json tool(String name, Json args) => {
-    'kind': 'tool',
-    'name': name,
-    'args': args,
-  };
-  if (role == ModelRole.style) {
-    if (seen('selection') == null) return tool('selection', {});
-    return {
-      'kind': 'answer',
-      'text': '初读注意到选段开头的动作。',
-      'refs': [seen('selection')['ref']],
-    };
-  }
-  if (role == ModelRole.discussion) {
-    if (goal.contains('伏笔') && seen('skill') == null) {
-      return tool('skill', methods.last.pin);
-    }
-    if (goal.contains('查证') && seen('read') == null) {
-      if (j['catalog'].isEmpty) return {'kind': 'ask', 'text': '没有可见的前章依据。'};
-      return tool('read', j['catalog'].first);
-    }
-    final two = goal.contains('两版') || goal.contains('两稿');
-    if (j.containsKey('collaboration') && (two || goal.contains('盲读'))) {
-      if (seen('spawn') == null) {
-        return {
-          'kind': 'delegate',
-          'name': 'spawn',
-          'args': {
-            'key': 'independent',
-            'mode': two ? 'scoped' : 'fresh',
-            'question': two ? '单独试写另一份选段。' : '最先注意到什么？',
-            'purpose': '提供独立视角',
-            'deliverable': two ? 'draft' : 'observation',
-            'until': j['until'],
-            'stop': '只交一份',
-            'refs': [],
-            'preset': null,
-          },
-        };
-      }
-      if (seen('wait') == null) {
-        return {
-          'kind': 'delegate',
-          'name': 'wait',
-          'args': {'key': 'collect', 'run': seen('spawn')['run']},
-        };
-      }
-      if (seen('wait')['report'] == null) {
-        return {'kind': 'ask', 'text': '独立结果缺失。'};
-      }
-    }
-  }
-  if (seen('read')?['gap'] != null) return {'kind': 'ask', 'text': '缺少可见依据。'};
-  if (goal.contains('明日再拆信') && text.contains('信封')) {
-    return {'kind': 'replace', 'text': '林舟决定明日再拆信。城北发生火灾。', 'refs': []};
-  }
-  final short = text.replaceAll(RegExp('非常|十分|有些|慢慢地|轻轻地'), '');
-  final alternate = role == ModelRole.edit || goal.contains('补充：');
-  final fragment = text.contains('门')
-      ? (alternate
-            ? '门外传来轻轻的叩响。'
-            : text == '门响了。'
-            ? '有人叩门。'
-            : '门响了。')
-      : alternate
-      ? '片刻后，$text'
-      : short != text && short.trim().isNotEmpty
-      ? short
-      : '$text一切又静了下来。';
-  return {
-    'kind': 'replace',
-    'text': fragment,
-    'refs': [if (seen('read') != null) seen('read')['matches'].first['ref']],
-  };
-}
-
 Json _usageLog(RunLedger ledger) {
   final events = ledger.events, charges = ledger.charges;
   return {
@@ -555,6 +744,7 @@ Json _usageLog(RunLedger ledger) {
         if (e['kind'] == 'reserve')
           {
             'id': e['data']['id'],
+            'run': e['run'],
             'role': e['data']['binding']['role']['role'],
             'wire': e['data']['wire'],
           },

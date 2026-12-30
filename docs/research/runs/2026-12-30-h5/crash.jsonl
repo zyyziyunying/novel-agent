@@ -1,0 +1,4 @@
+{"n":1000,"stage":"before","restartAndRetryMs":[1859.888,1916.67]}
+{"n":1000,"stage":"during","restartAndRetryMs":[1812.715,1779.073]}
+{"n":1000,"stage":"committed","restartAndRetryMs":[1772.429,1838.0]}
+{"n":1000,"stage":"received","restartAndRetryMs":[1891.256,1860.959]}

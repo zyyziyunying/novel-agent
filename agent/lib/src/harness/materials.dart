@@ -47,7 +47,7 @@ final class Selection {
 
 /// A grant names a single versioned slice. Its trusted loader must read that
 /// slice only. It is never passed to a script, skill or model.
-enum Source { prose, fact, document }
+enum Source { prose, fact, document, plan, memory }
 
 final class Passage {
   const Passage({
@@ -216,8 +216,8 @@ final class ReadingRoom {
     final candidates = _grants.where(
       (g) => switch (tool) {
         Tool.read => g.source == Source.prose && digest(g.pin) == digest(args),
-        Tool.search => g.source != Source.fact,
-        Tool.knowledge => g.source == Source.fact,
+        Tool.search => g.source != Source.fact && g.source != Source.memory,
+        Tool.knowledge => g.source == Source.fact || g.source == Source.memory,
         _ => false,
       },
     );

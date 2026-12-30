@@ -81,6 +81,7 @@ final class Delegation {
     this.allowed = true,
     this.allowDraft = false,
     this.requiredReaders = 0,
+    this.protectPrivateReads = false,
     Iterable<Tool> transferable = Tool.values,
     Iterable<Method>? shareMethods,
   }) : _transferable = Set.unmodifiable(transferable),
@@ -108,12 +109,13 @@ final class Delegation {
     'goal': digest(h.goal),
     'policy': 'h2-v1',
   };
+  static const _neutralTrial = {'question': '单独试写另一份选段。', 'stop': '只交一份'};
   static const _blind = '读到这里，你先注意到什么？哪些原句让你这样想？';
   static const _probe = '哪些原句会让你改变刚才的看法？请区分初读和追问后的判断。';
   final Harness leader;
   final RunLedger ledger;
   final DriverFactory driver;
-  final bool allowed, allowDraft;
+  final bool allowed, allowDraft, protectPrivateReads;
   final int requiredReaders;
   final Set<Tool> _transferable;
   final Set<String> _methodPins;
@@ -132,6 +134,10 @@ final class Delegation {
       leader._invalidate('candidateChanged');
     }
   }
+
+  // Host-only audit views. Never project the parent's history into a child.
+  List<Json> historyFor(String run) =>
+      (run == leader.id ? leader : _child(run))._history.map(_copy).toList();
 
   List<Json> trace(String run) => _child(run).trace;
   Future<void> get drained => Future.wait(_runs.values);
@@ -156,6 +162,7 @@ final class Delegation {
     'send': ['key', 'run', 'ref'],
     for (final op in ['cancel', 'wait', 'retry']) op: ['key', 'run'],
     'requiredReaders': requiredReaders,
+    if (protectPrivateReads && allowDraft) 'neutralTrial': _neutralTrial,
   };
 
   Harness _child(String run) =>
@@ -206,6 +213,32 @@ final class Delegation {
 
   Future<Json> _apply(String op, Json args, String key) async {
     try {
+      // Free text can carry an unshared quote even with an empty refs list.
+      // After a private read, allow blind projections or the neutral trial
+      // request only. No model-written question or stop text crosses the seam.
+      if (protectPrivateReads && (op == 'spawn' || op == 'followup')) {
+        final fresh = op == 'spawn'
+            ? args['mode'] == 'fresh'
+            : _specs[args['run']]?['mode'] == 'fresh';
+        final trial =
+            op == 'spawn' &&
+            args['deliverable'] == 'draft' &&
+            _neutralTrial.entries.every((e) => args[e.key] == e.value);
+        if (!fresh && !trial) {
+          final cutoff = op == 'spawn'
+              ? args['until']
+              : _specs[args['run']]?['until'];
+          for (final item in leader._history) {
+            for (final hit in item['observation']?['matches'] ?? []) {
+              if (cutoff == null ||
+                  hit["source"] != "prose" ||
+                  !leader.room.canForward(hit, cutoff)) {
+                throw const Denied('privateMaterial');
+              }
+            }
+          }
+        }
+      }
       if (op == 'spawn') return _spawn(args, key);
       final run = args['run'] as String;
       final child = _child(run);
@@ -367,6 +400,8 @@ final class Delegation {
       deadline: spec['deadline'],
       enabled: leader.enabled,
       selectionCurrent: leader.selectionCurrent,
+      permits: leader.permits,
+      canEdit: leader.canEdit == null ? null : spec['deliverable'] == 'draft',
       decide: policy.script,
       model: policy.model,
       newReference: () => 'e${++ref}',

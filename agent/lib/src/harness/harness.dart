@@ -39,6 +39,8 @@ final class Harness {
     this.namedSkill,
     this.enabled,
     this.selectionCurrent,
+    this.permits,
+    this.canEdit,
     Iterable<Tool> allowed = Tool.values,
     Iterable<Method> skills = const [],
   }) : _tools = Set.unmodifiable(allowed),
@@ -63,6 +65,8 @@ final class Harness {
   final int target, permission, deadline, maxSteps, maxTools, revision;
   final Selection selection;
   final ReadingRoom room;
+  final bool Function(Object? value)? permits;
+  final bool? canEdit;
   final Decide? decide;
   final OfflineDecisionModel? model;
   final int Function() now;
@@ -203,6 +207,7 @@ final class Harness {
     _pending.clear();
     return _copy({
       'goal': goal,
+      'canEdit': ?canEdit,
       if (_seat?.canDelegate == true) 'collaboration': _seat!.team.catalog,
       'target': target,
       'permission': permission,
@@ -238,6 +243,7 @@ final class Harness {
       _frozen = _project();
     }
     final input = _frozen!;
+    if (permits?.call(input) == false) throw const _Halt('visibility');
     if (jsonEncode(input).length > 32000) throw const _Halt('inputLimit');
     _attempt++;
     _steps++;
@@ -271,6 +277,7 @@ final class Harness {
     return model!.decide(
       input,
       (messages) {
+        if (permits?.call(messages) == false) throw const _Halt('visibility');
         final wire = digest(messages);
         if (_wire != null && _wire != wire) {
           throw const FormatException('重试输入改变');
@@ -363,6 +370,12 @@ final class Harness {
         retry = false;
         _guard();
         if (_pending.isNotEmpty) continue;
+        if (permits?.call(decision.data) == false) {
+          throw const _Halt('visibility');
+        }
+        if (canEdit == false && decision.kind == ActionKind.replace) {
+          throw const _Halt('denied');
+        }
         if (decision.kind == ActionKind.delegate) {
           final seat = _seat;
           if (seat == null || !seat.canDelegate) throw const _Halt('denied');
@@ -392,6 +405,16 @@ final class Harness {
         }
         if (data['refs'] case final List refs) {
           if (!refs.every(_refs.contains)) throw const _Halt('invalidCitation');
+        }
+        if (data['uses'] case final List uses) {
+          final consumed = {
+            for (final x in _history)
+              if (x['observation']?['report'] != null) x['observation']['run'],
+          };
+          if (_seat?.lead != true ||
+              !uses.every((u) => consumed.contains(u['run']))) {
+            throw const _Halt('invalidReport');
+          }
         }
         final waiting =
             decision.kind == ActionKind.ask || decision.kind == ActionKind.wait;

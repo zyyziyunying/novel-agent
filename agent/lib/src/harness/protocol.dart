@@ -114,7 +114,24 @@ final class Decision {
       return Decision._(kind, j, tool);
     }
     final output = kind == ActionKind.answer || kind == ActionKind.replace;
-    final j = object(raw, {'kind', 'text', if (output) 'refs'});
+    final j = object(raw, {
+      'kind',
+      'text',
+      if (output) 'refs',
+      if (output && raw.containsKey('uses')) 'uses',
+    });
+    if (j.containsKey('uses')) {
+      final seen = <String>{};
+      items(j['uses'], (v) {
+        final use = object(v, {'run', 'adopt', 'reason'});
+        if (!seen.add(readText(use['run'])) ||
+            use['adopt'] is! bool ||
+            readText(use['reason']).length > 256) {
+          throw const FormatException('报告取舍无效');
+        }
+        return use;
+      });
+    }
     if (readText(j['text']).length > 8192) throw const FormatException('输出过长');
     if (output) {
       final refs = items(j['refs'], readText);

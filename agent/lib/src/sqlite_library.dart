@@ -15,14 +15,16 @@ import 'model_settings.dart';
 import 'knowledge_reader.dart';
 
 import 'harness/harness.dart';
+import 'harness/author_fixture.dart';
 import 'harness/ledger.dart';
 import 'harness/materials.dart';
-import 'harness/protocol.dart' show digest;
+import 'harness/protocol.dart' show digest, Tool;
 import 'harness/skills.dart';
 
 part 'author_store.dart';
 part 'author_changes.dart';
 part 'author_run.dart';
+part 'author_materials.dart';
 part 'sqlite_changes.dart';
 part 'model_store.dart';
 part 'model_bindings.dart';
@@ -185,10 +187,18 @@ class SqliteLibrary implements LibraryRepository {
     );
   }
 
+  final _turns = <String, _AuthorTurn>{};
+  Decide _fixture = authorFixture;
+  bool _closed = false;
   String? _siteId;
   RandomAccessFile? _authorLock;
   bool get authorLab => _authorLock != null;
   void close() {
+    _closed = true;
+    for (final t in _turns.values.where((t) => !t.running)) {
+      t.ledger.close();
+    }
+    _turns.clear();
     _db.dispose();
     _authorLock?.closeSync();
     if (_siteId != null) AuthorSite._held.remove(_siteId);

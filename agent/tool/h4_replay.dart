@@ -33,6 +33,7 @@ Future<void> main() async {
       'version': s.head,
       'start': 5,
       'end': 14,
+      'grants': ['read', 'edit', 'delegate', 'draft'],
       'text': '查证伏笔，写两版',
     });
     await db.author(q);

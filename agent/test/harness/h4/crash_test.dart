@@ -36,7 +36,7 @@ Future<int> child(AuthorSite site, String stage, String operation) async {
     },
   );
   expect(await errors, isEmpty);
-  final retry = stage == 'retry';
+  final retry = stage == 'retry' && operation != 'controls';
   expect(status, retry ? 0 : -9);
   expect(
     await lines,
@@ -68,7 +68,7 @@ void main() {
       if (file.existsSync()) {
         final read = sqlite3.open(file.path, mode: OpenMode.readOnly);
         try {
-          expect(read.userVersion, 5);
+          expect(read.userVersion, 6);
           expect(
             read.select('PRAGMA integrity_check').single.values.first,
             'ok',

@@ -24,6 +24,45 @@ Future<void> main(List<String> args) async {
     site.backup(checkpoint: (_) => die());
     return;
   }
+  if (operation == 'controls') {
+    late SqliteLibrary db;
+    AuthorRequest request(String op, String id) => AuthorRequest.fromJson({
+      'op': op,
+      'id': id,
+      'work': 'work-a',
+      'revision': 7,
+      if (op == 'start') ...{
+        'chapter': 'c2',
+        'version': 'version-5',
+        'start': 2,
+        'end': 11,
+        'text': '先问',
+      } else ...{
+        'root': 'g',
+        'control': 1,
+        'session': 'g',
+        if (op == 'wake') 'text': '保留节奏',
+      },
+    });
+    void interrupt(String marker) {
+      if (marker == 'committed') die();
+    }
+
+    db = site.open(
+      fixture: (j) async {
+        if (stage == 'wake') return {'kind': 'ask', 'text': '要留什么？'};
+        // The first attempt has been reserved but no usage has returned.
+        await db.author(request(stage, 'control'), checkpoint: interrupt);
+        throw StateError('unreachable');
+      },
+    );
+    await db.author(
+      request('start', 'g'),
+      checkpoint: stage == 'start' ? interrupt : null,
+    );
+    await db.author(request('wake', 'control'), checkpoint: interrupt);
+    throw StateError('expected interruption');
+  }
   final store = site.open(
     onOpen: (db) {
       if (stage == 'during') {

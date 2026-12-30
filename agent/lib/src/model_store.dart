@@ -77,7 +77,7 @@ extension ModelStore on SqliteLibrary {
 
   void _installModels(bool upgrading) {
     if (upgrading) _db.execute(_modelSchema);
-    if (_db.userVersion != (authorLab ? 5 : 4) ||
+    if (_db.userVersion != (authorLab ? 6 : 4) ||
         _db
                 .select('SELECT revision FROM model_config WHERE singleton=1')
                 .length !=

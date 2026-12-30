@@ -121,7 +121,7 @@ Future<bool> handleScoped(
         final q = AuthorRequest.fromJson(
           jsonDecode(await utf8.decoder.bind(request).join()),
         );
-        result = {'result': await store.author(q)};
+        result = {'result': await store.author(q, background: true)};
       case ('GET', modelSettingsPath):
         result = store
             .readSettings(SettingsQuery.fromJson(params), service.model)

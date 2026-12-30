@@ -1,0 +1,40 @@
+临时 Chrome CDP · 离线 Flutter Web · 开启辅助功能 · H5_DELAY_MS=1400
+每段为独立页面。POST 后为状态码和从脚本启动起的累计毫秒，包含操作及等待。
+1440×990 选段、双盲读、取消第一支及回答。切换 390×844 再查回答，启动第二次生成。
+OK 当前选段 · 门外响起两短一长。
+POST start 200 10073
+OK 停止调查 d1
+POST cancelChild 200 12080
+OK 已停止调查
+OK 独立结果缺失
+POST wake 200 18715
+OK 已收到补充
+OK 已收到补充
+OK 未采纳
+POST start 200 22400
+OK 未采纳
+首次滚动在交付前读到上一轮“未采纳”，未找到稿 B。下段在同一库重开页面，缩窄后滚动到稿 B。
+OK 当前选段 · 门外响起两短一长。
+OK 未采纳
+OK 稿 B · 授权试稿
+POST register 200 10019
+OK 接受正文
+POST rejectProposal 200 10557
+OK 已拒绝
+OK 已拒绝
+1440×990 整轮停止、在途更正，390×844 复查目标。返回宽屏输入未保存文字，再缩窄。
+OK 当前选段 · 门外响起两短一长。
+POST start 200 10463
+OK 正在处理
+POST stop 200 11016
+OK 已停止
+POST start 200 12615
+OK 停止调查 d1
+POST correct 200 15768
+OK 已答复
+OK 目标 2
+OK 已取消
+OK 目标 2
+OK 有未保存草稿
+OK 主创工作稿" [disabled]
+OK 未保存测试

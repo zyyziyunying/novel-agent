@@ -13,11 +13,21 @@ final class AuthorRequest {
       'enable' || 'disable' => {'epoch'},
       'register' => {'root', 'control', 'round', 'draft'},
       'correct' || 'add' => {'root', 'control', 'text'},
-      'cancel' || 'retry' => {'root', 'control', 'session'},
+      'wake' => {'root', 'control', 'session', 'text'},
+      'cancelChild' => {'root', 'control', 'session', 'run'},
+      'cancel' || 'retry' || 'resume' => {'root', 'control', 'session'},
       'stop' || 'revoke' || 'reselect' => {'root', 'control'},
       _ => throw const FormatException('未知作者操作'),
     };
-    final j = object(raw, {'id', 'work', 'op', 'revision', ...fields});
+    final j = objectWithOptional(
+      raw,
+      {'id', 'work', 'op', 'revision', ...fields},
+      {
+        if (op == 'start') 'observer',
+        if (op == 'add') 'session',
+        if (['start', 'add', 'correct'].contains(op)) 'grants',
+      },
+    );
     for (final key in j.keys) {
       if ({
         'revision',
@@ -28,6 +38,8 @@ final class AuthorRequest {
         'round',
       }.contains(key)) {
         integer(j[key]);
+      } else if (key == 'grants') {
+        uniqueIds(items(j[key], (v) => choice(v, authorGrants)));
       } else if (key == 'text') {
         if (readText(j[key]).length > 1024) throw const FormatException('要求过长');
       } else if (identifier(j[key]).length > 128) {
@@ -43,3 +55,13 @@ final class AuthorRequest {
   String get fingerprint =>
       sha256.convert(utf8.encode(jsonEncode(sortedJson(data)))).toString();
 }
+
+const authorGrants = {
+  'read',
+  'memory',
+  'reference',
+  'share',
+  'delegate',
+  'draft',
+  'edit',
+};

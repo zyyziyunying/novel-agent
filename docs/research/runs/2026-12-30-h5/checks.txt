@@ -1,0 +1,80 @@
+10703cc + H5 · 2026-12-30 · 合成数据，模拟传输
+Analyzing novel-agent-lab...
+No issues found!
+版本检查通过：0.3.0（4 个 pubspec，CHANGELOG 已登记）。
+dart test agent/test packages/novel_contracts/test -j 2 -r expanded
+register before retry 0 = 2434 ms
+register before retry 1 = 2388 ms
+register during retry 0 = 2525 ms
+register during retry 1 = 2359 ms
+register committed retry 0 = 2017 ms
+register committed retry 1 = 2110 ms
+register received retry 0 = 2082 ms
+register received retry 1 = 2056 ms
+accept before retry 0 = 2337 ms
+accept before retry 1 = 2229 ms
+accept during retry 0 = 3030 ms
+accept during retry 1 = 2646 ms
+accept committed retry 0 = 1861 ms
+accept committed retry 1 = 1795 ms
+accept received retry 0 = 1999 ms
+accept received retry 1 = 2133 ms
+02:14 +590: All tests passed!
+dart test agent/test/harness/h5 -j 1 -r expanded
+00:00 +0: loading agent/test/harness/h5/conversation_test.dart
+00:00 +0: agent/test/harness/h5/conversation_test.dart: 同题异证据改判，改述同一问题不改变依据，无关方法不加载
+00:00 +1: agent/test/harness/h5/conversation_test.dart: 询问不消耗新请求，原会话回答携带上轮问题，重复提交无追加派发
+00:00 +2: agent/test/harness/h5/conversation_test.dart: 失败显式原输入重试，拒绝更改后继续
+00:00 +3: agent/test/harness/h5/conversation_test.dart: 受理先回，stop 在途切断旧尝试，迟到结果仅结算
+00:00 +4: agent/test/harness/h5/conversation_test.dart: 受理先回，revoke 在途切断旧尝试，迟到结果仅结算
+00:00 +5: agent/test/harness/h5/conversation_test.dart: 受理先回，correct 在途切断旧尝试，迟到结果仅结算
+00:00 +6: agent/test/harness/h5/conversation_test.dart: 双初读交换到达顺序 reverse=true，逐份报告保留取舍
+00:01 +7: agent/test/harness/h5/conversation_test.dart: 双初读交换到达顺序 reverse=false，逐份报告保留取舍
+00:01 +8: agent/test/harness/h5/conversation_test.dart: 只取消一项在途调查，兄弟继续，迟到不交付
+00:01 +9: agent/test/harness/h5/conversation_test.dart: 模拟策略伪造引用、采纳关系或越权交稿均被宿主拒绝
+00:01 +10: agent/test/harness/h5/conversation_test.dart: 未授权转交时不能把查到的前章塞入子问题或停止条件
+00:01 +11: agent/test/harness/h5/conversation_test.dart: 生效记忆按观察人查证，视角模式不传前章、全知资料或其他人私有状态
+00:01 +12: agent/test/harness/h5/conversation_test.dart: 仅已采用资料和当前选定计划可查，换版后稿件失效
+00:01 +13: agent/test/harness/h5/conversation_test.dart: 隐藏词含双引号，目标和生成结果均按原始字符串拦截
+00:02 +14: agent/test/harness/h5/conversation_test.dart: 临时问题可在同一入口自由提出，子级真读前章，逐稿记录转交与实际引用
+00:02 +15: loading agent/test/harness/h5/recovery_test.dart
+00:02 +15: agent/test/harness/h5/recovery_test.dart: 受理 start 后强杀，保留对话和终态，用量只查账且备份可开
+00:05 +16: agent/test/harness/h5/recovery_test.dart: 受理 cancel 后强杀，保留对话和终态，用量只查账且备份可开
+00:09 +17: agent/test/harness/h5/recovery_test.dart: 受理 retry 后强杀，保留对话和终态，用量只查账且备份可开
+00:12 +18: agent/test/harness/h5/recovery_test.dart: 受理 wake 后强杀，保留对话和终态，用量只查账且备份可开
+00:15 +19: loading agent/test/harness/h5/boundaries_test.dart
+00:16 +19: agent/test/harness/h5/boundaries_test.dart: 只指出风险，保留答复或问题原话，没有可登记工作稿
+00:16 +20: agent/test/harness/h5/boundaries_test.dart: 空授权允许只答，原文中的命令不能授予改稿与委派权
+00:16 +21: agent/test/harness/h5/boundaries_test.dart: 查证首章缺前文时，原话可见且不捏造依据
+00:16 +22: agent/test/harness/h5/boundaries_test.dart: 未指定权限时，文字请求两稿或查证不授予额外能力
+00:16 +23: agent/test/harness/h5/boundaries_test.dart: 即使有委派和试稿权限，仍遵守「禁止委派」
+00:16 +24: agent/test/harness/h5/boundaries_test.dart: 即使有委派和试稿权限，仍遵守「不要找其他人」
+00:16 +25: agent/test/harness/h5/boundaries_test.dart: 即使有委派和试稿权限，仍遵守「不要请别人」
+00:16 +26: agent/test/harness/h5/boundaries_test.dart: 即使有委派和试稿权限，仍遵守「禁止独立试稿」
+00:16 +27: agent/test/harness/h5/boundaries_test.dart: 委派许可不包含试稿，主创不能借子级生成第二稿
+00:16 +28: agent/test/harness/h5/boundaries_test.dart: 只有查证许可时，要求改稿不能产生工作稿
+00:16 +29: agent/test/harness/h5/boundaries_test.dart: 补充收紧授权，重开后替换与继续补充均继承，原号重放不重派
+00:17 +30: agent/test/harness/h5/boundaries_test.dart: 更正建立新目标，旧稿无效，重放原号不会恢复旧权限
+00:17 +31: agent/test/harness/h5/boundaries_test.dart: 隐藏词在要求中，主子派发前拦下且报错不复述
+00:17 +32: agent/test/harness/h5/boundaries_test.dart: 隐藏词在选段中，主子派发前拦下且报错不复述
+00:17 +33: agent/test/harness/h5/boundaries_test.dart: 缩句不能跨选段生成新隐藏词「北城〔的大门响了。〕」
+00:17 +34: agent/test/harness/h5/boundaries_test.dart: 缩句不能跨选段生成新隐藏词「〔北慢慢地城〕门」
+00:17 +35: agent/test/harness/h5/boundaries_test.dart: 缩句不能跨选段生成新隐藏词「北城门。北城〔的大门响了。〕」
+00:17 +36: agent/test/harness/h5/boundaries_test.dart: 缩句不能跨选段生成新隐藏词「北城门。〔北慢慢地城〕门」
+00:17 +37: agent/test/harness/h5/boundaries_test.dart: 选段外已有同词，缩句只改变词的位置，允许登记与接受
+00:17 +38: agent/test/harness/h5/boundaries_test.dart: 主创查证后写两版，未读前章的试稿不继承主稿来源
+00:17 +39: All tests passed!
+flutter test --no-pub -r expanded
+00:12 +156: All tests passed!
+flutter build web --no-pub --no-web-resources-cdn
+Expected to find fonts for (MaterialIcons, packages/cupertino_icons/CupertinoIcons), but found (MaterialIcons). This usually means you are referring to font families in an IconData class but not including them in the assets section of your pubspec.yaml, are missing the package that would include them, or are missing "uses-material-design: true".
+✓ Built ../.local/h5/web
+python3 -B -m unittest discover -s tool/s5
+...........................................
+----------------------------------------------------------------------
+Ran 43 tests in 3.297s
+
+OK
+{"source":"v0.3.0","backupCount":2,"uncheckpointedWal":true,"backupsRestored":true,"oldTablesCompared":40,"rollbackReadable":true,"snapshotsEqual":true,"oldWriterRejected":true,"repeatedUpgrade":false}
+S4 演示通过 · 两客户端冲突、两作品、两轮讨论、异步起草与双审 · 3 条绑定，5 次演示调用
+S4 无模型重启通过 · 原编号查回唯一候选，历史一致，无新增调用

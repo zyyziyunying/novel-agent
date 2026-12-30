@@ -130,28 +130,16 @@ extension AuthorChanges on SqliteLibrary {
     if (digest(_basis(w, s.chapter)) != digest(proof['basis'])) {
       throw _invalidDraft;
     }
-    for (final hit in proof['sources']) {
-      final ref = _one(
-        'SELECT id,head FROM chapters WHERE work=? AND number=?',
-        [w, hit['chapter']],
-      );
-      final String source = hit['version'];
-      if (ref['id'] != hit['id'] ||
-          ref['head'] != source ||
-          hit['chapter'] >= proof['basis']['number']) {
-        throw _invalidDraft;
-      }
-      final text = body(w, hit['id'], source);
-      if (digest(text.substring(hit['start'], hit['end'])) != hit['digest']) {
-        throw _invalidDraft;
-      }
-    }
-    final full = s.replace(proof['fragment']);
-    if (full.trim().isEmpty ||
-        full == s.body ||
-        digest(full) != proof['full']) {
+    final c = _json(run['context']);
+    if (!c['grants'].contains('edit') ||
+        (proof['origin'] != '主创' && !c['grants'].contains('draft')) ||
+        digest(c) != digest({for (final k in c.keys) k: proof[k]})) {
       throw _invalidDraft;
     }
+    final hidden = _concealed(w, proof['basis']['number']);
+    _verifySources(w, proof, hidden);
+    final full = _checkedBody(s, proof['fragment'], hidden);
+    if (digest(full) != proof['full']) throw _invalidDraft;
     return (proof: proof, draft: d, body: full);
   }
 

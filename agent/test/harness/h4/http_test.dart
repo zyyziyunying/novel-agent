@@ -57,6 +57,7 @@ void main() {
         'version': 'version-5',
         'start': 2,
         'end': 11,
+        'grants': ['read', 'edit', 'delegate', 'draft'],
         'text': '查证，写两版',
       };
       expect((await post(a, first, token: 'wrong')).statusCode, 401);
@@ -64,6 +65,15 @@ void main() {
       final starts = await Future.wait([post(a, first), post(b, first)]);
       expect(starts.map((r) => r.statusCode), [200, 200]);
       expect((await post(b, {...first, 'text': '另一稿'})).statusCode, 409);
+      for (
+        var i = 0;
+        i < 500 &&
+            db.authorView(w)['goals'].single['sessions'].single['state'] ==
+                'running';
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       final g = db.authorView(w)['goals'].single;
       expect(g['sessions'].length, 1);
       Json reg(int i) => {
