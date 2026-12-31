@@ -1,0 +1,29 @@
+2026-12-31  openai-h7-fixed-01  基线 1ecda80  第一批离线准备
+计划与模拟均不具备真实派发入口，未读取供应商凭证、查询账户、联网核价或接触已有作品。
+真实输入计数、生成、预热、补跑和费用均为零。第二批自主任务未开始。
+仅使用仓库合成数据。未改工作台、公开契约、旧批次或数据库，未运行 Flutter 测试与构建。
+
+首次问题与处理
+定向 24 项首次运行 23 项通过。预热反例写入布尔值时遇到 Dart 推断的字符串映射，
+在进入缓存检查前被记为 invalidReceipt。模拟回执改为 JSON 编解码后的映射，复测命中 cacheMode。
+首次 Python 复算比较了包含 source=prose 的来源和仅含章节、版本、偏移及 ref 的定位字段。
+独立复算补上已知的正文类型后对照完整来源和原句摘要。未修改冻结报文、费率或测试阈值。
+
+验证结果
+dart format --output=none --set-exit-if-changed 三个新增 Dart 文件   PASS
+dart analyze                                                       PASS  No issues found
+dart run tool/version.dart --check                                 PASS  0.3.0 四个包
+dart test agent/test/harness/h7/fixed_test.dart -j 1 -r expanded    PASS  24 项
+python3 -B -m unittest discover -s tool/s5                          PASS  43 项
+dart run agent/tool/h7_fixed.dart plan 和 mock 管道复算             PASS  与归档一致
+python3 -B docs/research/runs/2026-12-31-h7-fixed-01/verify.py       PASS  两组六帧、24 笔模拟尝试
+单独篡改 F1 第五帧计数摘要和模拟写量后管道复算                        PASS  分别拒绝
+H7.1–H7.5 以及 Sol 自主 02 的计划与结果 SHA256SUMS 和 verify.py       PASS  旧工件未改
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  PASS  1004 项，05:47
+git diff --check、新文件空白、559 个本地链接和新增锚点检查           PASS
+H4 登记与接受中断重放 16 次，最长 2831 ms，原限 5000 ms。
+
+预算复核
+输入按全部写入预留，输出计入推理。单次 61440 微美元，每组六次 368640，合计 737280。
+满输入、满输出、零命中模拟用满 737280 微美元后结束，无追加调用。普通模拟 17650 微美元，
+不代表模型实际用量。身份冲突、计量未知或生成超时测试均保留 61440 微美元并停止。

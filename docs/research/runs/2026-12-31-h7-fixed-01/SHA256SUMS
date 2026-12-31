@@ -1,0 +1,7 @@
+f8bf3280f83bbaacb1ca12db39b9f8f1a34c96dba6d94f10360bc5d7b6e51108  docs/research/runs/2026-12-31-h7-fixed-01/fixed.json
+48ebc538d9aa58c943e8ec355ff505312b9124be468d94c69f768478719d8497  docs/research/runs/2026-12-31-h7-fixed-01/mock.json
+b980312ecc909edde9c29c39cca7d38176761fcfd14a9d69bcdbd6cc9f35ef9e  docs/research/runs/2026-12-31-h7-fixed-01/verify.py
+f9abae9f130814799c6cb5ac9958598b9ddc773e1e6cdadd86d1a069f88a106e  docs/research/runs/2026-12-31-h7-fixed-01/checks.txt
+8c4ea882697747b62db17adb82e1396bd7c1df8a3ce2451c00ebd8bec4be6db5  agent/tool/h7_fixed.dart
+7241f57623b84ce2a56444e0bb738bd33ac5087b91d33180669f5e984787e2c3  agent/tool/h7_fixed_mock.dart
+9aabf9dfcb0e85f5344ddafb2839637169c3ecb8d1ea848bbc00986b817551db  agent/test/harness/h7/fixed_test.dart

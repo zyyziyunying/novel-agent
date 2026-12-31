@@ -1,0 +1,339 @@
+{
+  "batch": "openai-h7-fixed-01",
+  "base": "1ecda80",
+  "mode": "offline-preflight",
+  "authorized": false,
+  "fixture": {
+    "chapters": 100,
+    "turns": 20,
+    "position": "first",
+    "probe": "literal",
+    "source": {
+      "chapter": 2,
+      "version": "v2",
+      "start": 192,
+      "end": 639,
+      "ref": "e1"
+    },
+    "pinSha256": "3ac8b8a93773e54c24f147c2dc33e2bd07e3c4847befbfbc8e0d3806c6bf933d"
+  },
+  "model": "gpt-6.2-sol",
+  "effort": "high",
+  "tier": "default",
+  "store": false,
+  "endpoint": "https://api.openai.com/v1/responses",
+  "countEndpoint": "https://api.openai.com/v1/responses/input_tokens",
+  "ratesTenthsMicroUsd": {
+    "input": 20,
+    "cached": 1,
+    "cacheWrite": 25,
+    "output": 100
+  },
+  "countMicroUsd": 0,
+  "preflight": {
+    "separateApproval": true,
+    "verifyWithinSeconds": 600,
+    "require": [
+      "model",
+      "rates",
+      "freeCount",
+      "noExtras",
+      "balance",
+      "monthlyLimit"
+    ],
+    "onFailure": "stop-no-resume",
+    "onUnknownGeneration": "hold-full-reserve"
+  },
+  "inputPerCall": 16384,
+  "outputPerCall": 2048,
+  "localUtf16Limit": 16384,
+  "maxCounts": 12,
+  "maxGenerations": 12,
+  "reserveMicroUsd": 61440,
+  "armMicroUsd": 368640,
+  "maxMicroUsd": 737280,
+  "countSeconds": 15,
+  "generationSeconds": 45,
+  "batchSeconds": 780,
+  "maxTools": 0,
+  "maxChildren": 0,
+  "writesToWork": false,
+  "retries": 0,
+  "fallback": false,
+  "dispatch": "frozen-leader-no-action",
+  "rule": "closed-reads-1",
+  "cache": {
+    "mode": "explicit",
+    "ttl": "30m",
+    "prewarm": false,
+    "groups": [
+      1,
+      3,
+      7
+    ],
+    "taskHead": true
+  },
+  "connection": {
+    "scope": "serial-per-arm",
+    "idleSeconds": 15,
+    "maxConnectionsPerHost": 1
+  },
+  "arms": [
+    {
+      "id": "F0",
+      "partition": "novel-h7-fixed-01-F0-sol",
+      "compress": false,
+      "frames": [
+        {
+          "frame": 1,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2
+          ],
+          "commonBytes": 0,
+          "markedBytes": 3124,
+          "projectionUnits": 3341,
+          "generationUnits": 3387,
+          "generationBytes": 4699,
+          "countSha256": "64d529f59a686ca17508f215f9dd32194d985f0f5e0c8b4db4cd02c319069e72",
+          "generationSha256": "20d0cf84a9cae95465790b476185a78dd33e1905b9b07de97e0a30ada28bd059",
+          "projectionSha256": "724c77e95d486ac06c91c1bc5639dcb24e3f85882116f4caed8a8fc7c3d3ebd6"
+        },
+        {
+          "frame": 2,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2
+          ],
+          "commonBytes": 3153,
+          "markedBytes": 3124,
+          "projectionUnits": 5853,
+          "generationUnits": 5899,
+          "generationBytes": 10917,
+          "countSha256": "df6515cbd0c3719a9f889a22d56c87cfa4a6593a747f8e515137552da84a4160",
+          "generationSha256": "794116b7d75605e8517b0803dc5fffbb1bd9f8ea83dff9bf735739c004d4104d",
+          "projectionSha256": "e89f35efefe0434dbce154bdd014f89615271decee7fb78fbf6b6f365c7076de"
+        },
+        {
+          "frame": 3,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 9367,
+          "markedBytes": 15637,
+          "projectionUnits": 8442,
+          "generationUnits": 8488,
+          "generationBytes": 17212,
+          "countSha256": "da973148686b8f6529348274ee7c47c89a0afd72689f7ff9c5484f99bef57603",
+          "generationSha256": "a5b74b57c90c5f2e3a43b0b6bb6158e548d085feabf26be91a8a03c8352cabdf",
+          "projectionSha256": "47f470313906a98891b51e9009697a54c2aa25d444fbbf87cf527949afa280ae"
+        },
+        {
+          "frame": 4,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 15666,
+          "markedBytes": 15637,
+          "projectionUnits": 10954,
+          "generationUnits": 11000,
+          "generationBytes": 23430,
+          "countSha256": "6efb617587d9c12625dca9e7b71b1d7c7f62a1c27f9c47633b206909dfa56b5a",
+          "generationSha256": "46895a088f5ef0a0fda04cb3d526cb5c05e14c1116b8a45bdd6a5c68deb978d2",
+          "projectionSha256": "44830816e7c89eaefa1015c4458340184dc429bd8aecb02e9d2356f4ceec6594"
+        },
+        {
+          "frame": 5,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 21884,
+          "markedBytes": 15637,
+          "projectionUnits": 13466,
+          "generationUnits": 13512,
+          "generationBytes": 29648,
+          "countSha256": "f68f9353287a6882786ed00182d560c3dbc39ed9286d0850677452b44d40fc27",
+          "generationSha256": "662e0e6b924aa448c2652df96db8aec41502821682f1d508b9408f4354974e23",
+          "projectionSha256": "a42265ba4e2951612ae3cbab12ff4ab5880bc310d71caeae794df95a22751288"
+        },
+        {
+          "frame": 6,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 28102,
+          "markedBytes": 15637,
+          "projectionUnits": 15978,
+          "generationUnits": 16024,
+          "generationBytes": 35866,
+          "countSha256": "55b6d45697d87384067f8900c2844df2020b1a222f989b69203c7a2793f14b01",
+          "generationSha256": "015d955403b9a2db3eda350b1fc22cd83c238b3f9d957ca399884ce3279ae8ab",
+          "projectionSha256": "478f565e1b5249087f8f02e85669d324f81c0e9c7c17006ef2260bfab8479262"
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "partition": "novel-h7-fixed-01-F1-sol",
+      "compress": true,
+      "frames": [
+        {
+          "frame": 1,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2
+          ],
+          "commonBytes": 0,
+          "markedBytes": 3124,
+          "projectionUnits": 3341,
+          "generationUnits": 3387,
+          "generationBytes": 4699,
+          "countSha256": "64d529f59a686ca17508f215f9dd32194d985f0f5e0c8b4db4cd02c319069e72",
+          "generationSha256": "790f4d0f26b3a2ba0df5aaf761761350cee469158e1cdc5af4a5cec6376bf328",
+          "projectionSha256": "724c77e95d486ac06c91c1bc5639dcb24e3f85882116f4caed8a8fc7c3d3ebd6"
+        },
+        {
+          "frame": 2,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2
+          ],
+          "commonBytes": 3153,
+          "markedBytes": 3124,
+          "projectionUnits": 5853,
+          "generationUnits": 5899,
+          "generationBytes": 10917,
+          "countSha256": "df6515cbd0c3719a9f889a22d56c87cfa4a6593a747f8e515137552da84a4160",
+          "generationSha256": "458c6727ca6ed7b16d6a306b05e25ca3add4097e75d70f2b833428be642645a9",
+          "projectionSha256": "e89f35efefe0434dbce154bdd014f89615271decee7fb78fbf6b6f365c7076de"
+        },
+        {
+          "frame": 3,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 9367,
+          "markedBytes": 15637,
+          "projectionUnits": 8442,
+          "generationUnits": 8488,
+          "generationBytes": 17212,
+          "countSha256": "da973148686b8f6529348274ee7c47c89a0afd72689f7ff9c5484f99bef57603",
+          "generationSha256": "df54c33b6af0a2a37a90cd5f1488cc7b35e00715ec2f0c399efbe983a7ccc293",
+          "projectionSha256": "47f470313906a98891b51e9009697a54c2aa25d444fbbf87cf527949afa280ae"
+        },
+        {
+          "frame": 4,
+          "segment": 0,
+          "ranges": [],
+          "marks": [
+            1,
+            2,
+            4
+          ],
+          "commonBytes": 15666,
+          "markedBytes": 15637,
+          "projectionUnits": 10954,
+          "generationUnits": 11000,
+          "generationBytes": 23430,
+          "countSha256": "6efb617587d9c12625dca9e7b71b1d7c7f62a1c27f9c47633b206909dfa56b5a",
+          "generationSha256": "b9773c998d3df2ef1413c976160fea8821dfd343801cd27cfa6924aca8536821",
+          "projectionSha256": "44830816e7c89eaefa1015c4458340184dc429bd8aecb02e9d2356f4ceec6594"
+        },
+        {
+          "frame": 5,
+          "segment": 1,
+          "ranges": [
+            [
+              2,
+              3
+            ]
+          ],
+          "marks": [
+            1,
+            2,
+            5
+          ],
+          "commonBytes": 3163,
+          "markedBytes": 16012,
+          "projectionUnits": 8817,
+          "generationUnits": 8863,
+          "generationBytes": 17587,
+          "countSha256": "be8aff39bd8adb137562b074a4bb5e4351f3c709756a32abb9c3bef39e97ce57",
+          "generationSha256": "dcefde49a01dda414d5205e27b62c23dd63a61e9365417d67d31bd299cca9084",
+          "projectionSha256": "60c5966df48597a88ab51bbe668fb125a0e9af5f474beb87704bfc016b838348"
+        },
+        {
+          "frame": 6,
+          "segment": 1,
+          "ranges": [
+            [
+              2,
+              3
+            ]
+          ],
+          "marks": [
+            1,
+            2,
+            5
+          ],
+          "commonBytes": 16041,
+          "markedBytes": 16012,
+          "projectionUnits": 11329,
+          "generationUnits": 11375,
+          "generationBytes": 23805,
+          "countSha256": "53dc0244bb7015701a0cf65b101ad74ccbfd58f63a11c94298d711425cb2c974",
+          "generationSha256": "7fc9d097e975dd09200a4ed3931442afb100459ec7158aace97548dc2e28a497",
+          "projectionSha256": "0310f3d3d061b2d8d486c609bfe7c6c71a363020c61c65d5ab2db64a45fe3e9a"
+        }
+      ]
+    }
+  ],
+  "sources": {
+    "pubspec.lock": "a3ca224d059af4a0aa4e5deb043f79e03def0428fd6ae4ef48c233220eea7ddb",
+    "docs/research/runs/2026-12-31-h75/cases.json": "1827a3b700d9651e9cb7825a8b2eae5a3f6c4b95bf4533bab7b6df141c91b533",
+    "docs/research/runs/2026-12-31-h75/matrix.jsonl": "366370d271421a33177b47082d2aa3834a8266c44254b514c9bb267767512b85",
+    "docs/research/runs/2026-12-31-h75/verify.py": "83c4ef9501594ee47b6e45c287e95720b69b33015a28c0812b71d6955d4c9fa0",
+    "docs/research/runs/2026-12-31-h72/template.json": "9c769ec2be8c72d5de1473393225c866f5835aa09845cff7658038a461de5b02",
+    "agent/tool/h7_baseline.dart": "8fd7bcc136edf3539abb9adb305fb2f1983245f3042578fc2488e061957a9e74",
+    "agent/tool/h7_bounded.dart": "59897cefbf6efa678713baf580c06c858427e7e85f50c461b4fac0a9b938d998",
+    "agent/tool/h7_acceptance.dart": "e68624166dff1015bcf060544066ca7b936967bf4e6857ea30a366e4673ac691",
+    "agent/tool/h7_fixed.dart": "8c4ea882697747b62db17adb82e1396bd7c1df8a3ce2451c00ebd8bec4be6db5",
+    "agent/tool/h7_fixed_mock.dart": "7241f57623b84ce2a56444e0bb738bd33ac5087b91d33180669f5e984787e2c3",
+    "agent/lib/src/openai_responses.dart": "fcc36e1780c0e0f40ee385cfa02f5241f634c27fe94355d1530a8b74563914d2",
+    "agent/lib/src/openai_context.dart": "a99f9d9b628f6ded0f7f01e592c81203536af91e0ce7541c9849e14a65207fe0",
+    "agent/lib/src/openai_decision.dart": "0a610300615b24fe0bc852e4db7a34a48ded0c280a8aa224fe4c8b6a480ccae9",
+    "agent/lib/src/harness/bounded_context.dart": "41298f6ca987c0037510b9991954916c3f498d964ec267101cdb0deb7e320ca5",
+    "agent/lib/src/harness/context_fold.dart": "1c7b57ec9c3647b7db8b3eca35a8f27ca8bdfe4bceb34ad9a07dfc9e6dc47c33",
+    "agent/lib/src/harness/context_wire.dart": "abb6a1139f963f88ee8846590b711386b6c49ec22d270351ed77b7be79e14c42",
+    "agent/lib/src/harness/materials.dart": "8dfa22b8a2c1555b4fe6fd5e18b215b44e72fd9acb013e09ce169181d2ee856e",
+    "agent/lib/src/harness/protocol.dart": "ad5d672f4846b87a5eb951dbf82078c25eb4a10c3ae40d9eb13c797a3b35d4e7"
+  }
+}
