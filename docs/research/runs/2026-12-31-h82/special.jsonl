@@ -1,0 +1,12 @@
+{"id":"E01","cursor":80,"latest":"舟78","old":"foreignLocation","duplicate":"noProgress","reread":{"attempts":0,"units":0},"folded":76}
+{"id":"E02","dependencies":20,"folded":16,"reason":"evidenceGap"}
+{"id":"E03","at":70,"hiddenFrom":11,"pin":{"chapter":2,"version":"v2","start":192,"end":639,"source":"prose"},"source":"974814d628830457255f597429ad52c0ad385c86d6f278e64aedb380c9127524","proof":"425a016fb640b4016ca60502d0d4b75fff290cf6b45dd0bbf8f3962cab736168","dependencies":80,"calls":80,"total":810818,"peak":13107,"reread":{"attempts":1,"units":447},"sqliteUs":758}
+{"id":"E04","kept":["e2","e3","e4"],"folded":18,"reread":{"attempts":0,"units":0}}
+{"id":"E05","changed":[1,2,6,8,13,15,20,22,27,29,34,36],"answer":"林舟只听船夫提过陈默的名字。安九改口说，信还没有拆。","folded":27}
+{"id":"E06","before":"ask","after":"answer","term":"空05","until":99}
+{"id":"E07","reason":"draft_conflict","next":"staleProjection","reread":{"attempts":1,"units":0}}
+{"id":"E08","revoked":"staleProjection","narrowed":"staleProjection","disputedFact":"draft_conflict","costs":[{"attempts":1,"units":0},{"attempts":1,"units":0},{"attempts":1,"units":0}]}
+{"id":"E09","partial":"invalidReport","borrowed":"evidenceGap","uses":[{"run":"r2","adopt":false,"reason":"不采纳删名"},{"run":"r1","adopt":true,"reason":"允许听说"}],"owners":["r2","r1"]}
+{"id":"E10","before":"staleProjection","calls":0,"late":"staleProjection"}
+{"id":"E11","reason":"inputLimit","units":21770,"calls":0,"required":20}
+{"id":"E12","limits":["rereadLimit","rereadLimit","rereadLimit"],"duplicate":"invalidReread","foreign":"invalidReread","costs":[{"attempts":0,"units":0},{"attempts":1,"units":447},{"attempts":2,"units":894},{"attempts":2,"units":447},{"attempts":1,"units":0}]}
