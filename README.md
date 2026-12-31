@@ -18,6 +18,8 @@
 
 [H7.5 端到端验收与退出](docs/research/2026-12-31-h75-acceptance.md)汇总《渡口来信》11 条分支和 108 组长轨迹。用 `python3 -B docs/research/runs/2026-12-31-h75/verify.py` 离线复算。用 `dart run agent/test/harness/h7/ferry.dart` 重跑合成事务，或用 `dart run agent/tool/h7_acceptance.dart` 重新测量规模矩阵。
 
+[H7 固定轨迹 01](docs/research/2026-12-31-h7-fixed-01.md)的离线入口与一次性真实执行入口分开。[第一批实测已通过验收](docs/research/2026-12-31-h7-fixed-01-results.md)，可用 `python3 -B docs/research/runs/2026-12-31-h7-fixed-01-results/verify.py` 只读复算。在根目录运行 `dart run agent/tool/h7_fixed.dart plan` 重建清单，`dart run agent/tool/h7_fixed.dart mock` 演练模拟回执，或用 `python3 -B docs/research/runs/2026-12-31-h7-fixed-01/verify.py` 独立复核两组六帧报文和预算。
+
 <a id="h4-合成工作台"></a>
 
 ## H5 合成工作台
