@@ -1,0 +1,183 @@
+{
+  "batch": "openai-cache-sol-fixed-01",
+  "manifest": "f8b33bde8bb6b923b3c7df24fdac80f9645a6023c3c72fefdf41719acac089a0",
+  "complete": false,
+  "stopped": "invalid",
+  "counts": 4,
+  "generations": 4,
+  "knownMicroUsd": 7779,
+  "heldMicroUsd": 30720,
+  "arms": {
+    "C": {
+      "wallMs": null,
+      "calls": [
+        {
+          "index": 1,
+          "countMs": 2401,
+          "counted": 1430,
+          "countStatus": "ok",
+          "generateMs": 4206,
+          "status": "ok",
+          "mode": "explicit",
+          "input": 1430,
+          "read": 0,
+          "write": 1399,
+          "output": 184,
+          "reasoning": 77,
+          "microUsd": 5400,
+          "netTenthMicroUsd": -6995
+        },
+        {
+          "index": 2,
+          "countMs": 1083,
+          "counted": 1519,
+          "countStatus": "ok",
+          "generateMs": 3055,
+          "status": "ok",
+          "mode": "explicit",
+          "input": 1519,
+          "read": 1399,
+          "write": 89,
+          "output": 125,
+          "reasoning": 41,
+          "microUsd": 1675,
+          "netTenthMicroUsd": 26136
+        },
+        {
+          "index": 3,
+          "countMs": 1207,
+          "counted": 1608,
+          "countStatus": "ok",
+          "generateMs": 1895,
+          "status": "ok",
+          "mode": "explicit",
+          "input": 1608,
+          "read": 1488,
+          "write": 89,
+          "output": 27,
+          "reasoning": 0,
+          "microUsd": 704,
+          "netTenthMicroUsd": 27827
+        },
+        {
+          "index": 4,
+          "countMs": 1632,
+          "counted": 1763,
+          "countStatus": "ok",
+          "generateMs": 5019,
+          "status": "invalid",
+          "mode": null,
+          "heldMicroUsd": 30720
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1430,
+          "output": 184,
+          "reasoning": 77,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1399,
+          "ordinary": 31,
+          "inputTenthMicroUsd": 35595,
+          "netSavingTenthMicroUsd": -6995,
+          "totalMicroUsd": 5400,
+          "countMs": 2401,
+          "generateMs": 4206
+        },
+        "followups": {
+          "calls": 3,
+          "metered": 2,
+          "failures": 1,
+          "heldMicroUsd": 30720,
+          "input": 3127,
+          "output": 152,
+          "reasoning": 41,
+          "cachedRequests": 2,
+          "cacheRead": 2887,
+          "cacheWrite": 178,
+          "ordinary": 62,
+          "inputTenthMicroUsd": 8577,
+          "netSavingTenthMicroUsd": 53963,
+          "totalMicroUsd": 2379,
+          "countMs": 3922,
+          "generateMs": 9969
+        },
+        "all": {
+          "calls": 4,
+          "metered": 3,
+          "failures": 1,
+          "heldMicroUsd": 30720,
+          "input": 4557,
+          "output": 336,
+          "reasoning": 118,
+          "cachedRequests": 2,
+          "cacheRead": 2887,
+          "cacheWrite": 1577,
+          "ordinary": 93,
+          "inputTenthMicroUsd": 44172,
+          "netSavingTenthMicroUsd": 46968,
+          "totalMicroUsd": 7779,
+          "countMs": 6323,
+          "generateMs": 14175
+        }
+      }
+    },
+    "A": {
+      "wallMs": null,
+      "calls": [],
+      "metrics": {
+        "initial": null,
+        "followups": null,
+        "all": {
+          "calls": 0,
+          "metered": 0,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": null,
+          "output": null,
+          "reasoning": null,
+          "cachedRequests": null,
+          "cacheRead": null,
+          "cacheWrite": null,
+          "ordinary": null,
+          "inputTenthMicroUsd": null,
+          "netSavingTenthMicroUsd": null,
+          "totalMicroUsd": 0,
+          "countMs": 0,
+          "generateMs": 0
+        }
+      }
+    },
+    "B": {
+      "wallMs": null,
+      "calls": [],
+      "metrics": {
+        "initial": null,
+        "followups": null,
+        "all": {
+          "calls": 0,
+          "metered": 0,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": null,
+          "output": null,
+          "reasoning": null,
+          "cachedRequests": null,
+          "cacheRead": null,
+          "cacheWrite": null,
+          "ordinary": null,
+          "inputTenthMicroUsd": null,
+          "netSavingTenthMicroUsd": null,
+          "totalMicroUsd": 0,
+          "countMs": 0,
+          "generateMs": 0
+        }
+      }
+    }
+  }
+}

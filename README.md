@@ -45,11 +45,15 @@ python3 -B docs/research/runs/2026-12-30-h6/verify.py
 
 [第一批真实验证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)已验收并提交为 `1d7cbff`，第二批暂缓。[第三、四批原试验](docs/research/2026-12-30-openai-l1-pair-preflight.md)未完成。[截断复盘和新版对照](docs/research/2026-12-30-openai-l1-pair-v2.md)已完成[真实双初读与基线归档](docs/research/2026-12-30-openai-l1-pair-v2-results.md)，阶段验收已获作者确认并提交为 `6b0ec02`。
 
-[上下文管理与缓存离线对照](docs/research/2026-12-30-context-offline.md)只用公开合成题，对比默认快照与逐事件消息。[三模板补充对照](docs/research/2026-12-30-context-abc.md)另测显式缓存断点，C 仅在离线模拟回调内组装。以下命令在当前仓库根目录离线运行，无需密钥。最后一条需本机已有解盲后的 V2 账本，只读复算。
+[上下文管理与缓存离线对照](docs/research/2026-12-30-context-offline.md)只用公开合成题，对比默认快照与逐事件消息。[三模板补充对照](docs/research/2026-12-30-context-abc.md)另测显式缓存断点。对应冻结指纹请在 `2074283` 核对。新[Sol 三模板准备与安全审查](docs/research/2026-12-30-cache-preflight.md)已将三个模板的正式报文接入独立批次账本，默认不发送。[固定轨迹第一批](docs/research/2026-12-30-cache-fixed-01.md)已在 C 第四次生成时停止，01 仅保留查账和清单复核，查账使用 `cache-fixed-inspect`。[异常复盘与固定轨迹 02](docs/research/2026-12-30-cache-fixed-02.md)完成后，[02 实测](docs/research/2026-12-30-cache-fixed-02-results.md)在 A 首轮缓存回执校验时停止，已有账本只读复核使用 `cache-fixed02-inspect`。01 至 03 的派发均已退役。[03 回执兼容与固定轨迹](docs/research/2026-12-30-cache-fixed-03.md)获单独授权，[03 实测](docs/research/2026-12-30-cache-fixed-03-results.md)在 C 第二轮生成握手失败后停批。已有账本只读复核使用 `cache-fixed03-inspect`。[04 连接复用与 C 五轮方案](docs/research/2026-12-30-cache-fixed-04.md)经单独授权完成[04 实测](docs/research/2026-12-31-cache-fixed-04-results.md)，已有账本只读复核使用 `cache-fixed04-inspect`。自主委派暂缓。以下命令在当前仓库根目录离线运行，无需密钥。最后一条需本机已有解盲后的 V2 账本，只读复算。
 
 ```sh
 dart agent/tool/context_lab.dart
 dart agent/tool/context_abc.dart
+dart agent/tool/openai_l1.dart cache-fixed04-plan | python3 -B docs/research/runs/2026-12-30-cache-fixed-04/verify.py
+dart agent/tool/openai_l1.dart cache-fixed04-mock | python3 -B docs/research/runs/2026-12-30-cache-fixed-04/verify.py
+python3 -B docs/research/runs/2026-12-30-cache-fixed-03-results/verify.py
+python3 -B docs/research/runs/2026-12-31-cache-fixed-04-results/verify.py
 dart test agent/test/l1 -j 1
 dart agent/tool/openai_l1.dart pair-v2-metrics | python3 -B docs/research/runs/2026-12-30-context-offline/verify_metrics.py
 ```
@@ -61,7 +65,7 @@ dart agent/tool/openai_l1.dart pair-v2-plan | python3 -B docs/research/runs/2026
 dart agent/tool/openai_l1.dart pair-v2-mock | python3 -B docs/research/runs/2026-12-30-openai-l1-pair-v2/verify.py
 ```
 
-无参仍列第一批计划，旧 `execute` 和 `pair-execute` 已关闭，`inspect` 和 `pair-inspect` 分别只读第一批和旧双初读账本。`mock` 仍可模拟 H6 公开六题。第一批的[源码指纹与复算](docs/research/2026-12-30-openai-l1-preflight.md#离线复核)请在 `1d7cbff` 上执行。新清单与新账本独立，不改变工作台。
+无参仍列第一批计划，旧 `execute`、`pair-execute` 和 `pair-v2-execute` 已关闭，`inspect` 和 `pair-inspect` 分别只读第一批和旧双初读账本。`mock` 仍可模拟 H6 公开六题。第一批的[源码指纹与复算](docs/research/2026-12-30-openai-l1-preflight.md#离线复核)请在 `1d7cbff` 上执行。新清单与新账本独立，不改变工作台。
 
 ## OpenAI 同题短测
 

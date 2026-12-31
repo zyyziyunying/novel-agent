@@ -1,0 +1,955 @@
+{
+  "batch": "openai-cache-sol-fixed-03",
+  "manifest": "d447632e7251fd17e09cb93adb894e77c34b877d2d00dc41e8314fe44c55fcf9",
+  "complete": false,
+  "stopped": "handshake",
+  "counts": 12,
+  "generations": 12,
+  "knownMicroUsd": 58213,
+  "heldMicroUsd": 30720,
+  "arms": {
+    "A": {
+      "wallMs": 24053,
+      "calls": [
+        {
+          "index": 1,
+          "countMs": 1422,
+          "counted": 1426,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 8,
+              "writing": 453,
+              "awaitingHeaders": 459,
+              "readingBody": 1411,
+              "decodingUtf8": 1418,
+              "decodingJson": 1419,
+              "validatingEnvelope": 1419,
+              "validatingCount": 1421,
+              "complete": 1422
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 7,
+              "writing": 446,
+              "awaitingHeaders": 447,
+              "readingBody": 3965,
+              "decodingUtf8": 4084,
+              "decodingJson": 4084,
+              "validatingEnvelope": 4085,
+              "validatingIdentity": 4085,
+              "metering": 4085,
+              "validatingCache": 4086,
+              "parsingDecision": 4086,
+              "complete": 4087
+            },
+            "receivedBytes": 16205,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 4087,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1426,
+          "read": 0,
+          "write": 1423,
+          "output": 150,
+          "reasoning": 45,
+          "microUsd": 5064,
+          "netTenthMicroUsd": -7115
+        },
+        {
+          "index": 2,
+          "countMs": 906,
+          "counted": 1504,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 5,
+              "writing": 471,
+              "awaitingHeaders": 472,
+              "readingBody": 901,
+              "decodingUtf8": 905,
+              "decodingJson": 905,
+              "validatingEnvelope": 905,
+              "validatingCount": 906,
+              "complete": 906
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 8,
+              "writing": 538,
+              "awaitingHeaders": 539,
+              "readingBody": 4323,
+              "decodingUtf8": 4384,
+              "decodingJson": 4385,
+              "validatingEnvelope": 4385,
+              "validatingIdentity": 4386,
+              "metering": 4386,
+              "validatingCache": 4386,
+              "parsingDecision": 4386,
+              "complete": 4387
+            },
+            "receivedBytes": 16251,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 4387,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1504,
+          "read": 0,
+          "write": 1501,
+          "output": 166,
+          "reasoning": 42,
+          "microUsd": 5419,
+          "netTenthMicroUsd": -7505
+        },
+        {
+          "index": 3,
+          "countMs": 1007,
+          "counted": 1582,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 11,
+              "writing": 446,
+              "awaitingHeaders": 447,
+              "readingBody": 951,
+              "decodingUtf8": 1006,
+              "decodingJson": 1006,
+              "validatingEnvelope": 1006,
+              "validatingCount": 1007,
+              "complete": 1007
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 12,
+              "writing": 728,
+              "awaitingHeaders": 728,
+              "readingBody": 2717,
+              "decodingUtf8": 2733,
+              "decodingJson": 2733,
+              "validatingEnvelope": 2734,
+              "validatingIdentity": 2734,
+              "metering": 2734,
+              "validatingCache": 2735,
+              "parsingDecision": 2735,
+              "complete": 2735
+            },
+            "receivedBytes": 12692,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 2735,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1582,
+          "read": 0,
+          "write": 1579,
+          "output": 26,
+          "reasoning": 0,
+          "microUsd": 4214,
+          "netTenthMicroUsd": -7895
+        },
+        {
+          "index": 4,
+          "countMs": 2019,
+          "counted": 1725,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 13,
+              "writing": 1538,
+              "awaitingHeaders": 1539,
+              "readingBody": 2011,
+              "decodingUtf8": 2018,
+              "decodingJson": 2018,
+              "validatingEnvelope": 2018,
+              "validatingCount": 2019,
+              "complete": 2019
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 14,
+              "writing": 439,
+              "awaitingHeaders": 440,
+              "readingBody": 1955,
+              "decodingUtf8": 1978,
+              "decodingJson": 1978,
+              "validatingEnvelope": 1978,
+              "validatingIdentity": 1978,
+              "metering": 1978,
+              "validatingCache": 1979,
+              "parsingDecision": 1979,
+              "complete": 1979
+            },
+            "receivedBytes": 12688,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 1979,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1725,
+          "read": 0,
+          "write": 1722,
+          "output": 27,
+          "reasoning": 0,
+          "microUsd": 4581,
+          "netTenthMicroUsd": -8610
+        },
+        {
+          "index": 5,
+          "countMs": 1052,
+          "counted": 1867,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 15,
+              "writing": 586,
+              "awaitingHeaders": 587,
+              "readingBody": 1042,
+              "decodingUtf8": 1051,
+              "decodingJson": 1051,
+              "validatingEnvelope": 1051,
+              "validatingCount": 1051,
+              "complete": 1052
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 16,
+              "writing": 530,
+              "awaitingHeaders": 531,
+              "readingBody": 4370,
+              "decodingUtf8": 4389,
+              "decodingJson": 4389,
+              "validatingEnvelope": 4389,
+              "validatingIdentity": 4390,
+              "metering": 4390,
+              "validatingCache": 4391,
+              "parsingDecision": 4391,
+              "complete": 4392
+            },
+            "receivedBytes": 13445,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 4392,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1867,
+          "read": 0,
+          "write": 1864,
+          "output": 241,
+          "reasoning": 0,
+          "microUsd": 7076,
+          "netTenthMicroUsd": -9320
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1426,
+          "output": 150,
+          "reasoning": 45,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1423,
+          "ordinary": 3,
+          "inputTenthMicroUsd": 35635,
+          "netSavingTenthMicroUsd": -7115,
+          "totalMicroUsd": 5064,
+          "countMs": 1422,
+          "generateMs": 4087
+        },
+        "followups": {
+          "calls": 4,
+          "metered": 4,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 6678,
+          "output": 460,
+          "reasoning": 42,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 6666,
+          "ordinary": 12,
+          "inputTenthMicroUsd": 166890,
+          "netSavingTenthMicroUsd": -33330,
+          "totalMicroUsd": 21290,
+          "countMs": 4984,
+          "generateMs": 13493
+        },
+        "all": {
+          "calls": 5,
+          "metered": 5,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 8104,
+          "output": 610,
+          "reasoning": 87,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 8089,
+          "ordinary": 15,
+          "inputTenthMicroUsd": 202525,
+          "netSavingTenthMicroUsd": -40445,
+          "totalMicroUsd": 26354,
+          "countMs": 6406,
+          "generateMs": 17580
+        }
+      }
+    },
+    "B": {
+      "wallMs": 23566,
+      "calls": [
+        {
+          "index": 1,
+          "countMs": 1324,
+          "counted": 1430,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 17,
+              "writing": 798,
+              "awaitingHeaders": 798,
+              "readingBody": 1315,
+              "decodingUtf8": 1323,
+              "decodingJson": 1323,
+              "validatingEnvelope": 1324,
+              "validatingCount": 1324,
+              "complete": 1324
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 16,
+              "writing": 798,
+              "awaitingHeaders": 798,
+              "readingBody": 4205,
+              "decodingUtf8": 5615,
+              "decodingJson": 5615,
+              "validatingEnvelope": 5615,
+              "validatingIdentity": 5616,
+              "metering": 5616,
+              "validatingCache": 5616,
+              "parsingDecision": 5617,
+              "complete": 5617
+            },
+            "receivedBytes": 16857,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 5617,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1430,
+          "read": 0,
+          "write": 1427,
+          "output": 177,
+          "reasoning": 83,
+          "microUsd": 5344,
+          "netTenthMicroUsd": -7135
+        },
+        {
+          "index": 2,
+          "countMs": 908,
+          "counted": 1519,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 20,
+              "writing": 445,
+              "awaitingHeaders": 446,
+              "readingBody": 898,
+              "decodingUtf8": 908,
+              "decodingJson": 908,
+              "validatingEnvelope": 908,
+              "validatingCount": 908,
+              "complete": 908
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 19,
+              "writing": 452,
+              "awaitingHeaders": 453,
+              "readingBody": 2791,
+              "decodingUtf8": 2921,
+              "decodingJson": 2921,
+              "validatingEnvelope": 2921,
+              "validatingIdentity": 2922,
+              "metering": 2922,
+              "validatingCache": 2923,
+              "parsingDecision": 2923,
+              "complete": 2923
+            },
+            "receivedBytes": 16295,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 2923,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1519,
+          "read": 0,
+          "write": 1516,
+          "output": 129,
+          "reasoning": 41,
+          "microUsd": 5086,
+          "netTenthMicroUsd": -7580
+        },
+        {
+          "index": 3,
+          "countMs": 883,
+          "counted": 1608,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 23,
+              "writing": 472,
+              "awaitingHeaders": 472,
+              "readingBody": 871,
+              "decodingUtf8": 883,
+              "decodingJson": 883,
+              "validatingEnvelope": 883,
+              "validatingCount": 883,
+              "complete": 883
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 20,
+              "writing": 535,
+              "awaitingHeaders": 536,
+              "readingBody": 2115,
+              "decodingUtf8": 2342,
+              "decodingJson": 2342,
+              "validatingEnvelope": 2342,
+              "validatingIdentity": 2343,
+              "metering": 2343,
+              "validatingCache": 2343,
+              "parsingDecision": 2343,
+              "complete": 2343
+            },
+            "receivedBytes": 12692,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 2344,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1608,
+          "read": 0,
+          "write": 1605,
+          "output": 26,
+          "reasoning": 0,
+          "microUsd": 4279,
+          "netTenthMicroUsd": -8025
+        },
+        {
+          "index": 4,
+          "countMs": 1062,
+          "counted": 1763,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 24,
+              "writing": 431,
+              "awaitingHeaders": 432,
+              "readingBody": 1049,
+              "decodingUtf8": 1061,
+              "decodingJson": 1061,
+              "validatingEnvelope": 1061,
+              "validatingCount": 1062,
+              "complete": 1062
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 22,
+              "writing": 606,
+              "awaitingHeaders": 607,
+              "readingBody": 2128,
+              "decodingUtf8": 2141,
+              "decodingJson": 2141,
+              "validatingEnvelope": 2141,
+              "validatingIdentity": 2141,
+              "metering": 2141,
+              "validatingCache": 2142,
+              "parsingDecision": 2142,
+              "complete": 2142
+            },
+            "receivedBytes": 12688,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 2142,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1763,
+          "read": 0,
+          "write": 1760,
+          "output": 27,
+          "reasoning": 0,
+          "microUsd": 4676,
+          "netTenthMicroUsd": -8800
+        },
+        {
+          "index": 5,
+          "countMs": 951,
+          "counted": 1918,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 24,
+              "writing": 452,
+              "awaitingHeaders": 453,
+              "readingBody": 936,
+              "decodingUtf8": 950,
+              "decodingJson": 950,
+              "validatingEnvelope": 950,
+              "validatingCount": 950,
+              "complete": 951
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 25,
+              "writing": 457,
+              "awaitingHeaders": 459,
+              "readingBody": 5223,
+              "decodingUtf8": 5312,
+              "decodingJson": 5312,
+              "validatingEnvelope": 5313,
+              "validatingIdentity": 5314,
+              "metering": 5314,
+              "validatingCache": 5314,
+              "parsingDecision": 5314,
+              "complete": 5315
+            },
+            "receivedBytes": 17191,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 5315,
+          "status": "ok",
+          "mode": null,
+          "cacheVerdict": "requestDefault",
+          "cacheEvidence": {
+            "options": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1918,
+          "read": 0,
+          "write": 1915,
+          "output": 314,
+          "reasoning": 43,
+          "microUsd": 7934,
+          "netTenthMicroUsd": -9575
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1430,
+          "output": 177,
+          "reasoning": 83,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1427,
+          "ordinary": 3,
+          "inputTenthMicroUsd": 35735,
+          "netSavingTenthMicroUsd": -7135,
+          "totalMicroUsd": 5344,
+          "countMs": 1324,
+          "generateMs": 5617
+        },
+        "followups": {
+          "calls": 4,
+          "metered": 4,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 6808,
+          "output": 496,
+          "reasoning": 84,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 6796,
+          "ordinary": 12,
+          "inputTenthMicroUsd": 170140,
+          "netSavingTenthMicroUsd": -33980,
+          "totalMicroUsd": 21975,
+          "countMs": 3804,
+          "generateMs": 12724
+        },
+        "all": {
+          "calls": 5,
+          "metered": 5,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 8238,
+          "output": 673,
+          "reasoning": 167,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 8223,
+          "ordinary": 15,
+          "inputTenthMicroUsd": 205875,
+          "netSavingTenthMicroUsd": -41115,
+          "totalMicroUsd": 27319,
+          "countMs": 5128,
+          "generateMs": 18341
+        }
+      }
+    },
+    "C": {
+      "wallMs": null,
+      "calls": [
+        {
+          "index": 1,
+          "countMs": 964,
+          "counted": 1430,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 26,
+              "writing": 525,
+              "awaitingHeaders": 526,
+              "readingBody": 949,
+              "decodingUtf8": 963,
+              "decodingJson": 963,
+              "validatingEnvelope": 963,
+              "validatingCount": 964,
+              "complete": 964
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 29,
+              "writing": 858,
+              "awaitingHeaders": 859,
+              "readingBody": 3269,
+              "decodingUtf8": 3288,
+              "decodingJson": 3288,
+              "validatingEnvelope": 3289,
+              "validatingIdentity": 3289,
+              "metering": 3289,
+              "validatingCache": 3289,
+              "parsingDecision": 3290,
+              "complete": 3290
+            },
+            "receivedBytes": 13067,
+            "http": 200,
+            "fault": null
+          },
+          "generateMs": 3290,
+          "status": "ok",
+          "mode": "explicit",
+          "cacheVerdict": "confirmed",
+          "cacheEvidence": {
+            "options": "object",
+            "mode": "explicit",
+            "ttl": "30m",
+            "comparison": "absent",
+            "prewarm": "absent",
+            "writeDetails": "matched"
+          },
+          "completion": {
+            "status": "completed",
+            "reason": "absent",
+            "errorPresent": false
+          },
+          "input": 1430,
+          "read": 0,
+          "write": 1399,
+          "output": 98,
+          "reasoning": 0,
+          "microUsd": 4540,
+          "netTenthMicroUsd": -6995
+        },
+        {
+          "index": 2,
+          "countMs": 1212,
+          "counted": 1519,
+          "countStatus": "ok",
+          "countTrace": {
+            "phase": "complete",
+            "atMs": {
+              "reserved": 0,
+              "opening": 30,
+              "writing": 478,
+              "awaitingHeaders": 479,
+              "readingBody": 1196,
+              "decodingUtf8": 1211,
+              "decodingJson": 1211,
+              "validatingEnvelope": 1211,
+              "validatingCount": 1212,
+              "complete": 1212
+            },
+            "receivedBytes": 63,
+            "http": 200,
+            "fault": null
+          },
+          "generationTrace": {
+            "phase": "opening",
+            "atMs": {
+              "reserved": 0,
+              "opening": 29
+            },
+            "receivedBytes": 0,
+            "http": null,
+            "fault": "handshake"
+          },
+          "generateMs": 5042,
+          "status": "handshake",
+          "mode": null,
+          "cacheVerdict": null,
+          "cacheEvidence": null,
+          "completion": null,
+          "heldMicroUsd": 30720
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1430,
+          "output": 98,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1399,
+          "ordinary": 31,
+          "inputTenthMicroUsd": 35595,
+          "netSavingTenthMicroUsd": -6995,
+          "totalMicroUsd": 4540,
+          "countMs": 964,
+          "generateMs": 3290
+        },
+        "followups": {
+          "calls": 1,
+          "metered": 0,
+          "failures": 1,
+          "heldMicroUsd": 30720,
+          "input": null,
+          "output": null,
+          "reasoning": null,
+          "cachedRequests": null,
+          "cacheRead": null,
+          "cacheWrite": null,
+          "ordinary": null,
+          "inputTenthMicroUsd": null,
+          "netSavingTenthMicroUsd": null,
+          "totalMicroUsd": 0,
+          "countMs": 1212,
+          "generateMs": 5042
+        },
+        "all": {
+          "calls": 2,
+          "metered": 1,
+          "failures": 1,
+          "heldMicroUsd": 30720,
+          "input": 1430,
+          "output": 98,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1399,
+          "ordinary": 31,
+          "inputTenthMicroUsd": 35595,
+          "netSavingTenthMicroUsd": -6995,
+          "totalMicroUsd": 4540,
+          "countMs": 2176,
+          "generateMs": 8332
+        }
+      }
+    }
+  }
+}

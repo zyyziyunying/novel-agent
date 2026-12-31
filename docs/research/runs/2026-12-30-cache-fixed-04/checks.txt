@@ -1,0 +1,15 @@
+2026-12-30  Sol 固定轨迹 04 仅 C，离线复盘与回归。Dart 3.13.7，OpenSSL 3.6.4。
+dart analyze                                                           PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 4 -r expanded      PASS  887
+dart test agent/test/l1 -j 1 -r expanded                                PASS  171（已包含在全量中）
+其中 connection_test.dart HTTPS 回环                                    PASS  7
+  C 共 10 笔请求，服务端持久时 1 条连接，逐次关闭时 10 条，三模板模拟隔离时每组 1 条。
+  不信任证书、显式配置拒绝、C2 生成握手失败及挂起均停止。挂起后子进程刷新结果并以 1 退出，对端观察到断开。
+  C2 故障仅收到计数、生成、计数。已知 2200、未决 30720 微美元，均为模拟金额。
+python3 -B -m unittest discover -s tool/s5                              PASS  43
+dart run tool/version.dart --check                                      PASS  0.3.0
+cache-fixed04-plan / cache-fixed04-mock | verify.py                     PASS  5 对冻结报文，153600 微美元
+  计数与 03 C 摘要相同。HTTP 回环逐笔比对，生成替回原分区后与 03 C 的五帧摘要相同。
+cache-fixed-inspect / cache-fixed02-inspect / cache-fixed03-inspect      PASS  只读输出逐字节一致，原账本及锁指纹不变
+pair-v2-metrics | verify_metrics.py                                     PASS  V2 已解盲基线一致
+自主委派清单仅更新公共源码指纹。未认领任何真实批次、未读取真实凭证、未查账户或调用供应商、未运行 Flutter UI 测试。

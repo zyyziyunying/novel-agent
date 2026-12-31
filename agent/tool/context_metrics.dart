@@ -188,3 +188,30 @@ Json pairUsageSummary(Json report) {
     'groups': groups,
   };
 }
+
+// Post-unblinding only. The first generation in each isolated reader is
+// its own initial request. Do not combine fixed probes with free decisions.
+Json cacheUsageSummary(List<Json> rows, List<Json> tasks, List outcomes) {
+  final summaries = <String, Json>{};
+  for (final (i, t) in tasks.indexed) {
+    final outcome = outcomes.elementAtOrNull(i);
+    final runs = <String, _Series>{};
+    final verdicts = <String, int>{};
+    final all = _Series();
+    for (final r in rows.where((r) => r['root'] == t['id'])) {
+      all.add(r);
+      if (r['cacheVerdict'] case final String verdict) {
+        verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
+      }
+      (runs[r['run']] ??= _Series()).add(r);
+    }
+    summaries[t['arm']] = {
+      'wallMs': outcome?['totalMs'],
+      'firstResultMs': outcome?['firstResultMs'],
+      if (verdicts.isNotEmpty) 'cacheVerdicts': verdicts,
+      'combined': all.json,
+      'sessions': runs.map((id, s) => MapEntry(id, s.json)),
+    };
+  }
+  return summaries;
+}

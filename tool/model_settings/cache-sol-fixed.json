@@ -1,0 +1,236 @@
+{
+  "task": {
+    "goal": "请做双盲读，分开带回两位读者最先注意的原句和反应，再说你会采纳什么、为什么。不要改稿。",
+    "canEdit": false,
+    "collaboration": {
+      "kind": "delegate",
+      "modes": [
+        "fresh"
+      ],
+      "spawn": [
+        "key",
+        "mode",
+        "question",
+        "purpose",
+        "deliverable",
+        "until",
+        "stop",
+        "refs"
+      ],
+      "deliverables": [
+        "observation"
+      ],
+      "cancel": [
+        "key",
+        "run"
+      ],
+      "wait": [
+        "key",
+        "run"
+      ]
+    },
+    "target": 1,
+    "permission": 1,
+    "policy": "h1-v1",
+    "selection": {
+      "chapter": "excerpt",
+      "version": "v2",
+      "start": 6,
+      "end": 37,
+      "text": "每晚收摊，阿秀都把最后一碗面倒进河里。今夜，碗里多了一双筷子。"
+    },
+    "until": 2,
+    "tools": [
+      {
+        "name": "selection",
+        "args": {},
+        "effect": "localRead"
+      },
+      {
+        "name": "read",
+        "args": {
+          "chapter": "integer",
+          "version": "string",
+          "start": "integer",
+          "end": "integer"
+        },
+        "effect": "localRead"
+      },
+      {
+        "name": "search",
+        "args": {
+          "query": "string"
+        },
+        "effect": "localRead"
+      },
+      {
+        "name": "skill",
+        "args": {
+          "id": "string",
+          "version": "string",
+          "digest": "string"
+        },
+        "effect": "localRead"
+      }
+    ],
+    "catalog": [],
+    "skills": [
+      {
+        "id": "有限视角",
+        "version": "1",
+        "digest": "c7f4cc9b27eb21bf20d86aea4f44ccd91da87ad11cc0182f89baa90dcc60036c",
+        "use": "检查人物是否越界知情",
+        "requires": "观察者与叙事时点",
+        "view": "author"
+      },
+      {
+        "id": "伏笔回收",
+        "version": "1",
+        "digest": "0f46dea707b2e9b5beeac44137f36573ccee027874d922dfa4138902a4f08738",
+        "use": "核对线索是否提前泄底",
+        "requires": "前文原句与当前选段",
+        "view": "author",
+        "suggested": "search"
+      }
+    ],
+    "history": [],
+    "remaining": {
+      "decisions": 10,
+      "readUnitsPerQuery": 4096,
+      "tools": 8,
+      "children": 2
+    }
+  },
+  "events": [
+    {
+      "decision": {
+        "kind": "delegate",
+        "name": "spawn",
+        "args": {
+          "key": "independent-0",
+          "mode": "fresh",
+          "question": "最先注意到什么？",
+          "purpose": "提供独立视角",
+          "deliverable": "observation",
+          "until": 2,
+          "stop": "只交一份",
+          "refs": []
+        }
+      },
+      "observation": {
+        "turn": 1,
+        "attempt": 1,
+        "run": "r1"
+      }
+    },
+    {
+      "decision": {
+        "kind": "delegate",
+        "name": "spawn",
+        "args": {
+          "key": "independent-1",
+          "mode": "fresh",
+          "question": "最先注意到什么？",
+          "purpose": "提供独立视角",
+          "deliverable": "observation",
+          "until": 2,
+          "stop": "只交一份",
+          "refs": []
+        }
+      },
+      "observation": {
+        "turn": 1,
+        "attempt": 1,
+        "run": "r2"
+      }
+    },
+    {
+      "decision": {
+        "kind": "delegate",
+        "name": "wait",
+        "args": {
+          "key": "collect-0",
+          "run": "r1"
+        }
+      },
+      "observation": {
+        "run": "r1",
+        "prompted": false,
+        "report": {
+          "kind": "observation",
+          "text": "“每晚收摊”让我想到某种重复了多年的约定。",
+          "evidence": [
+            {
+              "chapter": "excerpt",
+              "version": "v2",
+              "start": 6,
+              "end": 37,
+              "text": "每晚收摊，阿秀都把最后一碗面倒进河里。今夜，碗里多了一双筷子。",
+              "ref": "r1/e1"
+            }
+          ],
+          "counterEvidence": [],
+          "coverage": [],
+          "gaps": []
+        }
+      }
+    },
+    {
+      "decision": {
+        "kind": "delegate",
+        "name": "wait",
+        "args": {
+          "key": "collect-1",
+          "run": "r2"
+        }
+      },
+      "observation": {
+        "run": "r2",
+        "prompted": false,
+        "report": {
+          "kind": "observation",
+          "text": "“多了一双筷子”让我怀疑今晚有人要来赴约。",
+          "evidence": [
+            {
+              "chapter": "excerpt",
+              "version": "v2",
+              "start": 6,
+              "end": 37,
+              "text": "每晚收摊，阿秀都把最后一碗面倒进河里。今夜，碗里多了一双筷子。",
+              "ref": "r2/e1"
+            }
+          ],
+          "counterEvidence": [],
+          "coverage": [],
+          "gaps": []
+        }
+      }
+    }
+  ],
+  "remaining": [
+    {
+      "decisions": 8,
+      "readUnitsPerQuery": 4096,
+      "tools": 7,
+      "children": 1
+    },
+    {
+      "decisions": 5,
+      "readUnitsPerQuery": 4096,
+      "tools": 5,
+      "children": 0
+    },
+    {
+      "decisions": 3,
+      "readUnitsPerQuery": 4096,
+      "tools": 3,
+      "children": 0
+    },
+    {
+      "decisions": 2,
+      "readUnitsPerQuery": 4096,
+      "tools": 2,
+      "children": 0
+    }
+  ]
+}

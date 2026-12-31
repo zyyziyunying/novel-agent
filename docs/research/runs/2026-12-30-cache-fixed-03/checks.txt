@@ -1,0 +1,12 @@
+2026-12-30  A/B 隐式回执兼容、C 显式强校验、固定轨迹 03 仅离线准备
+dart analyze                                                          PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 4 -r expanded     PASS  880
+dart test agent/test/l1 -j 1 -r expanded                               PASS  164 (包含在 880 项中，新增 28 项)
+python3 -B -m unittest discover -s tool/s5                             PASS  43
+dart run tool/version.dart --check                                     PASS  0.3.0
+cache-fixed03-plan / cache-fixed03-mock | verify.py                    PASS  15 对模拟请求，对应 02 的计数摘要不变，独立生成分区，460800 微美元限额
+合成缺省配置和 02 A1 脱敏用量的 HTTP 回环                              PASS  5004 微美元，完整演练，未将缺省标成明确确认
+读账重验、敏感字段、冲突、写量、强杀、超时、旧命令退役                     PASS
+cache-fixed-inspect / cache-fixed02-inspect                             PASS  原始账本与认领锁指纹不变，复读输出逐字节相同
+pair-v2-metrics | verify_metrics.py                                    PASS  已解盲基线一致
+第二批自主委派只覆盖既有离线回归，无真实认领。未调用供应商、未查账户、未使用真实密钥或作者作品，未运行 Flutter UI 测试。

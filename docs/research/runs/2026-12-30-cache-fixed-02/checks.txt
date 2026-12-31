@@ -1,0 +1,14 @@
+2026-12-30  第四次生成中断离线复盘与固定轨迹 02
+dart analyze                                                            PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 4 -r expanded       PASS  852
+dart test agent/test/l1 -j 1 -r expanded                                 PASS  136 (included above)
+dart test agent/test/l1/{cache_trial,transport}_test.dart -j 1            PASS  43 (18 既有，25 新增，强化截断字节断言后重跑)
+python3 -B -m unittest discover -s tool/s5                                PASS  43
+dart run tool/version.dart --check                                       PASS  0.3.0
+cache-fixed02-plan / cache-fixed02-mock | verify.py                       PASS  15 对，460800 微美元上限
+cache-free-plan / cache-free-mock | verify.py                             PASS  仅共享代码离线回归，未启动真实自主委派
+cache-fixed-inspect                                                      PASS  原始 01 账本与锁指纹相同，改造前后复读输出逐字节一致
+pair-v2-metrics | verify_metrics.py                                       PASS  历史双初读基线一致
+本地回环断连，第四次生成未收到响应头                                      PASS  awaitingHeaders / httpProtocol，模拟预留 30720 微美元
+回环超时、正文损坏、身份、计量、缓存策略、动作错误及强杀后只读核验         PASS
+未访问供应商、账户、密钥、作者库或工作台。真实计数、生成、预热、重试均为 0。未运行 Flutter UI 测试。

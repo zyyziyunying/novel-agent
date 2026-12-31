@@ -6,6 +6,10 @@
 
 ### 小说版 Codex 隔离原型
 
+- [固定轨迹 04](docs/research/2026-12-30-cache-fixed-04.md)仅保留 C 的五帧真实候选清单。新增串行连接复用、脱敏连接观测、握手超时退出和 HTTPS 回环验证。03 派发退役，历史清单与账本继续只读。[04 实测](docs/research/2026-12-31-cache-fixed-04-results.md)已验收。
+- [固定轨迹 03](docs/research/2026-12-30-cache-fixed-03.md)将 A/B 缺省配置与服务端明确确认分开核账，C 保留严格校验。新增脱敏诊断、读账重验和独立清单。02 派发退役，历史结果只读。
+- [固定轨迹 02 离线准备](docs/research/2026-12-30-cache-fixed-02.md)新增脱敏异常分类和传输阶段记录。保留 01 未决账本及只读入口，关闭其派发。新清单隔离认领、缓存分区与报文摘要。
+- [Sol 上下文对照准备](docs/research/2026-12-30-cache-preflight.md)新增固定轨迹与自主委派两份清单、逐请求报文字节校验、独立认领、回执核账和三方匿名视图。历史双初读 V2 派发退役，保留只读入口。[第一批固定轨迹](docs/research/2026-12-30-cache-fixed-01.md)在 C 第四次生成无回执时停止。
 - [上下文离线对照](docs/research/2026-12-30-context-offline.md)支持按当前授权拆分固定任务、历史事件与最新额度，检查同轨迹语义和消息边界。增加解盲后的 L1 双初读 V2 账本只读汇总。另在离线回调中[对照显式缓存断点](docs/research/2026-12-30-context-abc.md)。候选模板仅在模拟中可选，未改变默认请求、作品存储或工作台。
 - [L1 双初读](docs/research/2026-12-30-openai-l1-pair-preflight.md) 新增同一模型的委派权限对照、分组限额、独立证据与取舍核对、匿名换位。[新版](docs/research/2026-12-30-openai-l1-pair-v2.md)区分响应终止原因，缩短模型侧运行编号，统一输出与计费上限。旧批次只读。
 - [OpenAI L1 主创决策](docs/research/2026-12-30-openai-l1-preflight.md) 新增按权限生成的决策结构、父子共享计量和终止封存，支持公开题离线演练、匿名换位与独立复算。已完成[首批真实查证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)。

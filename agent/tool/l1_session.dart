@@ -99,7 +99,12 @@ Future<Json> _batch(
   Reply? reply,
   int? port,
   int? timeoutMs,
+  SecurityContext? loopbackTls,
 }) async {
+  _require(
+    loopbackTls == null || (book.mock && port != null && reply == null),
+    'mode',
+  );
   _require(
     book.mock == (reply != null || port != null) &&
         (book.mock || timeoutMs == null),
@@ -109,14 +114,23 @@ Future<Json> _batch(
   int now() => watch.elapsedMilliseconds;
   for (final t in book.plan['tasks']) {
     if (book.stopped) break;
-    final session = _Session(book, t, now, key, reply, port, timeoutMs);
+    final session = _Session(
+      book,
+      t,
+      now,
+      key,
+      reply,
+      port,
+      timeoutMs,
+      loopbackTls,
+    );
     try {
       await session.run();
     } on Object catch (e) {
       book.halt(e is Denied ? e.reason : 'session');
     }
   }
-  return _Book.read(book.base, book.mock, pair: book.pair);
+  return _Book.read(book.base, book.mock, pair: book.pair, cache: book.cache);
 }
 
 final class _Session {
@@ -128,6 +142,7 @@ final class _Session {
     this.reply,
     this.port,
     this.testMs,
+    this.loopbackTls,
   ) : start = now(),
       writer = OpenAiWriter.values.singleWhere((m) => m.id == task['model']);
   final _Book book;
@@ -136,6 +151,7 @@ final class _Session {
   final int Function() now;
   final int start;
   final int? port, testMs;
+  final SecurityContext? loopbackTls;
   final String key;
   final Reply? reply;
   late final RunLedger ledger;
@@ -145,12 +161,31 @@ final class _Session {
   final active = <String>{};
   final shutdown = Completer<void>();
   final clients = <HttpClient>{};
+  // Only fixed, strictly serial frames share a client. Never pool across
+  // tasks, credentials, independent readers or live / rehearsal boundaries.
+  HttpClient? serialClient;
+  int? lastLocalPort;
+  bool opened = false;
+
+  HttpClient newClient() {
+    final client = HttpClient(context: loopbackTls)
+      ..autoUncompress = false
+      ..findProxy = (_) => 'DIRECT';
+    clients.add(client);
+    return client;
+  }
+
+  void discard(HttpClient client) {
+    if (identical(client, serialClient)) serialClient = null;
+    if (clients.remove(client)) client.close(force: true);
+  }
+
   void freeze() {
     if (closed) return;
     closed = true;
     shutdown.complete();
     for (final client in clients.toList()) {
-      client.close(force: true);
+      discard(client);
     }
   }
 
@@ -177,47 +212,97 @@ final class _Session {
     int end,
     String run,
     Json receipt,
+    _Transport trace,
   ) async {
+    if (book.cache != null) {
+      final row = book.rows.last;
+      _require(
+        row['wireSha256'] == _wireHash(body) &&
+            row['run'] == run &&
+            row['kind'] == (count ? 'count' : 'generate'),
+        'wire',
+      );
+    }
     final source = reply;
     if (source != null) {
+      trace.enter(_Phase.fixture);
       return source(count, jsonDecode(jsonEncode(body)), book.rows.length);
     }
     final uri = Uri.parse(count ? '$_endpoint/input_tokens' : _endpoint);
     final url = port == null
         ? uri
-        : Uri(scheme: 'http', host: '127.0.0.1', port: port, path: uri.path);
-    final client = HttpClient()
-      ..autoUncompress = false
-      ..findProxy = (_) => 'DIRECT';
-    clients.add(client);
+        : Uri(
+            scheme: loopbackTls == null ? 'http' : 'https',
+            host: '127.0.0.1',
+            port: port,
+            path: uri.path,
+          );
+    final policy = book.plan['connectionPolicy'] as Json?;
+    final client = policy == null
+        ? newClient()
+        : serialClient ??= (newClient()
+            ..maxConnectionsPerHost = policy['maxConnectionsPerHost']
+            ..idleTimeout = Duration(seconds: policy['idleSeconds']));
+    var reusable = false;
     final timeout = Timer(
       Duration(milliseconds: left(end)),
-      () => client.close(force: true),
+      () => discard(client),
     );
     try {
+      trace.enter(_Phase.opening, persist: true);
+      guard(run, end);
       final req = await client.postUrl(url);
+      if (policy != null) {
+        // Only compare in memory. This is a continuity signal, not proof
+        // of a TLS session, a successful handshake count or a cache hit.
+        final local = req.connectionInfo?.localPort;
+        trace.link = local == null
+            ? 'unknown'
+            : !opened
+            ? 'first'
+            : lastLocalPort == null
+            ? 'unknown'
+            : local == lastLocalPort
+            ? 'same'
+            : 'changed';
+        lastLocalPort = local;
+        opened = true;
+      }
+      trace.enter(_Phase.writing);
       guard(run, end);
       req.followRedirects = false;
-      req.persistentConnection = false;
+      req.persistentConnection = policy != null;
       req.headers.contentType = ContentType.json;
       req.headers.set('accept-encoding', 'identity');
       req.headers.set('authorization', 'Bearer $key');
       final bytes = utf8.encode(jsonEncode(body));
       req.contentLength = bytes.length;
       req.add(bytes);
+      trace.enter(_Phase.awaitingHeaders, persist: true);
+      guard(run, end);
       final res = await req.close();
+      if (policy != null) trace.peerPersistent = res.persistentConnection;
+      trace.status = res.statusCode;
       receipt['http'] = res.statusCode;
+      trace.enter(_Phase.readingBody, persist: true);
       _require(res.statusCode == 200, 'http');
       final buffer = BytesBuilder(copy: false);
       await for (final chunk in res) {
         _require(buffer.length + chunk.length <= 1048576, 'oversize');
         buffer.add(chunk);
+        trace.bytes = buffer.length;
       }
-      return jsonDecode(utf8.decode(buffer.takeBytes())) as Json;
+      trace.enter(_Phase.decodingUtf8);
+      final text = utf8.decode(buffer.takeBytes());
+      trace.enter(_Phase.decodingJson);
+      final decoded = jsonDecode(text);
+      trace.enter(_Phase.validatingEnvelope);
+      _require(decoded is Json, 'envelope');
+      reusable = policy != null && res.persistentConnection;
+      return decoded as Json;
     } finally {
       timeout.cancel();
-      clients.remove(client);
-      client.close(force: true);
+      if (!reusable) discard(client);
     }
   }
 
@@ -240,15 +325,17 @@ final class _Session {
     guard(run, end);
     final row = book.start(task, run, id, body, count: count);
     final receipt = <String, dynamic>{};
+    final trace = _Transport(book, row, () => now() - began);
     var state = 'invalid';
     try {
       guard(run, end);
       final raw = await Future.any<Json>([
-        send(body, count, end, run, receipt),
+        send(body, count, end, run, receipt, trace),
         shutdown.future.then<Json>((_) => throw const Denied('closed')),
       ]).timeout(Duration(milliseconds: left(end)));
       guard(run, end);
       if (count) {
+        trace.enter(_Phase.validatingCount);
         final n = raw['input_tokens'];
         _require(
           raw['object'] == 'response.input_tokens' &&
@@ -261,6 +348,7 @@ final class _Session {
         receipt['inputTokens'] = n;
       } else {
         // Store only allowlisted response metadata, never partial text.
+        trace.enter(_Phase.validatingIdentity);
         receipt['completion'] = completionMetadata(raw);
         final responseId = raw['id'];
         final u = raw['usage'];
@@ -293,12 +381,18 @@ final class _Session {
         );
         receipt['responseId'] = responseId;
         receipt['inputTokens'] = counted;
+        trace.enter(_Phase.metering);
         final usage = writer.meter(u, counted, book.outputLimit);
         receipt['usage'] = usage;
         ledger.settle(run, id, {
           'inputTokens': usage['input'],
           'outputTokens': usage['output'],
         });
+        if (book.cache != null) {
+          trace.enter(_Phase.validatingCache);
+          _cacheReceipt(raw, receipt, task['arm']);
+        }
+        trace.enter(_Phase.parsingDecision);
         receipt['atOutputLimit'] = usage['output'] == book.outputLimit;
         final decision = parseDecisionResponse(
           raw,
@@ -315,18 +409,20 @@ final class _Session {
       state = 'ok';
       return receipt;
     } on Object catch (e) {
-      state = e is Denied
-          ? e.reason
-          : e is TimeoutException
-          ? 'timeout'
-          : 'invalid';
+      state = trace.fail(e);
       throw Denied(state);
     } finally {
       if (!closed) {
         if (left(end) <= 0 || state == 'timeout') {
+          // Keep only local transport observations on timeout. An unverified
+          // generation remains fully reserved, including after a late reply.
           receipt.clear();
-          state = 'timeout';
+          if (trace.status != null) receipt['http'] = trace.status;
+          state = trace.fail(const Denied('timeout'));
         }
+        if (state == 'ok') trace.enter(_Phase.complete);
+        trace.sealed = true;
+        if (book.cache != null) row['transport'] = trace.snapshot;
         row.addAll({...receipt, 'state': state, 'elapsedMs': now() - began});
         if (state != 'ok') book.halt(state);
         book.save();
@@ -380,14 +476,16 @@ final class _Session {
           : null;
       final split = book.plan['template'] == eventTemplate;
       _require(!split || book.mock, 'mode');
-      final body = decisionInput(
-        writer,
-        input,
-        child: child,
-        pair: book.pair,
-        layout: split ? ContextLayout.events : ContextLayout.snapshot,
-      );
-      if (book.mock) {
+      final body = book.cache != null
+          ? _cacheCount(task, input, child)
+          : decisionInput(
+              writer,
+              input,
+              child: child,
+              pair: book.pair,
+              layout: split ? ContextLayout.events : ContextLayout.snapshot,
+            );
+      if (book.mock && book.cache == null) {
         _require(
           digest(simulationProjection(body)) == digest(input),
           'projection',
@@ -398,7 +496,11 @@ final class _Session {
         id,
         [body],
         book.outputLimit,
-        binding: {'model': writer.id, 'template': book.plan['template']},
+        binding: {
+          'model': writer.id,
+          'template': book.plan['template'],
+          if (book.cache != null) ..._wireSeal(body, task['arm'], task['id']),
+        },
       );
       final counted = await call(run, id, input, body);
       guard(run, deadline);
@@ -406,7 +508,9 @@ final class _Session {
         run,
         id,
         input,
-        generationBody(body, book.outputLimit),
+        book.cache != null
+            ? _cacheGeneration(body, task['arm'], task['id'])
+            : generationBody(body, book.outputLimit),
         counted: counted['inputTokens'],
         names: names,
       );
@@ -489,6 +593,10 @@ final class _Session {
       ),
     );
     try {
+      if (book.cache == 'fixed' || book.cache == 'abc') {
+        await fixedReplay();
+        return;
+      }
       final team = Delegation(
         leader: h,
         ledger: ledger,

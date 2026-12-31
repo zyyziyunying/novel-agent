@@ -1,0 +1,12 @@
+2026-12-30  Sol A/B/C 真实对照准备  代码基线 2074283
+dart analyze                                                        PASS  No issues found
+dart test agent/test packages/novel_contracts/test -j 4 -r expanded   PASS  827
+dart test agent/test/l1 -j 1 -r expanded                             PASS  111 (included above, 18 new)
+python3 -B -m unittest discover -s tool/s5                           PASS  43
+dart run tool/version.dart --check                                   PASS  0.3.0
+cache-fixed-plan / cache-fixed-mock | verify.py                       PASS  15 pairs, 460800 microUSD limit
+cache-free-plan / cache-free-mock | verify.py                         PASS  27 pairs, 829440 microUSD limit
+pair-v2-metrics | verify_metrics.py                                   PASS  与已解盲历史基线匹配
+HTTP loopback                                                        PASS  两批计数与生成原始字节、预留及认领，拒绝 307
+故障注入                                                             PASS  权限票据、错批、时效、超额计数、计量不符、缓存策略不符、缺失字段、重复响应、强杀、符号链接、复读篡改
+未运行工作台 UI 测试。未使用作者库。未查询账户、使用真实密钥、调用供应商计数、预热、生成或重试。

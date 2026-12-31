@@ -27,6 +27,7 @@ final class _Book {
         for (final (i, t) in (plan['tasks'] as List).indexed)
           if (i.isEven) t['case']: coin != (i ~/ 2).isEven,
       },
+      if (cache == 'free') 'reviewOrder': [0, 1, 2]..shuffle(Random.secure()),
       'attempts': <Json>[],
       'outcomes': <Json>[],
       'stopped': null,
@@ -38,8 +39,10 @@ final class _Book {
   late final Json data;
   bool get mock => plan['mode'] == 'mock';
   int get outputLimit => plan['outputPerCall'] as int;
-  bool get pair => plan['batch'] == (mock ? _pairMock : _pair);
-  String get path => '${base.path}/${_name(mock, pair)}';
+  String? get cache => plan['track'];
+  bool get pair => cache != null || plan['batch'] == (mock ? _pairMock : _pair);
+  String get path =>
+      '${base.path}/${cache == null ? _name(mock, pair) : _cacheName(cache!, mock)}';
   static String _name(bool mock, bool pair) =>
       pair ? (mock ? _pairMock : _pair) : (mock ? 'l1-public' : _pilot);
   List<Json> get rows => data['attempts'];
@@ -91,7 +94,12 @@ final class _Book {
       _require(
         prior['state'] == 'ok' &&
             prior['inputTokens'] <= _input &&
-            digest(generationBody(prior['body'], outputLimit)) == digest(body),
+            prior['root'] == task['id'] &&
+            prior['run'] == run &&
+            (cache == null
+                ? digest(generationBody(prior['body'], outputLimit)) ==
+                      digest(body)
+                : prior['seal']['generationSha256'] == _wireHash(body)),
         'countMismatch',
       );
     }
@@ -121,6 +129,20 @@ final class _Book {
       'body': body,
       'hash': digest(body),
     };
+    if (cache != null) {
+      row.addAll({
+        'transport': _Transport(this, row, () => 0).snapshot,
+        'arm': task['arm'],
+        'manifest': digest(plan),
+        'wireSha256': _wireHash(body),
+        'seal': count
+            ? _wireSeal(body, task['arm'], task['id'])
+            : rows.singleWhere(
+                (r) => r['key'] == key && r['kind'] == 'count',
+              )['seal'],
+      });
+      _verifyCacheRows(plan, [...rows, row]);
+    }
     rows.add(row);
     save();
     return row;
@@ -131,9 +153,25 @@ final class _Book {
     bool mock, {
     bool pair = false,
     bool archivedPair = false,
+    String? fixedArchive,
+    String? cache,
   }) {
     _require(!archivedPair || (pair && !mock), 'mode');
-    final name = archivedPair ? _pairV1 : _name(mock, pair);
+    _require(
+      fixedArchive == null ||
+          (const {'01', '02', '03'}.contains(fixedArchive) &&
+              !mock &&
+              cache == 'fixed' &&
+              !archivedPair),
+      'mode',
+    );
+    final name = fixedArchive != null
+        ? 'openai-cache-sol-fixed-$fixedArchive'
+        : cache != null
+        ? _cacheName(cache, mock)
+        : archivedPair
+        ? _pairV1
+        : _name(mock, pair);
     _require(
       base.resolveSymbolicLinksSync() == base.absolute.path,
       'directory',
@@ -148,12 +186,55 @@ final class _Book {
           approvalId(plan) == data['approvalId'] &&
           plan['batch'] == name &&
           plan['outputPerCall'] ==
-              (pair && !archivedPair ? _pairOutput : _output) &&
+              (cache != null || pair && !archivedPair
+                  ? _pairOutput
+                  : _output) &&
           plan['mode'] == (mock ? 'mock' : 'live'),
       'integrity',
     );
     final rows = (data['attempts'] as List).cast<Json>();
     final outcomes = data['outcomes'] as List;
+    if (cache != null) {
+      _require(
+        plan['track'] == cache &&
+            jsonEncode(plan) ==
+                jsonEncode(
+                  mock
+                      ? cachePlan(cache, mock: true)
+                      : _frozenCache(cache, archive: fixedArchive),
+                ),
+        'manifest',
+      );
+      _verifyCacheRows(
+        plan,
+        rows,
+        complete:
+            outcomes.length == plan['tasks'].length && data['stopped'] == null,
+      );
+      if (fixedArchive != '01') {
+        for (final (i, row) in rows.indexed) {
+          _verifyTransport(
+            row,
+            mock: mock,
+            serial: plan['connectionPolicy'] != null,
+            previous: i == 0 ? null : rows[i - 1],
+          );
+        }
+      }
+      if (cache == 'free') {
+        final order = data['reviewOrder'] as List;
+        _require(
+          order.length == 3 && order.toSet().containsAll([0, 1, 2]),
+          'reviewOrder',
+        );
+      }
+      _require(
+        outcomes.indexed.every(
+          (e) => e.$2['case'] == plan['tasks'][e.$1]['case'],
+        ),
+        'rootOrder',
+      );
+    }
     var known = 0, held = 0;
     for (final r in rows) {
       _require(r['hash'] == digest(r['body']), 'wire');
@@ -199,7 +280,15 @@ final class _Book {
       'knownMicroUsd': known,
       'heldMicroUsd': held,
       'outcomes': outcomes,
-      if (pair) 'assessment': _pairAssessment(data, completed),
+      if (cache != null) ...{
+        'cacheSummary': cacheUsageSummary(
+          rows,
+          (plan['tasks'] as List).cast<Json>(),
+          outcomes,
+        ),
+        if (cache == 'free') 'reviewOrder': data['reviewOrder'],
+      } else if (pair)
+        'assessment': _pairAssessment(data, completed),
       'swaps': data['swaps'],
       'attempts': [for (final row in rows) Map.of(row)..remove('body')],
     };

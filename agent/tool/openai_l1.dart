@@ -16,6 +16,7 @@ import 'package:novel_agent/src/harness/skills.dart';
 import 'package:novel_agent/src/harness/trial.dart';
 import 'package:novel_agent/src/openai_decision.dart';
 import 'package:novel_agent/src/openai_context.dart';
+import 'package:novel_agent/src/openai_explicit.dart';
 import 'package:novel_agent/src/openai_responses.dart';
 import 'package:novel_contracts/novel_contracts.dart';
 
@@ -24,7 +25,11 @@ import 'context_metrics.dart';
 part 'l1_plan.dart';
 part 'l1_book.dart';
 part 'l1_session.dart';
+part 'l1_transport.dart';
 part 'l1_pair.dart';
+part 'l1_cache.dart';
+part 'l1_cache_wire.dart';
+part 'l1_cache_receipt.dart';
 
 void _require(bool ok, String reason) {
   if (!ok) throw Denied(reason);
@@ -109,33 +114,49 @@ Future<void> main(List<String> args) async {
                 : pairReview(report, reverse: command == 'pair-v2-reverse'),
           ),
         );
-      case 'execute' || 'pair-execute':
-        // Spent batches cannot be relaunched, even if the original files move.
+      case 'execute' ||
+          'pair-execute' ||
+          'pair-v2-execute' ||
+          'cache-fixed-execute' ||
+          'cache-fixed02-execute' ||
+          'cache-fixed03-execute':
         throw const Denied('retired');
-      case 'pair-v2-execute':
-        _require(
-          Platform.script.toFilePath() ==
-              '${_root()}/agent/tool/openai_l1.dart',
-          'root',
-        );
-        final p = pairPlan();
-        final line = stdin.readLineSync() ?? '';
-        checkApproval(p, line, DateTime.now().toUtc());
-        final key = Platform.environment['OPENAI_API_KEY'] ?? '';
-        _require(
-          RegExp(r'^[a-zA-Z0-9._-]{12,512}$').hasMatch(key),
-          'credential',
-        );
-        local.createSync();
-        final book = _Book(local, p, checked: jsonDecode(line)['checkedUtc']);
-        final report = await _batch(book, key: key);
+      case 'cache-fixed-plan' || 'cache-fixed02-plan' || 'cache-fixed03-plan':
         stdout.writeln(
-          jsonEncode({
-            'complete': report['complete'],
-            'stopped': report['stopped'],
-          }),
+          jsonEncode(
+            _frozenCache(
+              'fixed',
+              archive: command == 'cache-fixed-plan'
+                  ? '01'
+                  : command.split('-')[1].substring(5),
+            ),
+          ),
         );
-        if (report['complete'] != true) exitCode = 1;
+      case 'cache-fixed-inspect' ||
+          'cache-fixed02-inspect' ||
+          'cache-fixed03-inspect':
+        stdout.writeln(
+          jsonEncode(
+            _Book.read(
+              local,
+              false,
+              cache: 'fixed',
+              fixedArchive: command == 'cache-fixed-inspect'
+                  ? '01'
+                  : command.split('-')[1].substring(5),
+            ),
+          ),
+        );
+      case 'cache-fixed04-plan' ||
+          'cache-fixed04-mock' ||
+          'cache-fixed04-inspect' ||
+          'cache-fixed04-execute' ||
+          'cache-free-plan' ||
+          'cache-free-mock' ||
+          'cache-free-inspect' ||
+          'cache-free-execute' ||
+          'cache-free-review':
+        await _cacheCommand(command, local);
       default:
         throw const Denied('args');
     }
