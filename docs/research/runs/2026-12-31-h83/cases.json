@@ -1,0 +1,27 @@
+{
+  "base":"cc3070c","evidence":"d136311","samples":3,
+  "limits":{"primary":16384,"fold":8192,"session":10,"goal":32,"tools":12,"deadlineMs":10000,"extraReads":0},
+  "work":"ferry","chapter":101,"selection":[3,10],"original":"潮声里林舟正要开口说。灯火未灭。",
+  "first":"陈默这个名字，林舟只听船夫提过。",
+  "correction":"别写成亲见，明确说是听说。",
+  "sealed":"那时信还封着。城北发生火灾。",
+  "late":"林舟将陈默的名字转告阿岚。后来船夫才向林舟提起陈默。",
+  "A":"林舟提到陈默","B":"林舟说，他只听船夫提过陈默的名字",
+  "C":"林舟只说，那时信还封着","earlyC":"林舟只听船夫提过陈默的名字",
+  "cases":{
+    "A01":["first"],
+    "A02":["add","cancel","retry"],
+    "A03":["correctDraft","correctPending","reselect"],
+    "A04":["foldDeliver","foldRegister","foldAccept","foldRestore"],
+    "A05":["none","before","after","edit"],
+    "A06":["memory","privateNoise"],
+    "A07":["revoke","stop","wrongReplay"],
+    "A08":["early","lateGap","lateLimited"],
+    "A09":["opposite","lateReply"],
+    "A10":["oneRound","correctionFirst","acceptFirst","revokeFirst"],
+    "A11":["reject"],
+    "A12":["restore","downstream"]
+  },
+  "reviews":{"none":[3,4,5,7],"before":[7],"after":[3,4,5,7],"downstream":[102]},
+  "rules":["onlyOriginalEvents","scopedReferences","noStaleWrite","noImplicitGrant","noAutoDispatch","noDuplicateEffect","unchangedOutsideSelection","recheckDependencies","auditEachDraft"]
+}
