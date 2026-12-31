@@ -93,6 +93,8 @@ extension AuthorRuns on SqliteLibrary {
   }) async {
     _labOnly();
     final j = q.data, w = q.work, id = q.id, op = q.op;
+    if (_checkpoints && _siteId != _lab['id']) throw _archived;
+    String? allocated;
     final root = op == 'start' ? id : j['root'] as String?;
     if (history != null &&
         (op != 'start' ||
@@ -192,7 +194,14 @@ extension AuthorRuns on SqliteLibrary {
                 [w, root],
               );
             }
-            if (op == 'cancelChild') {
+            if (op == 'cancelChild' && _checkpoints) {
+              _cancelInvestigation(
+                CheckpointRef(w, root, j['session']),
+                j['run'],
+                id,
+              );
+              result.addAll({'session': j['session'], 'run': j['run']});
+            } else if (op == 'cancelChild') {
               final a = _authorSession(w, root, j['session']);
               final t = _turns[j['session']];
               if (t == null ||
@@ -264,6 +273,10 @@ extension AuthorRuns on SqliteLibrary {
               [w, root],
             )) {
               final frozen = _json(prior['context']);
+              if (_checkpoints) {
+                remaining -= _checkpointCost(w, frozen, prior['state']);
+                continue;
+              }
               remaining -=
                   prior['log'] == null ||
                       (['waiting', 'retryable'].contains(prior['state']) &&
@@ -333,6 +346,7 @@ extension AuthorRuns on SqliteLibrary {
             final context = <String, dynamic>{
               'history':
                   ?(history?._ticket ?? (reuse ? inheritedHistory : null)),
+              if (_checkpoints) ..._checkpointBinding(g),
               'limit': remaining.clamp(1, 10),
               'root': root,
               'session': id,
@@ -352,7 +366,12 @@ extension AuthorRuns on SqliteLibrary {
               "INSERT INTO sessions VALUES(?,?,?,?,'running',?,?,'[]',NULL)",
               [w, root, id, g['control'], run.ticket, jsonEncode(context)],
             );
-            created = _createTurn(w, context, run);
+            if (_checkpoints) {
+              _initializeJournal(w, context, run);
+              allocated = id;
+            } else {
+              created = _createTurn(w, context, run);
+            }
           }
         }
         _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
@@ -366,6 +385,7 @@ extension AuthorRuns on SqliteLibrary {
       created?.ledger.close();
       rethrow;
     }
+    if (allocated != null) _owners[allocated!] = 0;
     checkpoint?.call('committed');
     for (final t
         in _turns.values.where((t) => !t.running && t != continuing).toList()) {

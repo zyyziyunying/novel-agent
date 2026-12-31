@@ -131,6 +131,7 @@ extension AuthorChanges on SqliteLibrary {
       throw _invalidDraft;
     }
     final c = _json(run['context']);
+    if (_checkpoints) _checkDelivery(run, c, proof);
     if (!c['grants'].contains('edit') ||
         (proof['origin'] != '主创' && !c['grants'].contains('draft')) ||
         digest(c) != digest({for (final k in c.keys) k: proof[k]})) {
@@ -263,6 +264,7 @@ extension AuthorChanges on SqliteLibrary {
   // All author surfaces, including the existing proposal list, converge here.
   Json? authorDecision(LibraryCommand c) {
     _labOnly();
+    if (_checkpoints && _siteId != _lab['id']) throw _archived;
     final w = c.target.workId!, id = c.payload['proposalId'] as String;
     return _transaction(() {
       final old = receipt(c.requestId);

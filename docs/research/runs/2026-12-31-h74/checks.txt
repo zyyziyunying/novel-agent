@@ -1,0 +1,28 @@
+2026-12-31  H7.4 检查点与显式恢复，隔离合成库。H7.3 已获作者验收，H7.4 待作者验收。
+新建格式 7 合成作品库、格式 202 运行文件。未迁移旧库，未修改普通工作台、公开契约或冻结的 H2/L1 入口。
+未访问已有作品、供应商或密钥。真实计数、生成、预热、重试和费用均为零。
+未运行 Flutter 测试与构建。实测 macOS 同一次系统启动的跨进程恢复，未执行操作系统重启或 Linux 实机测试。
+
+问题和复测
+首次分析发现共享包未导出的标识符函数，改用现有文本校验。控制流样式提示已清理。
+最初 15 项定向测试通过。首次强杀回放在 correctAfter 发现已完成分支的查询跳过目标有效性检查。
+旧稿登记和接受仍有原事务校验。已让终态查询复核目标和分支，验证目标变为 2 且旧稿无效。
+为退出清理增加独立临时目录后，首次子进程启动因脚本路径相对新目录解析而失败。
+切换目录前冻结入口和包配置的绝对路径。再次运行 1 组不中断对照和 16 个 SIGKILL 边界成功。
+首次全量进程启动后增加了格式降级保护与新用例。该进程 972 项通过，降级用例报告合成库占用和重复关闭。
+改用独立降级库，保留格式与结构必须相符的条件。重新启动测试进程，格式降级、跨作品和在途双开 3 项单独通过。
+
+离线验证
+dart format --output=none --set-exit-if-changed                       PASS  此阶段 10 个 Dart 文件
+dart analyze                                                          PASS  No issues found
+dart run tool/version.dart --check                                    PASS  0.3.0，四个包
+dart test agent/test/harness/h7 -j 1 -r expanded                       PASS  79 项，含 H7.4 新增 23 项
+python3 -B -m unittest discover -s tool/s5                             PASS  43 项
+dart run agent/test/harness/h7/restart.dart                           PASS  17 行，退出后清理本轮临时目录
+python3 -B docs/research/runs/2026-12-31-h74/verify.py                 PASS  13 组等价、2 组保留占额、1 组旧目标失效
+Sol C 第二批计划及结果各自的 SHA256SUMS、verify.py                       PASS  仅读取，不重复派发
+H7.1、H7.2、H7.3 各自的 SHA256SUMS、verify.py                           PASS  既有工件未改动
+最终代码在另一批临时库第二次运行强杀矩阵并复算                           PASS  17 行除 reopenUs 完全一致
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded     PASS  最终代码 975 项全部通过，05:34
+H4 登记和接受恢复重放最大单次 2,456 ms，保持原 5 秒阈值。
+git diff --check，新增文件行尾空白、本地文档链接、H7.4 锚点和代码围栏      PASS

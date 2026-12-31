@@ -1,6 +1,6 @@
 part of 'sqlite_library.dart';
 
-// Format 6 is only constructed in newly allocated synthetic directories.
+// Formats 6 and 7 are only constructed in newly allocated synthetic directories.
 const _authorSchema = '''
 CREATE TABLE lab(id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, epoch INTEGER NOT NULL);
 CREATE TABLE goals(work TEXT REFERENCES works(id),id TEXT,control INTEGER,target INTEGER,permission INTEGER,round INTEGER,state TEXT,selection TEXT,goal TEXT,PRIMARY KEY(work,id));
@@ -71,12 +71,17 @@ final class AuthorSite {
     return value;
   }
 
-  static String _layout(Database db) => digest([
-    for (final r in db.select(
+  static String _layout(Database db) {
+    final rows = db.select(
       "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
-    ))
-      r.values.toList(),
-  ]);
+    );
+    final checkpoints = rows.any((r) => r['name'] == 'checkpoint_links');
+    if (checkpoints != (db.userVersion == 7)) {
+      throw const FormatException('检查点结构与合成库格式不符');
+    }
+    return digest([for (final r in rows) r.values.toList()]);
+  }
+
   static String _paths(Directory root) {
     _real(root);
     final active = Directory('${root.path}/store-v3');
@@ -94,9 +99,15 @@ final class AuthorSite {
     ]);
   }
 
-  static AuthorSite create({void Function(String)? checkpoint}) =>
-      _publish(null, checkpoint);
-  static AuthorSite _publish(File? copy, void Function(String)? checkpoint) {
+  static AuthorSite create({
+    void Function(String)? checkpoint,
+    bool checkpoints = false,
+  }) => _publish(null, checkpoint, checkpoints: checkpoints);
+  static AuthorSite _publish(
+    File? copy,
+    void Function(String)? checkpoint, {
+    bool checkpoints = false,
+  }) {
     final dir = _base.createTempSync('h4-book-');
     final id = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
     File('${dir.path}/agent.lock').createSync(exclusive: true);
@@ -118,13 +129,16 @@ final class AuthorSite {
           store._upgradeInventory();
           store._installWorkflows();
           db.execute(_authorSchema);
+          if (checkpoints) db.execute(_checkpointSchema);
           db.execute("INSERT INTO state VALUES(0,0,NULL,0)");
           db.execute('INSERT INTO lab VALUES(?,1,0)', [id]);
         });
       }
       store._integrity(db);
       schema = _layout(db);
-      if (db.userVersion != 6) throw const FormatException('非合成格式');
+      if (!{6, 7}.contains(db.userVersion)) {
+        throw const FormatException('非合成格式');
+      }
     } finally {
       store.close();
     }
@@ -150,7 +164,11 @@ final class AuthorSite {
     }
   }
 
-  SqliteLibrary open({void Function(Database)? onOpen, Decide? fixture}) {
+  SqliteLibrary open({
+    void Function(Database)? onOpen,
+    Decide? fixture,
+    void Function(String)? boundary,
+  }) {
     final lock = _lock();
     Database? db;
     try {
@@ -158,51 +176,57 @@ final class AuthorSite {
         '${_dir.path}/${SqliteLibrary.fileName}',
         mode: OpenMode.readWrite,
       );
-      if (db.userVersion != 6 || _layout(db) != schema) {
+      if (!{6, 7}.contains(db.userVersion) || _layout(db) != schema) {
         throw const FormatException('格式或结构异常');
       }
       final store = SqliteLibrary._(db)
         .._fixture = fixture ?? authorFixture
         .._authorLock = lock
-        .._siteId = token;
+        .._siteId = token
+        .._boundary = boundary
+        .._checkpoints = db.userVersion == 7;
       store._integrity(db);
       if (db.select('PRAGMA journal_mode=WAL').single.values.first != 'wal') {
         throw const FormatException('无法启用 WAL');
       }
       db.execute('PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
       store._installStory(null, null);
-      db.execute(
-        "UPDATE sessions SET state='interrupted' WHERE state='running'",
-      );
-      // Interruptions never authorize re-dispatch. Reconcile usage only.
-      for (final row in db.select(
-        "SELECT rowid,ticket,dialog,context FROM sessions WHERE log IS NULL AND ticket IS NOT NULL",
-      )) {
-        try {
-          final ledger = RunLedger.reopen(
-            RunFile.fromTicket(row['ticket']),
-            () => 0,
-          );
+      if (store._checkpoints) {
+        store._auditRestart();
+      } else {
+        db.execute(
+          "UPDATE sessions SET state='interrupted' WHERE state='running'",
+        );
+        // Interruptions never authorize re-dispatch. Reconcile usage only.
+        for (final row in db.select(
+          "SELECT rowid,ticket,dialog,context FROM sessions WHERE log IS NULL AND ticket IS NOT NULL",
+        )) {
           try {
-            final c = _json(row['context']);
-            final scope = ledger.scope;
-            if (scope['root'] != c['session'] ||
-                scope['work'] != c['basis']['work'] ||
-                scope['workspace'] != c['basis']['library'] ||
-                scope['goal'] != digest(c['instruction'])) {
-              throw const FormatException('账本归属不符');
+            final ledger = RunLedger.reopen(
+              RunFile.fromTicket(row['ticket']),
+              () => 0,
+            );
+            try {
+              final c = _json(row['context']);
+              final scope = ledger.scope;
+              if (scope['root'] != c['session'] ||
+                  scope['work'] != c['basis']['work'] ||
+                  scope['workspace'] != c['basis']['library'] ||
+                  scope['goal'] != digest(c['instruction'])) {
+                throw const FormatException('账本归属不符');
+              }
+              final log = _usageLog(ledger)
+                ..['dialog'] = jsonDecode(row['dialog']);
+              db.execute('UPDATE sessions SET log=? WHERE rowid=?', [
+                jsonEncode(log),
+                row['rowid'],
+              ]);
+            } finally {
+              ledger.close();
             }
-            final log = _usageLog(ledger)
-              ..['dialog'] = jsonDecode(row['dialog']);
-            db.execute('UPDATE sessions SET log=? WHERE rowid=?', [
-              jsonEncode(log),
-              row['rowid'],
-            ]);
-          } finally {
-            ledger.close();
+          } on Object {
+            // Leave the full ceiling held when no verifiable ledger exists.
           }
-        } on Object {
-          // Leave the full ceiling held when no verifiable ledger exists.
         }
       }
       onOpen?.call(db);
@@ -224,7 +248,7 @@ final class AuthorBackup {
   final Map<String, String> _manifest;
   static String _hash(File file) =>
       sha256.convert(file.readAsBytesSync()).toString();
-  static void _check(File file, int format) {
+  static int _check(File file, int format) {
     AuthorSite._identity(file);
     final db = sqlite3.open(
       file.uri.replace(query: 'immutable=1').toString(),
@@ -232,8 +256,11 @@ final class AuthorBackup {
       mode: OpenMode.readOnly,
     );
     try {
-      if (db.userVersion != format) throw const FormatException('备份格式不符');
+      if (db.userVersion != format && !(format == 6 && db.userVersion == 7)) {
+        throw const FormatException('备份格式不符');
+      }
       SqliteLibrary._(db)._integrity(db);
+      return db.userVersion;
     } finally {
       db.dispose();
     }
@@ -274,9 +301,10 @@ final class AuthorBackup {
   AuthorSite restore() {
     AuthorBackup.fromTicket(ticket);
     AuthorSite._real(_directory);
+    final format = _check(File('${_directory.path}/library.sqlite'), 6);
     for (final e in _manifest.entries) {
       final f = File('${_directory.path}/${e.key}');
-      _check(f, e.key == 'library.sqlite' ? 6 : 201);
+      if (e.key != 'library.sqlite') _check(f, format == 7 ? 202 : 201);
       if (_hash(f) != e.value) throw const FormatException('备份内容已变化');
     }
     final fresh = AuthorSite._publish(
@@ -302,7 +330,11 @@ final class AuthorBackup {
           File(
             '${_directory.path}/${old.token}.sqlite',
           ).copySync('${AuthorSite._base.path}/${next.token}/events.sqlite');
-          RunLedger.reopen(next, () => 0).close();
+          if (format == 7) {
+            _Journal.open(next).close();
+          } else {
+            RunLedger.reopen(next, () => 0).close();
+          }
           db.execute('UPDATE sessions SET ticket=? WHERE rowid=?', [
             next.ticket,
             row['rowid'],
@@ -327,7 +359,8 @@ extension AuthorRecovery on AuthorSite {
         AuthorSite._identity(file);
         final db = sqlite3.open(file.path, mode: OpenMode.readWrite);
         sources[name] = db;
-        if (db.userVersion != format ||
+        if ((db.userVersion != format &&
+                !(format == 6 && db.userVersion == 7)) ||
             db.select('PRAGMA wal_checkpoint(TRUNCATE)').single.values.first !=
                 0) {
           throw const FormatException('格式错误或 WAL 忙');
@@ -364,11 +397,25 @@ extension AuthorRecovery on AuthorSite {
         'SELECT ticket FROM sessions WHERE ticket IS NOT NULL',
       )) {
         final f = RunFile.fromTicket(row['ticket']);
-        RunLedger.reopen(f, () => 0).close();
+        if (db.userVersion == 7) {
+          final journal = _Journal.open(f);
+          try {
+            journal.load(
+              SqliteLibrary._(db)._one(
+                'SELECT l.* FROM checkpoint_links l JOIN sessions s ON s.work=l.work AND s.goal=l.goal AND s.id=l.session WHERE s.ticket=?',
+                [f.ticket],
+              ),
+            );
+          } finally {
+            journal.close();
+          }
+        } else {
+          RunLedger.reopen(f, () => 0).close();
+        }
         freeze(
           '${f.token}.sqlite',
           File('${AuthorSite._base.path}/${f.token}/events.sqlite'),
-          201,
+          db.userVersion == 7 ? 202 : 201,
         );
       }
       File(

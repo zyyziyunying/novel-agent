@@ -1,0 +1,8 @@
+26740fa93781d98ce2c8515038286f3aa89557213f772193a095950d417892c5  docs/research/runs/2026-12-31-h74/restart.jsonl
+30ea44939498074871cb0e5b11e12525ea19baad13965fda06dea30e06e7c2bf  docs/research/runs/2026-12-31-h74/verify.py
+1ebea3cd80ffc96d169102995da081b35dadaf3bdc7e5612f4ec6cc52d4aaaeb  docs/research/runs/2026-12-31-h74/checks.txt
+6f942207a3033779b7fb3b485090249ec16b8572c43f68d945c59026edfa0392  agent/lib/src/checkpoint_journal.dart
+ea180044f9b962ee2805a7f3aca1da9a98a47c15d1e70b1f81c7bb9131a0a9e8  agent/lib/src/checkpoint_session.dart
+bdeae494bbb779c2bb47015484fd10cfb139b227f38659e69771aa4294d5c2d5  agent/lib/src/checkpoint_step.dart
+f0a3e0308f9aba4cacea78dc0a04b6520fe522422fdf1d9f14d1aea1a85eb98d  agent/test/harness/h7/checkpoint_test.dart
+cf6118854053a4d5c1647f0b3d5b6086698f998215353dfe04ca88a95f615950  agent/test/harness/h7/restart.dart
