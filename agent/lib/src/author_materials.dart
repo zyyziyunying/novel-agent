@@ -70,7 +70,38 @@ String _checkedBody(Selection s, String fragment, List<String> hidden) {
 }
 
 extension AuthorMaterials on SqliteLibrary {
-  List<Passage> _materials(String w, Json c, List<String> hidden) {
+  /// Offline measurements only. No source text or new grant leaves the lab.
+  Json profileAuthorContext(String w, String chapter) {
+    _labOnly();
+    final watch = Stopwatch()..start();
+    final basis = _basis(w, chapter);
+    final key = digest(basis);
+    final basisUs = watch.elapsedMicroseconds;
+    watch.reset();
+    final int n = basis['number'];
+    final grants = _materials(w, {
+      'basis': basis,
+      'grants': ['read'],
+    }, _concealed(w, n));
+    final catalog = ReadingRoom(w, n, grants).catalog;
+    final catalogUs = watch.elapsedMicroseconds;
+    return {
+      'basisDigest': key,
+      'heads': basis['heads'].length,
+      'basisBytes': utf8.encode(jsonEncode(basis)).length,
+      'basisUs': basisUs,
+      'catalogBytes': utf8.encode(jsonEncode(catalog)).length,
+      'catalogDigest': digest(catalog),
+      'catalogUs': catalogUs,
+    };
+  }
+
+  List<Passage> _materials(
+    String w,
+    Json c,
+    List<String> hidden, {
+    Map<(String, int, String), String>? ids,
+  }) {
     final int n = c['basis']['number'];
     final List rights = c['grants'];
     final String? observer = c['observer'];
@@ -83,6 +114,7 @@ extension AuthorMaterials on SqliteLibrary {
         final int units = r['units'];
         if (units == 0 || units > 4096) continue;
         final String ch = r['id'], v = r['head'];
+        ids?[('prose', r['number'], v)] = ch;
         grants.add(
           Passage(
             work: w,
@@ -108,6 +140,12 @@ extension AuthorMaterials on SqliteLibrary {
           for (final k in ['subject', 'property', 'value', 'observer']) k: f[k],
         });
         if (text.length > 4096) continue;
+        ids?[(
+              observer == null ? 'memory' : 'fact',
+              f['number'],
+              "${f['node']}/${f['event']}",
+            )] =
+            f['node'];
         grants.add(
           Passage(
             work: w,
@@ -128,6 +166,7 @@ extension AuthorMaterials on SqliteLibrary {
         if (_blocked(hidden, safe)) continue;
         final text = jsonEncode(safe);
         if (text.length > 4096 || hidden.any(text.contains)) continue;
+        ids?[('plan', n, plan['version'])] = plan['point'];
         grants.add(
           Passage(
             work: w,

@@ -15,6 +15,7 @@ import 'model_settings.dart';
 import 'knowledge_reader.dart';
 
 import 'harness/harness.dart';
+import 'harness/run_record.dart';
 import 'harness/author_fixture.dart';
 import 'harness/ledger.dart';
 import 'harness/materials.dart';

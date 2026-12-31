@@ -1,0 +1,26 @@
+2026-12-31  H7.2 隔离脚本及独立合成回放。H7.1 已获作者验收，工作区尚未提交。
+未访问供应商、密钥或已有作品。离线模拟只在本地组装请求，未执行真实计数、生成、预热、重试或真实费用试算。
+未修改 viewer 或公开 JSON 契约，未运行 Flutter 工作台测试与构建，未迁移数据或改变默认入口。
+
+早期验证
+首次有界投影单元测试 13 项通过，1 项断言失败。恢复的 e2 事件是独立副本。
+将 Map 的包含判断改为核对实际位置的完整字段和内容，保留副本隔离。
+首次导出 --template 时空映射类型不符合 Json，改用显式泛型。再次导出与归档逐字节相同。
+静态分析提示的插值和控制流格式已修正。
+
+最终验证
+dart analyze                                                         PASS
+dart run tool/version.dart --check                                   PASS  0.3.0
+dart test agent/test/harness/h7 -j 1 -r expanded                      PASS  37 项，含新增 18 项
+python3 -B -m unittest discover -s tool/s5                            PASS  43 项
+dart run agent/test/harness/h7/baseline.dart                          PASS  输出与 H7.1 trajectories.json 逐字节相同
+两份 Sol C 第二批 SHA256SUMS、原计划和脱敏结果 verify.py                PASS  旧试验不重跑
+H7.1 SHA256SUMS 和 verify.py                                           PASS  冻结基线未改变
+dart run agent/tool/h7_bounded.dart                                  PASS  48 组各三次，共 3042 条记录
+python3 -B docs/research/runs/2026-12-31-h72/verify.py                PASS  独立重建原文、输入、标记、计量与相邻前缀
+H7.2 SHA256SUMS 和 --template 再次导出                                 PASS
+单项变更公共前缀、断点、可用余额、折叠范围、模拟派发、报文指纹、
+段号、丢失引用、P95 耗时的九份内存副本均被独立校验器拒绝。
+原 H4 16 次登记与接受重放最慢 2460 ms，保持原 5000 ms 限制。
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded   PASS  933 项，5 分 12 秒
+专项和全量存在重叠，不相加。

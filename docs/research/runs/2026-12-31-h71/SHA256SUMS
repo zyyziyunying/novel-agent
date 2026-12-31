@@ -1,0 +1,6 @@
+fe38c3b55c455d96fbb2186a7226fa0784bff99b186f0be0bf4bf54edabeded5  agent/test/harness/h7/e255bbd.json
+1c5e4c42cabdfc141efa849f3850223eed5a2ef6710bdd219746066d7bb7cd35  docs/research/runs/2026-12-31-h71/trajectories.json
+ca04a9028f5c3c00ef4a20ec799f546ec148ffbafb567320b7053179c797b2b2  docs/research/runs/2026-12-31-h71/rounds.jsonl
+7fe282d0f43c62b3a64d6c139e377f7730acc7de9fe5cd40734b5d471ef97542  docs/research/runs/2026-12-31-h71/verify.py
+8fd7bcc136edf3539abb9adb305fb2f1983245f3042578fc2488e061957a9e74  agent/tool/h7_baseline.dart
+7a308b51983f399e9e89688adad2830aa7ff40c2e194325c057911adf644eb6d  agent/test/harness/h7/baseline.dart

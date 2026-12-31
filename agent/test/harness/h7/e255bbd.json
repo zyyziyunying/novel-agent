@@ -1,0 +1,78 @@
+{
+  "private": {
+    "sha256": [
+      "72d3b593de9db9c6914dbef4a20c8704aaf50c899416e95a3440ad177b015db7",
+      "732922103adde10edf22406ba7ed2b2c2b1345ad1007e75c65db0970aceeb497",
+      "e4c9f151db13f1cc27dce72770c1d6d0b3620ca9b20f766c3427d94b4e51eed9",
+      "670f2e6eabd20a342de6de4f6575531792c30cb58fd3715d1ebcb12695b2ca84",
+      "4203b0aa4083c27bcec9289e31d65dfd4ed82b63593af144c5481ee7bbc5398d",
+      "492590f0bef590807214fa60b17221e7a574b371237a5113950be4d9de68815a",
+      "022fd28ea10849609b8581ffebb7a2dcbbce0c08e8f84c490547cd75720ade9e",
+      "2f118f27f6169b4010ac6796fc99d135c762c31ebc7419c95ee7a9a865b275dc",
+      "5b3f212a1f80df91be5aab78cc779e82b187ef4aae87e0bf8b39524f5a50c622",
+      "640cdf3e57046e3c0a5897705e57f2fef274b705d0778a0e57f1f2da301bb17d",
+      "cb4acff91f9d3b857ed47775c9d47ef29e15a6089f4f65116653d24e1663f7e4",
+      "640cdf3e57046e3c0a5897705e57f2fef274b705d0778a0e57f1f2da301bb17d",
+      "cb4acff91f9d3b857ed47775c9d47ef29e15a6089f4f65116653d24e1663f7e4"
+    ],
+    "bytes": [
+      1799,
+      2239,
+      2787,
+      3335,
+      4263,
+      5191,
+      6115,
+      6441,
+      6535,
+      644,
+      1115,
+      644,
+      1115
+    ],
+    "result": "answer",
+    "jobs": 2,
+    "consumed": 2,
+    "transfer": "privateMaterial"
+  },
+  "share": {
+    "sha256": [
+      "72d3b593de9db9c6914dbef4a20c8704aaf50c899416e95a3440ad177b015db7",
+      "370f47a381bf01b811f883e0101c308135a287d76a1783672bf372a770cbce7e",
+      "16c6a6633045b61166324709cefb0322a64e09e6b74ae701cedd06590b62e59d",
+      "cccb6450166c14b1458814e843450e557c643b647dcbb0f60f739ee13f0c712c",
+      "68d1b51d2a6ac80a7495f3eae22a08f3549173a2a1e4409050ded40f0dc7fa1c",
+      "612d8d7989fd0aa8b37f0560baac330fa418420164cd547ba0f3d85f5930b5f1",
+      "bd1b65debdaba2c5025e0fca93efa852f6d42fcf11ede7a5879cc5303a4f4868",
+      "f35fbffc0c5aa6e5ac79ee9f794f6c151fed260aa00b40bfc2b69736e636e012",
+      "f8c83eeca81bbc2e6b78fbebc61ca959f2e9b6be1559e6061830f50d1386e02a",
+      "640cdf3e57046e3c0a5897705e57f2fef274b705d0778a0e57f1f2da301bb17d",
+      "cb4acff91f9d3b857ed47775c9d47ef29e15a6089f4f65116653d24e1663f7e4",
+      "640cdf3e57046e3c0a5897705e57f2fef274b705d0778a0e57f1f2da301bb17d",
+      "cb4acff91f9d3b857ed47775c9d47ef29e15a6089f4f65116653d24e1663f7e4",
+      "269030b50f22e629992e837e02a81a87933cb1d13c485f5d441dd2b629c0ae0a",
+      "89a2a99dd2290a7f3b849770a4105eab3a5a43ae9c143041aa5fae7af2b6a44d"
+    ],
+    "bytes": [
+      1799,
+      2253,
+      2801,
+      3349,
+      4277,
+      5205,
+      6129,
+      6689,
+      6783,
+      644,
+      1115,
+      644,
+      1115,
+      1522,
+      1973
+    ],
+    "result": "answer",
+    "jobs": 3,
+    "consumed": 2,
+    "transfer": "granted"
+  }
+}

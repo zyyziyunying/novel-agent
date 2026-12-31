@@ -1,0 +1,30 @@
+2026-12-31  H7.1 隔离合成回放，比较基线 e255bbd。工作台界面未改，未跑 Flutter 测试与构建。
+无供应商调用，无真实计数或费用。回环 HTTP、TLS 和模拟适配器结果仅用于工程验证。
+
+旧版对照
+修改前记录七条轨迹的原始 JSON 指纹和字节数，私有阅读与转交正例共用两套输入。
+在 .local 临时目录用 git show e255bbd 取旧版 Agent 源码，使用同一合成题和回执排序，分别执行原始回调与新全量投影回调。
+每行使用 jsonEncode 编码一个变体的主创帧和按读者创建顺序排列的子帧数组。
+cmp 通过，93 帧，7 行，299743 字节，SHA-256 b35659791924bcd7acc9ad157a8c4351f89f0d8d1b861d12cb7dd4864030418a。
+正式工件只保留长度、指纹、判定和汇总指标。七种变体包含相同输入下仅控制或输出不同的例子。
+
+首次失败
+裁剪测试首轮 7 项误报。获准的版本号 plan-SECRET 在主创目录中。改为核对主创历史不含旧原文，另核对盲读者完整输入不含该标志。
+第一次 dart test agent/test packages/novel_contracts/test -j 1 -r expanded  909 通过，1 失败。
+失败项 agent/test/l1/cache_trial_test.dart 的 free 冻结清单校验。新投影虽逐字节相同，H1/H2 相关三份源码指纹已改变。
+保留旧源码、冻结清单、回执和原授权校验，新增独立只读索引与脚本适配。H7 和缓存专项合跑 36 项通过，另加过期和冒用会话反例。
+S5 首次受 SDK 工作区外缓存写入限制，8 项集成测试未能启动 Dart 子进程。允许 SDK 缓存访问后相同命令重跑通过。
+静态分析报告的花括号、空安全写法和未用导入已修正。
+
+最终检查
+dart analyze                                                             PASS
+dart run tool/version.dart --check                                       PASS  0.3.0
+dart test agent/test/harness/h7 -j 1 -r expanded                          PASS  19
+python3 -B -m unittest discover -s tool/s5                                 PASS  43
+两份 cache-free-02 SHA256SUMS 及各自 verify.py                            PASS  计划中 28 项源码与依赖匹配，既有脱敏回执可复算
+python3 -B docs/research/runs/2026-12-31-h71/verify.py                    PASS  675 条记录及 21 条短轨迹
+相同脚本复核重新生成的两份 JSON 工件                                       PASS  非时间字段完全一致，热运行 P95 未超过冻结上限
+另用临时副本更改重复行、缺行、耗时、读取量、短名长度、重复消费或删除反例，七种均拒绝。
+H4 register 和 accept 的 16 次强杀重放最长 3388 ms，原阈值 5000 ms。
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded       PASS  915 项，5 分 31 秒，含 L1 冻结授权用例
+专项与全量有重叠，不合计。

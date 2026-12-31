@@ -1,0 +1,6 @@
+c0ccdad9da296fc70c0c60bede09ae7fc892e10786ffa9bf25a6af76e63669d8  docs/research/runs/2026-12-31-h72/rounds.jsonl
+9c769ec2be8c72d5de1473393225c866f5835aa09845cff7658038a461de5b02  docs/research/runs/2026-12-31-h72/template.json
+8a56b1a8a9fa2f5367f417f14a5aff82c5f8c0297ad45ebe72b6e03816bd8984  docs/research/runs/2026-12-31-h72/verify.py
+59897cefbf6efa678713baf580c06c858427e7e85f50c461b4fac0a9b938d998  agent/tool/h7_bounded.dart
+becb9d298f87059dd84e14a91a21683f99636e2d1fa4c28bf1598c1cc6ce70ac  agent/test/harness/h7/bounded_test.dart
+dfba1570a8f1fdea7ea8f04e093ec2c66fb40e4b1afa62206257576726d2e8ca  agent/test/harness/h7/bounded_team_test.dart

@@ -407,7 +407,8 @@ extension AuthorRuns on SqliteLibrary {
     final int n = c['basis']['number'];
     final hidden = _concealed(w, n);
     final List rights = c['grants'];
-    final grants = _materials(w, c, hidden);
+    final ids = <(String, int, String), String>{};
+    final grants = _materials(w, c, hidden, ids: ids);
     var ref = 0;
     final h = Harness(
       id: id,
@@ -464,7 +465,14 @@ extension AuthorRuns on SqliteLibrary {
         allowed: rights.contains('delegate'),
         driver: (_, role) => (script: null, model: _offline(w, role, _fixture)),
       );
-      return _AuthorTurn(w, c, h, team, hidden);
+      return _AuthorTurn(
+        w,
+        c,
+        h,
+        team,
+        hidden,
+        RunRecords(team, sourceIds: ids),
+      );
     } catch (_) {
       ledger.close();
       rethrow;
@@ -570,55 +578,16 @@ extension AuthorRuns on SqliteLibrary {
   }
 
   Json _evidence(_AuthorTurn t, String run) {
-    final history = t.team.historyFor(run);
-    final trace = run == t.h.id ? t.h.trace : t.team.trace(run);
-    final result = trace.lastWhere(
-      (e) => e['kind'] == 'end' || e['kind'] == 'waiting',
-      orElse: () => {},
-    )['result'];
-    final refs = result?['refs'] ?? [];
-    final choices = {for (final use in result?['uses'] ?? []) use['run']: use};
-    final hits = <Json>[
-      for (final item in history)
-        for (final hit in item['observation']?['matches'] ?? []) hit,
-    ];
-    return {
-      'selectionCited': history.any(
-        (item) =>
-            item['decision']?['name'] == 'selection' &&
-            refs.contains(item['observation']?['ref']),
-      ),
-      'sources': [for (final hit in hits) _source(t.w, hit)],
-      'cited': [
-        for (final hit in hits)
-          if (refs.contains(hit['ref'])) _source(t.w, hit),
-      ],
-      'received': [
-        for (final item in history)
-          if (item['material'] case final List list)
-            for (final hit in list) _source(t.w, hit)
-          else if (item['material'] case final Json hit)
-            _source(t.w, hit),
-      ],
-      'reports': [
-        for (final item in history)
-          if (item['observation']?['report'] case final Json r)
-            {
-              'run': item['observation']['run'],
-              'kind': r['kind'],
-              'text': r['text'],
-              'use': ?choices[item['observation']['run']],
-              'cited': [
-                ...r['evidence'],
-                ...r['counterEvidence'],
-              ].any((e) => refs.contains(e['ref'])),
-              'sources': [
-                for (final hit in [...r['evidence'], ...r['counterEvidence']])
-                  if (hit['source'] != null) _source(t.w, hit),
-              ],
-            },
-      ],
-    };
+    final evidence = t.records.evidenceFor(run);
+    for (final key in ['sources', 'cited', 'received']) {
+      evidence[key] = [for (final hit in evidence[key]) _source(t.w, hit)];
+    }
+    for (final report in evidence['reports']) {
+      report['sources'] = [
+        for (final hit in report['sources']) _source(t.w, hit),
+      ];
+    }
+    return evidence;
   }
 
   void _saveManuscript(
@@ -665,7 +634,15 @@ extension AuthorRuns on SqliteLibrary {
 }
 
 final class _AuthorTurn {
-  _AuthorTurn(this.w, this.context, this.h, this.team, this.hidden);
+  _AuthorTurn(
+    this.w,
+    this.context,
+    this.h,
+    this.team,
+    this.hidden,
+    this.records,
+  );
+  final RunRecords records;
   final String w;
   final Json context;
   final Harness h;
