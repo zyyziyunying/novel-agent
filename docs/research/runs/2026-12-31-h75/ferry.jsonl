@@ -1,0 +1,11 @@
+{"id":"near","result":"gap","calls":2,"matches":0}
+{"id":"omitted","result":"gap","calls":2,"matches":1}
+{"id":"private","result":"gap","calls":0,"status":"noMatch"}
+{"id":"direct","result":"hearsay","calls":2,"source":"prose","chapter":2,"matches":1}
+{"id":"belief","result":"hearsay","calls":2,"source":"fact","chapter":2,"matches":1}
+{"id":"team","result":"replace","calls":10,"ranges":[[1,1]],"reports":{"r2":false,"r1":true},"consumed":["r2","r1"],"budget":{"requests":0,"input":903671,"output":198991,"tools":6,"held":0,"unknown":0},"citation":{"id":"c2","chapter":2,"version":"v2","start":192,"end":639,"source":"prose","digest":"5a243bcf1513b48c72c3029eeb05fc59806f7bd656c8f8fa2260c29fd3025aa2","ref":"lead/e2-1"},"body":"532f3cf94b986c760961983751b16d4e2b1928a71a298747638385e45fd51ab5","undo":true}
+{"id":"restart","result":"replace","calls":10,"ranges":[[1,1]],"reports":{"r2":false,"r1":true},"consumed":["r2","r1"],"budget":{"requests":0,"input":903671,"output":198991,"tools":6,"held":0,"unknown":0},"citation":{"id":"c2","chapter":2,"version":"v2","start":192,"end":639,"source":"prose","digest":"5a243bcf1513b48c72c3029eeb05fc59806f7bd656c8f8fa2260c29fd3025aa2","ref":"lead/e2-1"},"body":"532f3cf94b986c760961983751b16d4e2b1928a71a298747638385e45fd51ab5","undo":true}
+{"id":"revoke","result":"blocked","calls":9,"ranges":[[1,1]]}
+{"id":"none","result":"blocked","calls":4,"reviews":[3,4,5,7],"retelling":8,"knowledge":[],"reextracted":[2],"summaryStale":true,"restored":true,"reviewRequired":true}
+{"id":"before","result":"blocked","calls":4,"reviews":[7],"witness":0,"retelling":20,"knowledge":[3],"reextracted":[2],"summaryStale":true,"restored":true,"reviewRequired":true}
+{"id":"after","result":"blocked","calls":4,"reviews":[3,4,5,7],"witness":21,"retelling":8,"knowledge":[],"reextracted":[2],"summaryStale":true,"restored":true,"reviewRequired":true}

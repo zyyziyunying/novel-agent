@@ -1,0 +1,25 @@
+2026-12-31  H7.5 端到端验收与退出。H7.1 至 H7.4 已获作者验收，H7 整体待作者确认。
+只在新建合成库、独立脚本与本机回环测试中验证。未访问已有作品或真实供应商，未读取真实密钥。
+真实计数、生成、预热、重试和费用均为零。未改工作台、公开契约、默认入口或数据库格式，未运行 Flutter 测试和构建。
+
+首次问题和处理
+首轮第 101 章回放完成前 9 条分支，在提前证词题按“陈默”查询时得到多条合法匹配，单条断言失败。
+同名的调查和跟踪事实不能直接证明林舟在转述时知道姓名。按“指认”查记忆，逐条核对主体、属性、视角和值。
+保留原样例的复查答案。重新执行全部 11 条通过。首次测试包装器传入 setUpAll 不支持的 timeout，编译未通过。
+去掉该参数并清理条件语句格式，重新运行新增测试 5 项全部通过。没有放宽额度或计时门限。
+3 组五轮缺证轨迹未压缩，相比无标记基线每组多 1,216 个 UTF-16 单元，归档保留这些样本。
+
+最终验证
+dart format --output=none --set-exit-if-changed                       PASS  H7.5 三个 Dart 文件
+dart analyze                                                          PASS  No issues found
+dart run tool/version.dart --check                                    PASS  0.3.0，四个包
+dart test agent/test/harness/h7 -j 1 -r expanded                       PASS  84 项
+python3 -B -m unittest discover -s tool/s5                             PASS  43 项
+dart run agent/test/harness/h7/ferry.dart                             PASS  11 条，独立新库重跑输出逐字节一致
+dart run agent/tool/h7_acceptance.dart                                PASS  108 组各 3 次，324 条轨迹，12,150 帧
+python3 -B docs/research/runs/2026-12-31-h75/verify.py                 PASS  证据、报文、断点、追加量、摘要值和各组热 P95
+H7.1 至 H7.4 原 SHA256SUMS 及 verify.py                                PASS  含 H7.4 既有强杀记录的只读复算
+Sol C 第二批计划和结果各自的 SHA256SUMS、verify.py                       PASS  原 28 项内层指纹也已核验，未重发
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded     PASS  980 项，05:10
+H4 登记与接受中断后单次重放最高 1,988 ms，保留原 5 秒门限。
+git diff --check、新文件行尾空白、本地文档链接和 H7.5 锚点核对           PASS
