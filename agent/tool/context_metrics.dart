@@ -197,6 +197,7 @@ Json cacheUsageSummary(List<Json> rows, List<Json> tasks, List outcomes) {
     final outcome = outcomes.elementAtOrNull(i);
     final runs = <String, _Series>{};
     final verdicts = <String, int>{};
+    final connections = <String, Json>{};
     final all = _Series();
     for (final r in rows.where((r) => r['root'] == t['id'])) {
       all.add(r);
@@ -204,11 +205,27 @@ Json cacheUsageSummary(List<Json> rows, List<Json> tasks, List outcomes) {
         verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
       }
       (runs[r['run']] ??= _Series()).add(r);
+      if (t['delegate'] == true && r['transport']?['link'] is String) {
+        final trace = r['transport'];
+        final marks = trace['atMs'];
+        final stats = connections[r['run']] ??= <String, dynamic>{
+          'first': 0,
+          'same': 0,
+          'changed': 0,
+          'unknown': 0,
+          'openingMs': 0,
+          'peerClose': 0,
+        };
+        stats[trace['link']]++;
+        stats['openingMs'] += marks['writing'] - marks['opening'];
+        if (trace['peerPersistent'] == false) stats['peerClose']++;
+      }
     }
     summaries[t['arm']] = {
       'wallMs': outcome?['totalMs'],
       'firstResultMs': outcome?['firstResultMs'],
       if (verdicts.isNotEmpty) 'cacheVerdicts': verdicts,
+      if (connections.isNotEmpty) 'connectionsByRun': connections,
       'combined': all.json,
       'sessions': runs.map((id, s) => MapEntry(id, s.json)),
     };

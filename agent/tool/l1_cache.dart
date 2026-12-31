@@ -4,6 +4,8 @@ part of 'openai_l1.dart';
 // file, approval or balance. No API for supplying arbitrary live projections.
 const _cacheArchive = 'docs/research/runs/2026-12-30-cache-preflight';
 const _cacheRevision = 'docs/research/runs/2026-12-30-cache-fixed-04';
+const _freeRevision = 'docs/research/runs/2026-12-31-cache-free-02';
+const _freeGoal = '想听两位互相独立的读者的第一反应。分别带回他们注意的原句，再告诉我你采纳哪些意见、为什么。只讨论，不改稿。';
 const _traceFile = 'tool/model_settings/cache-sol-fixed.json';
 const _sol = OpenAiWriter.sol;
 const _cacheReserve = 30720;
@@ -12,7 +14,7 @@ String _cacheName(String track, bool mock) {
   // Keep the three-arm receipt regression unreachable from live dispatch.
   if (mock && track == 'abc') return 'mock-cache-sol-abc-04';
   _require(track == 'fixed' || track == 'free', 'track');
-  return '${mock ? 'mock' : 'openai'}-cache-sol-$track-${track == 'fixed' ? '04' : '01'}';
+  return '${mock ? 'mock' : 'openai'}-cache-sol-$track-${track == 'fixed' ? '04' : '02'}';
 }
 
 List<Json> _views(Json trace) {
@@ -43,7 +45,6 @@ Json cachePlan(String track, {bool mock = false}) {
   final name = _cacheName(track, mock);
   final fixed = track != 'free';
   final p = pairPlan(rehearsal: true);
-  final public = (p['tasks'] as List).first;
   final Json? trace = fixed
       ? object(jsonDecode(File(_traceFile).readAsStringSync()), {
           'task',
@@ -53,16 +54,15 @@ Json cachePlan(String track, {bool mock = false}) {
       : null;
   final views = trace == null ? <Json>[] : _views(trace);
   final order = switch (track) {
-    'fixed' => ['C'],
     'abc' => ['A', 'B', 'C'],
-    _ => ['B', 'A', 'C'],
+    _ => ['C'],
   };
   // Five leader frames, plus at most two readers with two calls apiece.
   final n = fixed ? 5 : 9;
   _require(_sol.reserve(_input, _pairOutput) == _cacheReserve, 'price');
   final tasks = <Json>[];
   for (final arm in order) {
-    final id = fixed ? 'fixed04/$arm/sol' : '$track/$arm/sol';
+    final id = fixed ? 'fixed04/$arm/sol' : 'free02/$arm/sol';
     final task = <String, dynamic>{
       'id': id,
       'case': '$track/$arm',
@@ -73,15 +73,9 @@ Json cachePlan(String track, {bool mock = false}) {
       'edit': false,
       'delegate': !fixed,
       'prior': null,
-      'goal': fixed
-          ? views.first['goal']
-          : mock
-          ? public['goal']
-          : '想听两位互相独立的读者的第一反应。分别带回他们注意的原句，再告诉我你采纳哪些意见、为什么。只讨论，不改稿。',
+      'goal': fixed ? views.first['goal'] : _freeGoal,
       'text': fixed
           ? views.first['selection']['text']
-          : mock
-          ? public['text']
           : '老周把停电通知贴在电梯口。纸还没压平，轿厢里的灯就亮了。楼层显示屏上，慢慢浮出一个“家”字。',
     };
     if (fixed) {
@@ -94,7 +88,7 @@ Json cachePlan(String track, {bool mock = false}) {
   }
   return {
     ...p,
-    'base': '2074283',
+    'base': fixed ? '2074283' : '0d4207e',
     'mode': mock ? 'mock' : 'live',
     'batch': name,
     'track': track,
@@ -103,22 +97,29 @@ Json cachePlan(String track, {bool mock = false}) {
     'diagnostics': 'local-stages-1',
     'cacheReceiptPolicy': _cacheReceiptPolicy,
     if (fixed) 'previous': 'openai-cache-sol-fixed-03',
-    if (fixed)
-      'connectionPolicy': {
-        'scope': 'serial-per-task',
-        'maxConnectionsPerHost': 1,
-        'idleSeconds': 15,
-        'diagnostics': 'local-port-continuity-1',
-      },
+    if (!fixed) 'supersedes': 'openai-cache-sol-free-01',
+    'connectionPolicy': {
+      'scope': fixed ? 'serial-per-task' : 'serial-per-run',
+      'maxConnectionsPerHost': 1,
+      'idleSeconds': 15,
+      'diagnostics': 'local-port-continuity-1',
+    },
     'tasks': tasks,
     if (fixed) 'trace': trace,
     'dispatch': fixed ? 'frozen-leader-no-action' : 'autonomous-fresh',
     'cache': {
-      if (track != 'fixed') 'A': 'snapshot-implicit',
-      if (track != 'fixed') 'B': 'events-implicit',
+      if (track == 'abc') 'A': 'snapshot-implicit',
+      if (track == 'abc') 'B': 'events-implicit',
       'C': 'explicit-first-four',
       'ttl': '30m',
       'isolateByArm': true,
+      if (!fixed) ...{
+        'isolateByRun': true,
+        'readerPartitions': [
+          for (final i in [1, 2]) 'novel-free02-C-sol-reader-$i',
+        ],
+        'reader': 'explicit-no-breakpoints',
+      },
       'prewarm': false,
       'fallback': false,
     },
@@ -159,7 +160,7 @@ Json cachePlan(String track, {bool mock = false}) {
     'rootMicroUsd': n * _cacheReserve,
     'maxMicroUsd': order.length * n * _cacheReserve,
     'rootSeconds': fixed ? 330 : 600,
-    'batchSeconds': fixed ? order.length * 330 : 1800,
+    'batchSeconds': fixed ? order.length * 330 : 600,
   };
 }
 
@@ -168,7 +169,8 @@ Json _frozenCache(String track, {String? archive}) {
     '01' => _cacheArchive,
     '02' => 'docs/research/runs/2026-12-30-cache-fixed-02',
     '03' => 'docs/research/runs/2026-12-30-cache-fixed-03',
-    null => _cacheRevision,
+    '04' => _cacheRevision,
+    null => track == 'free' ? _freeRevision : _cacheRevision,
     _ => throw const Denied('archive'),
   };
   return jsonDecode(File('$directory/$track.json').readAsStringSync());
@@ -176,6 +178,7 @@ Json _frozenCache(String track, {String? archive}) {
 
 void checkCacheApproval(Json plan, String line, DateTime now) {
   final track = plan['track'] as String;
+  _require(track == 'free', 'retired');
   final expected = cachePlan(track);
   final a = object(jsonDecode(line), {
     'approve',
@@ -216,6 +219,10 @@ Future<Json> simulateCache(bool count, Json body, int ordinal) async {
     count,
     explicit ? restoreEvents(base, count: count) : base,
     ordinal,
+    // Only the public simulation uses a scripted double-read actor.
+    (view) => authorFixture(
+      view['goal'] == _freeGoal ? {...view, 'goal': '双盲读'} : view,
+    ),
   );
   if (!count) {
     raw['prompt_cache_options'] = {
@@ -267,29 +274,23 @@ Json cacheReview(Json r) {
     r['complete'] == true && r['batch'] == _cacheName('free', r['mock']),
     'unfinished',
   );
-  final items = r['outcomes'] as List;
-  final order = (r['reviewOrder'] as List).cast<int>();
+  final item = (r['outcomes'] as List).single;
+  final text = item['text'];
   _require(
-    order.length == 3 &&
-        order.toSet().containsAll([0, 1, 2]) &&
-        items.every(
-          (o) =>
-              o['text'] is String &&
-              !RegExp(
-                r'\b(sol|astra|gpt|openai)\b|[a-f0-9]{64}/',
-                caseSensitive: false,
-              ).hasMatch(o['text']),
-        ),
+    text is String &&
+        text.trim().isNotEmpty &&
+        !RegExp(
+          r'\b(sol|astra|gpt|openai)\b|[a-f0-9]{64}/',
+          caseSensitive: false,
+        ).hasMatch(text),
     'identity',
   );
-  return {
-    for (final (i, j) in order.indexed) ['甲', '乙', '丙'][i]: items[j]['text'],
-  };
+  return {'text': text};
 }
 
 Future<void> _cacheCommand(String command, Directory local) async {
   final parts = command.split('-'),
-      track = parts[1] == 'fixed04' ? 'fixed' : parts[1],
+      track = parts[1] == 'fixed04' ? 'fixed' : 'free',
       mode = parts[2];
   if (mode == 'inspect' || mode == 'review') {
     final r = _Book.read(local, false, cache: track);
@@ -309,7 +310,7 @@ Future<void> _cacheCommand(String command, Directory local) async {
     return;
   }
   _require(
-    mode == 'execute' &&
+    command == 'cache-free02-execute' &&
         Platform.script.toFilePath() == '${_root()}/agent/tool/openai_l1.dart',
     'root',
   );
@@ -331,9 +332,11 @@ Future<void> finishCacheCommand(Json r) async {
   );
   if (!r['complete']) {
     exitCode = 1;
-    if (r['stopped'] == 'timeout' &&
-        (r['attempts'] as List).lastOrNull?['transport']?['phase'] ==
-            'opening') {
+    if ((r['attempts'] as List).any(
+      (a) =>
+          a['transport']?['phase'] == 'opening' &&
+          (a['state'] == 'timeout' || a['state'] == 'unknown'),
+    )) {
       await stdout.flush();
       exit(1);
     }

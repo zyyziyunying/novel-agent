@@ -161,11 +161,10 @@ final class _Session {
   final active = <String>{};
   final shutdown = Completer<void>();
   final clients = <HttpClient>{};
-  // Only fixed, strictly serial frames share a client. Never pool across
-  // tasks, credentials, independent readers or live / rehearsal boundaries.
-  HttpClient? serialClient;
-  int? lastLocalPort;
-  bool opened = false;
+  // Each run is serial. Concurrent readers never borrow the leader's
+  // client, connection history, pending timeout or another reader's socket.
+  final pooled = <String, HttpClient>{};
+  final localPorts = <String, int?>{};
 
   HttpClient newClient() {
     final client = HttpClient(context: loopbackTls)
@@ -176,7 +175,7 @@ final class _Session {
   }
 
   void discard(HttpClient client) {
-    if (identical(client, serialClient)) serialClient = null;
+    pooled.removeWhere((_, value) => identical(value, client));
     if (clients.remove(client)) client.close(force: true);
   }
 
@@ -184,6 +183,7 @@ final class _Session {
     if (closed) return;
     closed = true;
     shutdown.complete();
+    localPorts.clear();
     for (final client in clients.toList()) {
       discard(client);
     }
@@ -240,7 +240,7 @@ final class _Session {
     final policy = book.plan['connectionPolicy'] as Json?;
     final client = policy == null
         ? newClient()
-        : serialClient ??= (newClient()
+        : pooled[run] ??= (newClient()
             ..maxConnectionsPerHost = policy['maxConnectionsPerHost']
             ..idleTimeout = Duration(seconds: policy['idleSeconds']));
     var reusable = false;
@@ -256,17 +256,17 @@ final class _Session {
         // Only compare in memory. This is a continuity signal, not proof
         // of a TLS session, a successful handshake count or a cache hit.
         final local = req.connectionInfo?.localPort;
+        final lastLocalPort = localPorts[run];
         trace.link = local == null
             ? 'unknown'
-            : !opened
+            : !localPorts.containsKey(run)
             ? 'first'
             : lastLocalPort == null
             ? 'unknown'
             : local == lastLocalPort
             ? 'same'
             : 'changed';
-        lastLocalPort = local;
-        opened = true;
+        localPorts[run] = local;
       }
       trace.enter(_Phase.writing);
       guard(run, end);
@@ -440,8 +440,8 @@ final class _Session {
     try {
       guard(run, deadline);
       final child = run != ledger.parent;
-      // Omit machine timing and arm identifiers. Expose shared remaining
-      // decisions rather than advertising the child's default loop length.
+      // The leader sees both the shared balance and its own remaining
+      // turns. Readers only see their own decision limit.
       final charges = ledger.charges;
       final spent = charges.where((r) => r['status'] != 'tool');
       final remaining = task['requests'] - spent.length;
@@ -451,8 +451,24 @@ final class _Session {
       final used = child
           ? spent.where((r) => r['task'] == job!['task']).length
           : 0;
-      // On spawn the parent hasn't had a chance to request collection yet.
-      final available = child
+      final free = book.cache == 'free';
+      final own = free
+          ? book.rows
+                .where(
+                  (r) =>
+                      r['root'] == task['id'] &&
+                      r['kind'] == 'count' &&
+                      r['run'] == run,
+                )
+                .length
+          : 0;
+      final available = free
+          ? min<int>(
+              remaining,
+              (child ? book.plan['childRequests'] : book.plan['leaderLimit']) -
+                  own,
+            )
+          : child
           ? min<int>(remaining - (used == 0 ? 2 : 1), 2 - used)
           : remaining;
       _require(available > 0, 'requestLimit');
@@ -461,7 +477,8 @@ final class _Session {
         (catalog['spawn'] as List).remove('preset');
       }
       input['remaining'] = {
-        'decisions': available,
+        'decisions': free && !child ? remaining : available,
+        if (free && !child) 'leaderDecisions': available,
         'readUnitsPerQuery': input['remaining']['readUnitsPerQuery'],
         'tools': min<int>(
           input['remaining']['tools'],
@@ -499,7 +516,8 @@ final class _Session {
         binding: {
           'model': writer.id,
           'template': book.plan['template'],
-          if (book.cache != null) ..._wireSeal(body, task['arm'], task['id']),
+          if (book.cache != null)
+            ..._wireSeal(body, task['arm'], task['id'], run),
         },
       );
       final counted = await call(run, id, input, body);
@@ -509,7 +527,7 @@ final class _Session {
         id,
         input,
         book.cache != null
-            ? _cacheGeneration(body, task['arm'], task['id'])
+            ? _cacheGeneration(body, task['arm'], task['id'], run)
             : generationBody(body, book.outputLimit),
         counted: counted['inputTokens'],
         names: names,

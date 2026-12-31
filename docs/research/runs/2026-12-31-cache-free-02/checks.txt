@@ -1,0 +1,19 @@
+2026-12-31  Sol C 自主验证离线准备（free-02），固定基线 0d4207e。
+dart analyze                                                         PASS  No issues found
+dart test agent/test/l1 -j 1 -r expanded                             PASS  180
+dart test agent/test/harness/h4/crash_test.dart -j 1 -r expanded       PASS  11，16 次重放最慢 2539 ms
+dart test agent/test/l1/connection_test.dart -j 1 -r expanded         PASS  8，修正模拟服务分配响应编号的并发问题后复核
+dart test agent/test/l1/connection_test.dart -n '自主 C'              PASS  额外独立运行三次，强制重叠两个生成请求
+python3 -B -m unittest discover -s tool/s5                            PASS  43
+dart run tool/version.dart --check                                   PASS  0.3.0
+cache-free02-plan / cache-free02-mock | verify.py                     PASS  9 对模拟报文，冻结上限 276480 微美元
+模拟场景覆盖直接回答、额度耗尽、逆序交付、来源归属、读写分账、缺省回显、越权和超时。旧派发及未获授权路径拒绝。
+模拟三运行同源 HTTPS，共 18 请求，三条连接分别服务 10/4/4 笔。回环环境允许长连接，不能据此推断线上行为。
+独立复算额外拒绝 11 份改动过的清单或模拟输出，涉及次数、金额、重试、模板、子级上限、连接策略、运行归属、模式和报文摘要。
+固定批 01–04 账本与锁指纹不变，四次 inspect 与修改前逐字节一致，04 归档清单一致，V2 基线复核通过。
+初跑全量 -j 4 与专项重叠时两项 H4 重放超 5 秒。另跑 -j 2 有三项 H4 重放超 5 秒，并发现回环服务在异步读后取共享序号可能重复。
+修正测试服务为异步读前保留独立序号，增加并发屏障。未改变原有身份校验、H4 逻辑或时限。
+未访问供应商或账户、未读真实密钥和作者库、未认领真实批次。未运行 Flutter UI 测试。
+最终 dart test agent/test packages/novel_contracts/test -j 3 -r expanded 为 895/896。唯一失败为 H4 accept / received 重放 5615 ms 超过既有 5000 ms 限制。
+该场景随后单独运行 dart test agent/test/harness/h4/crash_test.dart -j 1 -r expanded -n 'accept / received' 通过，两次重放为 3971 和 3990 ms。
+所有场景均有通过记录，并行全量仍有耗时波动，未将分开复测合并为一次全绿结果。各专项与全量存在重叠，不相加。

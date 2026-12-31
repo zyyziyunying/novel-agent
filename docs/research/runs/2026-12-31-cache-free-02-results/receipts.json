@@ -1,0 +1,576 @@
+{
+  "batch": "openai-cache-sol-free-02",
+  "manifest": "d87d2707934ad02e75c2ec6c53f6fac004248c39087c6667f112b84d96c11735",
+  "counts": 9,
+  "generations": 9,
+  "knownMicroUsd": 22544,
+  "heldMicroUsd": 0,
+  "assessment": {
+    "status": "needsHumanReview",
+    "independentSessions": true,
+    "twoSourcedReports": true,
+    "bothDispositions": true,
+    "sameReportText": false
+  },
+  "complete": true,
+  "stopped": null,
+  "wallMs": 20880,
+  "firstResultMs": 20875,
+  "readerQuestion": "读到这里，你先注意到什么？哪些原句让你这样想？",
+  "answer": "两位读者都先被「纸还没压平，轿厢里的灯就亮了。」抓住，但读到下一句时，反应分岔了。\n\n第一位起初以为只是来电，读到「楼层显示屏上，慢慢浮出一个“家”字。」就想问：电梯要带人去谁的家？\n\n第二位一开始就觉得灯亮得太巧。读到同一句，他觉得屏幕不是在报楼层，而像是在叫人回家。\n\n我采纳两点：灯亮还可以用来电解释，「家」字才让怪异坐实；至于它是在标目的地，还是在召唤人，两种读法都成立，选段并没有替读者选定。",
+  "reports": {
+    "reader1": {
+      "text": "我先注意到停电通知还没贴稳，电梯就亮了：“纸还没压平，轿厢里的灯就亮了。”我本以为只是来电了，可“楼层显示屏上，慢慢浮出一个‘家’字”，一下让我好奇：电梯要带人去谁的家？",
+      "adopt": true,
+      "reason": "从以为来电到追问去谁家，抓住了悬念转向的时刻。",
+      "evidence": "老周把停电通知贴在电梯口。纸还没压平，轿厢里的灯就亮了。楼层显示屏上，慢慢浮出一个“家”字。"
+    },
+    "reader2": {
+      "text": "我先注意到电梯亮得太巧：“纸还没压平，轿厢里的灯就亮了。”接着，“楼层显示屏上，慢慢浮出一个‘家’字”，我才觉得这不像是普通的来电：本该报楼层的屏幕，像是在叫人回家。",
+      "adopt": true,
+      "reason": "把楼层提示读成一声召唤，点出了同一个字的另一层不安。",
+      "evidence": "老周把停电通知贴在电梯口。纸还没压平，轿厢里的灯就亮了。楼层显示屏上，慢慢浮出一个“家”字。"
+    }
+  },
+  "sessions": {
+    "leader": {
+      "calls": [
+        {
+          "countOrder": 1,
+          "generateOrder": 2,
+          "count": {
+            "ms": 1619,
+            "openingMs": 575,
+            "link": "first",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 3112,
+            "openingMs": 2,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "spawn",
+          "counted": 1450,
+          "usage": {
+            "input": 1450,
+            "output": 131,
+            "cached": 0,
+            "writes": 1413,
+            "reasoning": 33,
+            "microUsd": 4917
+          },
+          "breakpoints": 1,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 4,
+          "generateOrder": 5,
+          "count": {
+            "ms": 671,
+            "openingMs": 2,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 4925,
+            "openingMs": 2,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "spawn",
+          "counted": 1571,
+          "usage": {
+            "input": 1571,
+            "output": 156,
+            "cached": 1413,
+            "writes": 121,
+            "reasoning": 58,
+            "microUsd": 2078
+          },
+          "breakpoints": 2,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 10,
+          "generateOrder": 11,
+          "count": {
+            "ms": 524,
+            "openingMs": 3,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 1148,
+            "openingMs": 3,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "wait",
+          "counted": 1692,
+          "usage": {
+            "input": 1692,
+            "output": 27,
+            "cached": 1534,
+            "writes": 121,
+            "reasoning": 0,
+            "microUsd": 800
+          },
+          "breakpoints": 3,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 13,
+          "generateOrder": 14,
+          "count": {
+            "ms": 451,
+            "openingMs": 4,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 1131,
+            "openingMs": 4,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "wait",
+          "counted": 1915,
+          "usage": {
+            "input": 1915,
+            "output": 27,
+            "cached": 1655,
+            "writes": 223,
+            "reasoning": 0,
+            "microUsd": 1067
+          },
+          "breakpoints": 4,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 17,
+          "generateOrder": 18,
+          "count": {
+            "ms": 482,
+            "openingMs": 12,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 4429,
+            "openingMs": 6,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "answer",
+          "counted": 2136,
+          "usage": {
+            "input": 2136,
+            "output": 317,
+            "cached": 1878,
+            "writes": 0,
+            "reasoning": 0,
+            "microUsd": 3874
+          },
+          "breakpoints": 4,
+          "mode": "explicit",
+          "ttl": "30m"
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1450,
+          "output": 131,
+          "reasoning": 33,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 1413,
+          "ordinary": 37,
+          "inputTenthMicroUsd": 36065,
+          "netSavingTenthMicroUsd": -7065,
+          "totalMicroUsd": 4917,
+          "countMs": 1619,
+          "generateMs": 3112
+        },
+        "followups": {
+          "calls": 4,
+          "metered": 4,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 7314,
+          "output": 527,
+          "reasoning": 58,
+          "cachedRequests": 4,
+          "cacheRead": 6480,
+          "cacheWrite": 465,
+          "ordinary": 369,
+          "inputTenthMicroUsd": 25485,
+          "netSavingTenthMicroUsd": 120795,
+          "totalMicroUsd": 7819,
+          "countMs": 2128,
+          "generateMs": 11633
+        },
+        "all": {
+          "calls": 5,
+          "metered": 5,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 8764,
+          "output": 658,
+          "reasoning": 91,
+          "cachedRequests": 4,
+          "cacheRead": 6480,
+          "cacheWrite": 1878,
+          "ordinary": 406,
+          "inputTenthMicroUsd": 61550,
+          "netSavingTenthMicroUsd": 113730,
+          "totalMicroUsd": 12736,
+          "countMs": 3747,
+          "generateMs": 14745
+        }
+      },
+      "connections": {
+        "first": 1,
+        "same": 9,
+        "changed": 0,
+        "unknown": 0,
+        "openingMs": 613,
+        "peerClose": 0
+      }
+    },
+    "reader1": {
+      "calls": [
+        {
+          "countOrder": 3,
+          "generateOrder": 6,
+          "count": {
+            "ms": 1251,
+            "openingMs": 453,
+            "link": "first",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 1380,
+            "openingMs": 3,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "selection",
+          "counted": 867,
+          "usage": {
+            "input": 867,
+            "output": 18,
+            "cached": 0,
+            "writes": 0,
+            "reasoning": 0,
+            "microUsd": 1914
+          },
+          "breakpoints": 0,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 7,
+          "generateOrder": 8,
+          "count": {
+            "ms": 426,
+            "openingMs": 2,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 2335,
+            "openingMs": 2,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "report",
+          "counted": 965,
+          "usage": {
+            "input": 965,
+            "output": 107,
+            "cached": 0,
+            "writes": 0,
+            "reasoning": 0,
+            "microUsd": 3000
+          },
+          "breakpoints": 0,
+          "mode": "explicit",
+          "ttl": "30m"
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 867,
+          "output": 18,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 867,
+          "inputTenthMicroUsd": 17340,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 1914,
+          "countMs": 1251,
+          "generateMs": 1380
+        },
+        "followups": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 965,
+          "output": 107,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 965,
+          "inputTenthMicroUsd": 19300,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 3000,
+          "countMs": 426,
+          "generateMs": 2335
+        },
+        "all": {
+          "calls": 2,
+          "metered": 2,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1832,
+          "output": 125,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 1832,
+          "inputTenthMicroUsd": 36640,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 4914,
+          "countMs": 1677,
+          "generateMs": 3715
+        }
+      },
+      "connections": {
+        "first": 1,
+        "same": 3,
+        "changed": 0,
+        "unknown": 0,
+        "openingMs": 460,
+        "peerClose": 0
+      }
+    },
+    "reader2": {
+      "calls": [
+        {
+          "countOrder": 9,
+          "generateOrder": 12,
+          "count": {
+            "ms": 1030,
+            "openingMs": 560,
+            "link": "first",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 1527,
+            "openingMs": 3,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "selection",
+          "counted": 867,
+          "usage": {
+            "input": 867,
+            "output": 18,
+            "cached": 0,
+            "writes": 0,
+            "reasoning": 0,
+            "microUsd": 1914
+          },
+          "breakpoints": 0,
+          "mode": "explicit",
+          "ttl": "30m"
+        },
+        {
+          "countOrder": 15,
+          "generateOrder": 16,
+          "count": {
+            "ms": 511,
+            "openingMs": 5,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "generation": {
+            "ms": 2423,
+            "openingMs": 4,
+            "link": "same",
+            "persistent": true,
+            "http": 200
+          },
+          "action": "report",
+          "counted": 965,
+          "usage": {
+            "input": 965,
+            "output": 105,
+            "cached": 0,
+            "writes": 0,
+            "reasoning": 0,
+            "microUsd": 2980
+          },
+          "breakpoints": 0,
+          "mode": "explicit",
+          "ttl": "30m"
+        }
+      ],
+      "metrics": {
+        "initial": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 867,
+          "output": 18,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 867,
+          "inputTenthMicroUsd": 17340,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 1914,
+          "countMs": 1030,
+          "generateMs": 1527
+        },
+        "followups": {
+          "calls": 1,
+          "metered": 1,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 965,
+          "output": 105,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 965,
+          "inputTenthMicroUsd": 19300,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 2980,
+          "countMs": 511,
+          "generateMs": 2423
+        },
+        "all": {
+          "calls": 2,
+          "metered": 2,
+          "failures": 0,
+          "heldMicroUsd": 0,
+          "input": 1832,
+          "output": 123,
+          "reasoning": 0,
+          "cachedRequests": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "ordinary": 1832,
+          "inputTenthMicroUsd": 36640,
+          "netSavingTenthMicroUsd": 0,
+          "totalMicroUsd": 4894,
+          "countMs": 1541,
+          "generateMs": 3950
+        }
+      },
+      "connections": {
+        "first": 1,
+        "same": 3,
+        "changed": 0,
+        "unknown": 0,
+        "openingMs": 572,
+        "peerClose": 0
+      }
+    }
+  },
+  "combined": {
+    "initial": {
+      "calls": 3,
+      "metered": 3,
+      "failures": 0,
+      "heldMicroUsd": 0,
+      "input": 3184,
+      "output": 167,
+      "reasoning": 33,
+      "cachedRequests": 0,
+      "cacheRead": 0,
+      "cacheWrite": 1413,
+      "ordinary": 1771,
+      "inputTenthMicroUsd": 70745,
+      "netSavingTenthMicroUsd": -7065,
+      "totalMicroUsd": 8745,
+      "countMs": 3900,
+      "generateMs": 6019
+    },
+    "followups": {
+      "calls": 6,
+      "metered": 6,
+      "failures": 0,
+      "heldMicroUsd": 0,
+      "input": 9244,
+      "output": 739,
+      "reasoning": 58,
+      "cachedRequests": 4,
+      "cacheRead": 6480,
+      "cacheWrite": 465,
+      "ordinary": 2299,
+      "inputTenthMicroUsd": 64085,
+      "netSavingTenthMicroUsd": 120795,
+      "totalMicroUsd": 13799,
+      "countMs": 3065,
+      "generateMs": 16391
+    },
+    "all": {
+      "calls": 9,
+      "metered": 9,
+      "failures": 0,
+      "heldMicroUsd": 0,
+      "input": 12428,
+      "output": 906,
+      "reasoning": 91,
+      "cachedRequests": 4,
+      "cacheRead": 6480,
+      "cacheWrite": 1878,
+      "ordinary": 4070,
+      "inputTenthMicroUsd": 134830,
+      "netSavingTenthMicroUsd": 113730,
+      "totalMicroUsd": 22544,
+      "countMs": 6965,
+      "generateMs": 22410
+    }
+  }
+}

@@ -204,7 +204,7 @@ Json _pairAssessment(Json data, bool complete) {
     'independentSessions': independent,
     'twoSourcedReports': proven,
     'bothDispositions': attributed,
-    'controlIsolated': control,
+    if (data['plan']['track'] != 'free') 'controlIsolated': control,
     if (proven)
       'sameReportText':
           readers.first['report']['text'] == readers.last['report']['text'],

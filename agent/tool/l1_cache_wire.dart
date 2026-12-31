@@ -36,15 +36,28 @@ Json _decodeCount(Json count, String arm) => simulationProjection(
   arm == 'C' ? restoreEvents(count, count: true) : count,
 );
 
-String _partition(String id) => id.startsWith('fixed04/')
-    ? 'novel-abc-04-${id.replaceAll('/', '-')}'
-    : id.startsWith('fixed03/')
-    ? 'novel-abc-03-${id.replaceAll('/', '-')}'
-    : id.startsWith('fixed02/')
-    ? 'novel-abc-02-${id.replaceAll('/', '-')}'
-    : 'novel-abc-01-${id.replaceAll('/', '-')}';
+String _partition(String id, [String run = 'leader']) {
+  if (id == 'free02/C/sol') {
+    if (run == 'leader') return 'novel-free02-C-sol-leader';
+    final reader = RegExp(r'^[a-f0-9]{64}/d([12])/1/1$').firstMatch(run);
+    _require(reader != null, 'readerScope');
+    return 'novel-free02-C-sol-reader-${reader!.group(1)}';
+  }
+  return id.startsWith('fixed04/')
+      ? 'novel-abc-04-${id.replaceAll('/', '-')}'
+      : id.startsWith('fixed03/')
+      ? 'novel-abc-03-${id.replaceAll('/', '-')}'
+      : id.startsWith('fixed02/')
+      ? 'novel-abc-02-${id.replaceAll('/', '-')}'
+      : 'novel-abc-01-${id.replaceAll('/', '-')}';
+}
 
-Json _cacheGeneration(Json count, String arm, String id) {
+Json _cacheGeneration(
+  Json count,
+  String arm,
+  String id, [
+  String run = 'leader',
+]) {
   final g = generationBody(count, _pairOutput);
   if (arm == 'C') {
     g['prompt_cache_options'] = {'mode': 'explicit'};
@@ -52,13 +65,13 @@ Json _cacheGeneration(Json count, String arm, String id) {
   }
   // Generation-only cache accounting partition. Distinct across arms and
   // tracks, constant across turns. No user, workspace or credential data.
-  g['prompt_cache_key'] = _partition(id);
+  g['prompt_cache_key'] = _partition(id, run);
   return g;
 }
 
-Json _wireSeal(Json count, String arm, String id) => {
+Json _wireSeal(Json count, String arm, String id, [String run = 'leader']) => {
   'countSha256': _wireHash(count),
-  'generationSha256': _wireHash(_cacheGeneration(count, arm, id)),
+  'generationSha256': _wireHash(_cacheGeneration(count, arm, id, run)),
 };
 
 void _verifyCacheRows(Json plan, List<Json> rows, {bool complete = false}) {
@@ -69,6 +82,9 @@ void _verifyCacheRows(Json plan, List<Json> rows, {bool complete = false}) {
   final steps = <String, int>{};
   final prior = <String, Json>{};
   final identities = <String>{};
+  final active = <String, String>{};
+  final runSteps = <String, int>{};
+  final owners = <String, String>{};
   var root = 0;
   for (final r in rows) {
     if (r['root'] != tasks[root]['id']) {
@@ -97,6 +113,31 @@ void _verifyCacheRows(Json plan, List<Json> rows, {bool complete = false}) {
           r['hash'] == digest(body),
       'wire',
     );
+    if (plan['track'] == 'free') {
+      final owner = _partition(id, run);
+      _require(
+        (run == 'leader'
+                ? owner == t['partition']
+                : plan['cache']['readerPartitions'].contains(owner)) &&
+            owners.putIfAbsent(owner, () => run) == run,
+        'readerScope',
+      );
+      if (count) {
+        final used = runSteps[run] ?? 0;
+        _require(
+          !active.containsKey(run) &&
+              used <
+                  (run == 'leader'
+                      ? plan['leaderLimit']
+                      : plan['childRequests']),
+          'requestLimit',
+        );
+        active[run] = key;
+        runSteps[run] = used + 1;
+      } else {
+        _require(active.remove(run) == key, 'countMismatch');
+      }
+    }
     if (count) {
       final n = steps[id] ?? 0;
       _require(
@@ -112,6 +153,22 @@ void _verifyCacheRows(Json plan, List<Json> rows, {bool complete = false}) {
       );
       steps[id] = n + 1;
       final view = _decodeCount(body, arm);
+      if (plan['track'] == 'free') {
+        final child = run != 'leader';
+        final remaining = view['remaining'];
+        final cap = child ? plan['childRequests'] : plan['leaderLimit'];
+        final left = cap - runSteps[run]! + 1;
+        _require(
+          (view['history'] as List).length == runSteps[run]! - 1 &&
+              (child
+                  ? !remaining.containsKey('leaderDecisions') &&
+                        remaining['decisions'] == left
+                  : remaining['leaderDecisions'] == left &&
+                        remaining['decisions'] == t['requests'] - n),
+          'requestLimit',
+        );
+        if (child) _projectPair(view, true);
+      }
       // B/C sort data keys. Recover the host's tool argument order for
       // JSON Schema's required arrays without changing the message bytes.
       if (arm != 'A') {
@@ -122,7 +179,7 @@ void _verifyCacheRows(Json plan, List<Json> rows, {bool complete = false}) {
         }
       }
       final reconstructed = _cacheCount(t, view, run != 'leader');
-      final seal = _wireSeal(reconstructed, arm, id);
+      final seal = _wireSeal(reconstructed, arm, id, run);
       _require(
         _wireHash(body) == seal['countSha256'] &&
             digest(r['seal']) == digest(seal),

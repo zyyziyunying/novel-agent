@@ -45,15 +45,18 @@ python3 -B docs/research/runs/2026-12-30-h6/verify.py
 
 [第一批真实验证与盲评](docs/research/2026-12-30-openai-l1-evidence-01.md)已验收并提交为 `1d7cbff`，第二批暂缓。[第三、四批原试验](docs/research/2026-12-30-openai-l1-pair-preflight.md)未完成。[截断复盘和新版对照](docs/research/2026-12-30-openai-l1-pair-v2.md)已完成[真实双初读与基线归档](docs/research/2026-12-30-openai-l1-pair-v2-results.md)，阶段验收已获作者确认并提交为 `6b0ec02`。
 
-[上下文管理与缓存离线对照](docs/research/2026-12-30-context-offline.md)只用公开合成题，对比默认快照与逐事件消息。[三模板补充对照](docs/research/2026-12-30-context-abc.md)另测显式缓存断点。对应冻结指纹请在 `2074283` 核对。新[Sol 三模板准备与安全审查](docs/research/2026-12-30-cache-preflight.md)已将三个模板的正式报文接入独立批次账本，默认不发送。[固定轨迹第一批](docs/research/2026-12-30-cache-fixed-01.md)已在 C 第四次生成时停止，01 仅保留查账和清单复核，查账使用 `cache-fixed-inspect`。[异常复盘与固定轨迹 02](docs/research/2026-12-30-cache-fixed-02.md)完成后，[02 实测](docs/research/2026-12-30-cache-fixed-02-results.md)在 A 首轮缓存回执校验时停止，已有账本只读复核使用 `cache-fixed02-inspect`。01 至 03 的派发均已退役。[03 回执兼容与固定轨迹](docs/research/2026-12-30-cache-fixed-03.md)获单独授权，[03 实测](docs/research/2026-12-30-cache-fixed-03-results.md)在 C 第二轮生成握手失败后停批。已有账本只读复核使用 `cache-fixed03-inspect`。[04 连接复用与 C 五轮方案](docs/research/2026-12-30-cache-fixed-04.md)经单独授权完成[04 实测](docs/research/2026-12-31-cache-fixed-04-results.md)，已有账本只读复核使用 `cache-fixed04-inspect`。自主委派暂缓。以下命令在当前仓库根目录离线运行，无需密钥。最后一条需本机已有解盲后的 V2 账本，只读复算。
+[上下文管理与缓存离线对照](docs/research/2026-12-30-context-offline.md)只用公开合成题，对比默认快照与逐事件消息。[三模板补充对照](docs/research/2026-12-30-context-abc.md)另测显式缓存断点。对应冻结指纹请在 `2074283` 核对。新[Sol 三模板准备与安全审查](docs/research/2026-12-30-cache-preflight.md)已将三个模板的正式报文接入独立批次账本，默认不发送。[固定轨迹第一批](docs/research/2026-12-30-cache-fixed-01.md)已在 C 第四次生成时停止，01 仅保留查账和清单复核，查账使用 `cache-fixed-inspect`。[异常复盘与固定轨迹 02](docs/research/2026-12-30-cache-fixed-02.md)完成后，[02 实测](docs/research/2026-12-30-cache-fixed-02-results.md)在 A 首轮缓存回执校验时停止，已有账本只读复核使用 `cache-fixed02-inspect`。01 至 03 的派发均已退役。[03 回执兼容与固定轨迹](docs/research/2026-12-30-cache-fixed-03.md)获单独授权，[03 实测](docs/research/2026-12-30-cache-fixed-03-results.md)在 C 第二轮生成握手失败后停批。已有账本只读复核使用 `cache-fixed03-inspect`。[04 连接复用与 C 五轮方案](docs/research/2026-12-30-cache-fixed-04.md)经单独授权完成[04 实测](docs/research/2026-12-31-cache-fixed-04-results.md)，已有账本只读复核使用 `cache-fixed04-inspect`。固定轨迹 04 已验收并提交为 `0d4207e`，该批与旧三组自主派发入口已退役。请在该提交核对 04 冻结源码。
+
+[第二批自主委派缓存验证](docs/research/2026-12-31-cache-free-02.md)只使用 C，已单独授权完成[实测与解盲](docs/research/2026-12-31-cache-free-02-results.md)。新增真实调用须另行授权。HTTPS 回环测试需支持 `req -addext` 的 OpenSSL。以下命令在当前仓库根目录离线运行，无需密钥。最后一条需本机已有解盲后的 V2 账本，只读复算。
 
 ```sh
 dart agent/tool/context_lab.dart
 dart agent/tool/context_abc.dart
-dart agent/tool/openai_l1.dart cache-fixed04-plan | python3 -B docs/research/runs/2026-12-30-cache-fixed-04/verify.py
-dart agent/tool/openai_l1.dart cache-fixed04-mock | python3 -B docs/research/runs/2026-12-30-cache-fixed-04/verify.py
+dart agent/tool/openai_l1.dart cache-free02-plan | python3 -B docs/research/runs/2026-12-31-cache-free-02/verify.py
+dart agent/tool/openai_l1.dart cache-free02-mock | python3 -B docs/research/runs/2026-12-31-cache-free-02/verify.py
 python3 -B docs/research/runs/2026-12-30-cache-fixed-03-results/verify.py
 python3 -B docs/research/runs/2026-12-31-cache-fixed-04-results/verify.py
+python3 -B docs/research/runs/2026-12-31-cache-free-02-results/verify.py
 dart test agent/test/l1 -j 1
 dart agent/tool/openai_l1.dart pair-v2-metrics | python3 -B docs/research/runs/2026-12-30-context-offline/verify_metrics.py
 ```

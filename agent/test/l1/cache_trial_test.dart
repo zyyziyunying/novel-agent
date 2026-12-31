@@ -36,16 +36,13 @@ void main() {
   for (final track in ['fixed', 'free']) {
     test('$track 独立授权绑定冻结清单、版本、时间、金额、次数和材料', () {
       final fixed = track == 'fixed', p = l1.cachePlan(track);
-      final n = fixed ? 5 : 27;
+      final n = fixed ? 5 : 9;
       expect(p['maxMicroUsd'], n * 30720);
       expect(p['maxGenerations'], n);
       expect(p['maxCounts'], n);
       expect(p['retries'], 0);
       expect(p['models'].single['model'], 'gpt-6.2-sol');
-      expect(
-        p['tasks'].map((t) => t['partition']).toSet(),
-        hasLength(fixed ? 1 : 3),
-      );
+      expect(p['tasks'].map((t) => t['partition']).toSet(), hasLength(1));
       expect(p['tasks'].map((t) => t['text']).toSet(), hasLength(1));
       final now = DateTime.utc(2026, 12, 30, 13);
       final grant = <String, dynamic>{
@@ -64,6 +61,10 @@ void main() {
             jsonEncode({...grant, ...change}),
             at ?? now,
           );
+      if (fixed) {
+        expect(() => check({}), throwsA(isA<Denied>()));
+        return;
+      }
       check({});
       for (final delta in <Json>[
         {'approve': l1.approvalId(l1.cachePlan(fixed ? 'free' : 'fixed'))},
@@ -84,9 +85,12 @@ void main() {
         {...p, 'endpoint': 'http://localhost'},
         {
           ...p,
-          'order': fixed ? ['B'] : p['order'].reversed.toList(),
+          'order': ['B'],
         },
-        if (fixed) {...p, 'connectionPolicy': null},
+        {...p, 'connectionPolicy': null},
+        {...p, 'leaderLimit': 6},
+        {...p, 'childRequests': 3},
+        {...p, 'maxChildren': 3},
         {...p, 'outputPerCall': 1},
       ]) {
         expect(
@@ -157,7 +161,9 @@ void main() {
           final body = Map<String, dynamic>.of(g['body']);
           expect(
             body.remove('prompt_cache_key'),
-            plan['tasks'].singleWhere((t) => t['arm'] == c['arm'])['partition'],
+            c['run'] == 'leader'
+                ? plan['tasks'].single['partition']
+                : 'novel-free02-C-sol-reader-${c['run'].split('/')[1].substring(1)}',
           );
           if (c['arm'] == 'C') {
             expect(body.remove('prompt_cache_options'), {'mode': 'explicit'});
@@ -202,7 +208,9 @@ void main() {
             );
           }
         } else {
-          expect(l1.cacheReview(r).keys, ['甲', '乙', '丙']);
+          expect(l1.cacheReview(r), {'text': r['outcomes'].single['text']});
+          expect(r['assessment']['bothDispositions'], true);
+          expect(r['assessment'].containsKey('controlIsolated'), false);
           expect(
             r['outcomes'].every(
               (o) => o['readers'].length == 2 && o['uses'].length == 2,

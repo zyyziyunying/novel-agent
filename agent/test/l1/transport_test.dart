@@ -28,13 +28,15 @@ void main() {
       expect(text.contains('PRIVATE_REASONING_MARKER'), false);
     }
   });
-  test('01 至 03 派发命令退役，04 无独立审批时在读取凭据前停止', () async {
+  test('固定批和旧自主批派发退役，自主 02 无独立审批时在读取凭据前停止', () async {
     final config = (await Isolate.packageConfig)!.toFilePath();
     for (final command in [
       'cache-fixed-execute',
       'cache-fixed02-execute',
       'cache-fixed03-execute',
       'cache-fixed04-execute',
+      'cache-free-execute',
+      'cache-free02-execute',
     ]) {
       final worker = await Process.start(Platform.resolvedExecutable, [
         '--disable-dart-dev',
@@ -49,7 +51,7 @@ void main() {
       final msg = await worker.stderr.transform(utf8.decoder).join();
       expect(
         msg,
-        contains(command == 'cache-fixed04-execute' ? 'invalid' : 'retired'),
+        contains(command == 'cache-free02-execute' ? 'invalid' : 'retired'),
       );
     }
   });

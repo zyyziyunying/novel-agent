@@ -119,9 +119,14 @@ Future<void> main(List<String> args) async {
           'pair-v2-execute' ||
           'cache-fixed-execute' ||
           'cache-fixed02-execute' ||
-          'cache-fixed03-execute':
+          'cache-fixed03-execute' ||
+          'cache-fixed04-execute' ||
+          'cache-free-execute':
         throw const Denied('retired');
-      case 'cache-fixed-plan' || 'cache-fixed02-plan' || 'cache-fixed03-plan':
+      case 'cache-fixed-plan' ||
+          'cache-fixed02-plan' ||
+          'cache-fixed03-plan' ||
+          'cache-fixed04-plan':
         stdout.writeln(
           jsonEncode(
             _frozenCache(
@@ -147,15 +152,15 @@ Future<void> main(List<String> args) async {
             ),
           ),
         );
-      case 'cache-fixed04-plan' ||
-          'cache-fixed04-mock' ||
+      case 'cache-free-plan':
+        stdout.writeln(jsonEncode(_frozenCache('free', archive: '04')));
+      case 'cache-fixed04-mock' ||
           'cache-fixed04-inspect' ||
-          'cache-fixed04-execute' ||
-          'cache-free-plan' ||
-          'cache-free-mock' ||
-          'cache-free-inspect' ||
-          'cache-free-execute' ||
-          'cache-free-review':
+          'cache-free02-plan' ||
+          'cache-free02-mock' ||
+          'cache-free02-inspect' ||
+          'cache-free02-execute' ||
+          'cache-free02-review':
         await _cacheCommand(command, local);
       default:
         throw const Denied('args');

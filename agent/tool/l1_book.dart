@@ -27,7 +27,6 @@ final class _Book {
         for (final (i, t) in (plan['tasks'] as List).indexed)
           if (i.isEven) t['case']: coin != (i ~/ 2).isEven,
       },
-      if (cache == 'free') 'reviewOrder': [0, 1, 2]..shuffle(Random.secure()),
       'attempts': <Json>[],
       'outcomes': <Json>[],
       'stopped': null,
@@ -136,7 +135,7 @@ final class _Book {
         'manifest': digest(plan),
         'wireSha256': _wireHash(body),
         'seal': count
-            ? _wireSeal(body, task['arm'], task['id'])
+            ? _wireSeal(body, task['arm'], task['id'], run)
             : rows.singleWhere(
                 (r) => r['key'] == key && r['kind'] == 'count',
               )['seal'],
@@ -212,21 +211,17 @@ final class _Book {
             outcomes.length == plan['tasks'].length && data['stopped'] == null,
       );
       if (fixedArchive != '01') {
-        for (final (i, row) in rows.indexed) {
+        final previous = <(String, String), Json>{};
+        for (final row in rows) {
+          final key = (row['root'] as String, row['run'] as String);
           _verifyTransport(
             row,
             mock: mock,
             serial: plan['connectionPolicy'] != null,
-            previous: i == 0 ? null : rows[i - 1],
+            previous: previous[key],
           );
+          previous[key] = row;
         }
-      }
-      if (cache == 'free') {
-        final order = data['reviewOrder'] as List;
-        _require(
-          order.length == 3 && order.toSet().containsAll([0, 1, 2]),
-          'reviewOrder',
-        );
       }
       _require(
         outcomes.indexed.every(
@@ -286,7 +281,7 @@ final class _Book {
           (plan['tasks'] as List).cast<Json>(),
           outcomes,
         ),
-        if (cache == 'free') 'reviewOrder': data['reviewOrder'],
+        if (cache == 'free') 'assessment': _pairAssessment(data, completed),
       } else if (pair)
         'assessment': _pairAssessment(data, completed),
       'swaps': data['swaps'],

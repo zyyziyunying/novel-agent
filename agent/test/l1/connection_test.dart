@@ -67,16 +67,29 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  void listen({int? closeAfter, bool closeAll = false, int? reject}) {
+  void listen({
+    int? closeAfter,
+    bool closeAll = false,
+    int? reject,
+    bool overlap = false,
+  }) {
+    final concurrent = Completer<void>();
+    var waiting = 0;
     server.listen((req) async {
       expect(req.persistentConnection, true);
       ports.add(req.connectionInfo!.remotePort);
       paths.add(req.uri.path);
-      final data = jsonDecode(await utf8.decoder.bind(req).join()) as Json;
+      // Reserve the response ID before reading bytes on concurrent sockets.
+      final ordinal = paths.length;
       final count = req.uri.path.endsWith('input_tokens');
-      final raw = await l1.simulateCache(count, data, paths.length);
-      if (reject == paths.length) raw.remove('prompt_cache_options');
-      if (closeAll || paths.length == closeAfter) {
+      if (overlap && !count && ordinal > 2 && !concurrent.isCompleted) {
+        if (++waiting == 2) concurrent.complete();
+        await concurrent.future.timeout(const Duration(seconds: 5));
+      }
+      final data = jsonDecode(await utf8.decoder.bind(req).join()) as Json;
+      final raw = await l1.simulateCache(count, data, ordinal);
+      if (reject == ordinal) raw.remove('prompt_cache_options');
+      if (closeAll || ordinal == closeAfter) {
         req.response.persistentConnection = false;
       }
       req.response.write(jsonEncode(raw));
@@ -132,6 +145,42 @@ void main() {
       expect(() => l1.inspectCacheMock(dir, 'fixed'), throwsA(anything));
     });
   }
+
+  test('自主 C 主创与两个并发读者各自复用一条 TLS 连接', () async {
+    listen(overlap: true);
+    final r = await l1.rehearseCache(
+      dir,
+      'free',
+      port: server.port,
+      loopbackTls: trusted,
+    );
+    expect(r['complete'], true, reason: r['stopped']);
+    final rows = (r['attempts'] as List).cast<Json>();
+    expect(ports, hasLength(18));
+    expect(
+      ports.toSet().map((p) => ports.where((x) => x == p).length),
+      unorderedEquals([10, 4, 4]),
+    );
+    final sessions = rows.map((a) => a['run']).toSet();
+    expect(sessions, hasLength(3));
+    final stats = r['cacheSummary']['C']['connectionsByRun'];
+    expect(stats.keys.toSet(), sessions);
+    for (final run in sessions) {
+      expect(stats[run]['first'], 1);
+      expect(stats[run]['same'], run == 'leader' ? 9 : 3);
+      expect(stats[run]['peerClose'], 0);
+      expect(stats[run]['openingMs'], greaterThanOrEqualTo(0));
+    }
+    for (final run in sessions) {
+      final stream = rows.where((a) => a['run'] == run);
+      expect(stream.map((a) => a['transport']['link']), [
+        'first',
+        ...List.filled(run == 'leader' ? 9 : 3, 'same'),
+      ]);
+    }
+    expect(l1.inspectCacheMock(dir, 'free'), r);
+    await released();
+  });
 
   test('三模板模拟之间关闭连接，每组独立复用', () async {
     listen();
