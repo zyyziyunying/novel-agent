@@ -18,6 +18,10 @@
 
 [H7.5 端到端验收与退出](docs/research/2026-12-31-h75-acceptance.md)汇总《渡口来信》11 条分支和 108 组长轨迹。用 `python3 -B docs/research/runs/2026-12-31-h75/verify.py` 离线复算。用 `dart run agent/test/harness/h7/ferry.dart` 重跑合成事务，或用 `dart run agent/tool/h7_acceptance.dart` 重新测量规模矩阵。
 
+[H7 自主任务 02](docs/research/2026-12-31-h7-free-02.md)在隔离副本中修订了字面检索说明。根目录运行 `python3 -B agent/tool/h7_free_02.py test` 执行模拟回归，也可将 `test` 换为 `plan`、`mock` 或 `review`。用 `python3 -B docs/research/runs/2026-12-31-h7-free-02/verify.py` 独立复算。[修订版实测](docs/research/2026-12-31-h7-free-02-results.md)四题已通过作者验收，保留修订后的检索工具说明。可用 `python3 -B docs/research/runs/2026-12-31-h7-free-02-results/verify.py` 只读复算。
+
+[H7 自主任务 01](docs/research/2026-12-31-h7-free-01.md)的离线与真实执行入口分开。在仓库根目录运行 `dart run agent/tool/h7_free.dart plan` 重建冻结清单，`dart run agent/tool/h7_free.dart review` 查看模拟答复，`dart run agent/tool/h7_free.dart mock` 查看完整模拟轨迹。可用 `python3 -B docs/research/runs/2026-12-31-h7-free-01/verify.py` 独立复核报文和预算。[第二批实测在 T3 停止](docs/research/2026-12-31-h7-free-01-results.md)，可用 `python3 -B docs/research/runs/2026-12-31-h7-free-01-results/verify.py` 只读复算。
+
 [H7 固定轨迹 01](docs/research/2026-12-31-h7-fixed-01.md)的离线入口与一次性真实执行入口分开。[第一批实测已通过验收](docs/research/2026-12-31-h7-fixed-01-results.md)，可用 `python3 -B docs/research/runs/2026-12-31-h7-fixed-01-results/verify.py` 只读复算。在根目录运行 `dart run agent/tool/h7_fixed.dart plan` 重建清单，`dart run agent/tool/h7_fixed.dart mock` 演练模拟回执，或用 `python3 -B docs/research/runs/2026-12-31-h7-fixed-01/verify.py` 独立复核两组六帧报文和预算。
 
 <a id="h4-合成工作台"></a>
