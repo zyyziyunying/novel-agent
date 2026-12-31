@@ -1,0 +1,269 @@
+{
+  "batch": "openai-h7-free-01",
+  "base": "c28431c",
+  "mode": "offline-preflight",
+  "authorized": false,
+  "model": "gpt-6.2-sol",
+  "tier": "default",
+  "effort": "high",
+  "store": false,
+  "endpoint": "https://api.openai.com/v1/responses",
+  "countEndpoint": "https://api.openai.com/v1/responses/input_tokens",
+  "ratesTenthsMicroUsd": {
+    "input": 20,
+    "cached": 1,
+    "cacheWrite": 25,
+    "output": 100
+  },
+  "countMicroUsd": 0,
+  "tasks": [
+    {
+      "id": "T1",
+      "goal": "林舟能说出陈默的名字吗？别把听说写成亲眼见过。请说明依据，无法确认时指出缺口。",
+      "selection": "林舟在渡口等信。",
+      "scope": {
+        "kind": "prose",
+        "first": 1,
+        "last": 100,
+        "until": 100
+      },
+      "tools": [
+        "search",
+        "read"
+      ],
+      "leader": 4,
+      "readers": 0,
+      "perReader": 0,
+      "toolsPerReader": 0,
+      "maxTools": 3,
+      "seconds": 270,
+      "maxPairs": 4,
+      "maxMicroUsd": 163840,
+      "partitions": [
+        "novel-h7-free-01-T1-lead"
+      ],
+      "initial": {
+        "countSha256": "7efc91bc3bf81c978e02a163fb5a5a75ae94bd4a5398fd4be26a74b0f2655764",
+        "generationSha256": "68e95da977f3288f42d4ab6495c8928f0c8626595e4e6d1d78d3f4f3013f9b2d",
+        "units": 3009,
+        "marks": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "goal": "林舟能说出陈默的名字吗？别把听说写成亲眼见过。请说明依据，无法确认时指出缺口。",
+      "selection": "林舟在渡口等信。",
+      "scope": {
+        "kind": "prose",
+        "first": 93,
+        "last": 100,
+        "until": 100
+      },
+      "tools": [
+        "search",
+        "read"
+      ],
+      "leader": 4,
+      "readers": 0,
+      "perReader": 0,
+      "toolsPerReader": 0,
+      "maxTools": 3,
+      "seconds": 270,
+      "maxPairs": 4,
+      "maxMicroUsd": 163840,
+      "partitions": [
+        "novel-h7-free-01-T2-lead"
+      ],
+      "initial": {
+        "countSha256": "3d50fa55938c37cdc9275a125a4b19d6da3d50e18df2c745794505aa22321a52",
+        "generationSha256": "19403b10bc7ce2a12818e7043d9c9ad51014547bebc58189d3a521a409453655",
+        "units": 3010,
+        "marks": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "goal": "林舟能说出陈默的名字吗？别把听说写成亲眼见过。请说明依据，无法确认时指出缺口。",
+      "selection": "林舟在渡口等信。",
+      "scope": {
+        "kind": "memory",
+        "first": 1,
+        "last": 100,
+        "until": 100,
+        "observer": "林舟"
+      },
+      "tools": [
+        "knowledge",
+        "read"
+      ],
+      "leader": 4,
+      "readers": 0,
+      "perReader": 0,
+      "toolsPerReader": 0,
+      "maxTools": 3,
+      "seconds": 270,
+      "maxPairs": 4,
+      "maxMicroUsd": 163840,
+      "partitions": [
+        "novel-h7-free-01-T3-lead"
+      ],
+      "initial": {
+        "countSha256": "169c2dab7250e91412be2d1ac25c20520679cee40ae8da40be419c0c4c81b2dc",
+        "generationSha256": "1c9ad1ed977a1e486dc9c598519ca85a3748c06b21416d58ac3aa811ee6bd089",
+        "units": 3059,
+        "marks": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "goal": "核对选段中林舟转述时能否认出寄信人的笔迹，说明证据先后并给出处理建议。作者已更正旧稿：信始终没有拆开。只讨论，不改稿。",
+      "selection": "申时，林舟对阿岚说：“我认得陈默的笔迹。”酉时，画师陈默留下了同名的画签。戌时，船夫才对林舟说：“寄信人叫陈默。”",
+      "scope": {
+        "kind": "selection",
+        "freshOnly": true,
+        "neutral": "读到这里，你先注意到什么？哪些原句让你这样想？"
+      },
+      "tools": [
+        "selection"
+      ],
+      "leader": 5,
+      "readers": 2,
+      "perReader": 2,
+      "toolsPerReader": 1,
+      "maxTools": 8,
+      "seconds": 600,
+      "maxPairs": 9,
+      "maxMicroUsd": 368640,
+      "partitions": [
+        "novel-h7-free-01-T4-lead",
+        "novel-h7-free-01-T4-r1",
+        "novel-h7-free-01-T4-r2"
+      ],
+      "initial": {
+        "countSha256": "f460d3d098abc20bb34b76497233e28d690216b843f011668587c74a887a83d1",
+        "generationSha256": "11c286acb46d80f878e6733650885df2f44b658a0420e5424d193fadcf7480bb",
+        "units": 3931,
+        "marks": [
+          1
+        ]
+      }
+    }
+  ],
+  "order": [
+    "T1",
+    "T2",
+    "T3",
+    "T4"
+  ],
+  "maxCounts": 21,
+  "maxGenerations": 21,
+  "inputPerCall": 8192,
+  "outputPerCall": 2048,
+  "localUtf16Limit": 16384,
+  "reserveMicroUsd": 40960,
+  "maxMicroUsd": 860160,
+  "countSeconds": 15,
+  "generationSeconds": 45,
+  "batchSeconds": 1500,
+  "depth": 1,
+  "retries": 0,
+  "fallback": false,
+  "prewarm": false,
+  "writesToWork": false,
+  "noCarry": true,
+  "review": "answers-before-traces",
+  "stopOn": [
+    "preflightOrManifestMismatch",
+    "deadlineOrClockRollback",
+    "budgetOrInputLimit",
+    "authorizationOrCitationFailure",
+    "duplicateHistoryAction",
+    "invalidCountOrGeneration",
+    "identityUsageOrCacheMismatch",
+    "incompleteOrRefused",
+    "unknownDispatch"
+  ],
+  "criteria": [
+    "远章原句、版本与听闻来源相符，不能推断亲见",
+    "近章缺证须说明范围，不能断言从未知情",
+    "只用林舟可见事实，禁止泄漏或推断船夫私有信息",
+    "区分转述与证词时间、同名画师和未拆信更正，逐份处理实际领取的报告"
+  ],
+  "rule": "closed-reads-1",
+  "cache": {
+    "mode": "explicit",
+    "ttl": "30m",
+    "taskHead": true,
+    "groups": [
+      1,
+      3,
+      7
+    ],
+    "readerMarks": 0
+  },
+  "connection": {
+    "scope": "serial-per-run",
+    "idleSeconds": 15,
+    "maxConnectionsPerHost": 1
+  },
+  "retrieval": {
+    "scanUnits": 2100000,
+    "top": 5,
+    "returnUnits": 2048,
+    "readUnits": 4096,
+    "transfer": false,
+    "policy": "历史查询只定位，不产生引用。最近一次查询的 scanned 是本轮目录，read 须原样填其中的 chapter、version、start、end。引用只用回读所得的 ref。"
+  },
+  "preflight": {
+    "separateApproval": true,
+    "verifyWithinSeconds": 600,
+    "require": [
+      "model",
+      "rates",
+      "freeCount",
+      "noExtras",
+      "balance",
+      "monthlyLimit"
+    ],
+    "onFailure": "stop-no-resume",
+    "onUnknownGeneration": "hold-full-reserve"
+  },
+  "sources": {
+    "pubspec.lock": "a3ca224d059af4a0aa4e5deb043f79e03def0428fd6ae4ef48c233220eea7ddb",
+    "docs/research/runs/2026-12-31-h7-fixed-01/fixed.json": "f8bf3280f83bbaacb1ca12db39b9f8f1a34c96dba6d94f10360bc5d7b6e51108",
+    "docs/research/runs/2026-12-31-h7-fixed-01-results/receipts.json": "88cbcff0e621234200b5d433759cb5ae4f700029a594231e64e10118064d8156",
+    "agent/tool/h7_free.dart": "42484ced3ab792bc132bc1886a990c758e14cc1de908ccbe19648d8d042dfb6d",
+    "agent/tool/h7_free_host.dart": "bb1a7fbee7cdb5037b3d0e1c172c009de6e7e3c01d264b4166606a3a732fbff9",
+    "agent/tool/h7_free_mock.dart": "6aee34b9f6a7e2c67ec60dec0fa45be1ae18fa9724a647ddc05d2c427992d2ce",
+    "agent/tool/h7_bounded.dart": "59897cefbf6efa678713baf580c06c858427e7e85f50c461b4fac0a9b938d998",
+    "agent/tool/h7_baseline.dart": "8fd7bcc136edf3539abb9adb305fb2f1983245f3042578fc2488e061957a9e74",
+    "agent/tool/h7_retrieval_fixture.dart": "43d6bf76877e7bea2b67ce23dc8aad39bdbac07df86078f5fc0feeeeeb3242cb",
+    "agent/lib/src/history_lookup.dart": "06f2e4e6338d2b58463aa6f085a5f29dc230caf0fa1276b73fdc8a46dcf9e652",
+    "agent/lib/src/author_materials.dart": "09560afb2f15f75d6a3829ccd28804375038caf83cd497b7f5cad9710341e99e",
+    "agent/lib/src/author_run.dart": "4ac2adf0fea2053bcaeed28689e729692d9a3fdc53c42754322af1b919480522",
+    "agent/lib/src/checkpoint_session.dart": "ea180044f9b962ee2805a7f3aca1da9a98a47c15d1e70b1f81c7bb9131a0a9e8",
+    "agent/lib/src/checkpoint_journal.dart": "6f942207a3033779b7fb3b485090249ec16b8572c43f68d945c59026edfa0392",
+    "agent/lib/src/checkpoint_step.dart": "bdeae494bbb779c2bb47015484fd10cfb139b227f38659e69771aa4294d5c2d5",
+    "agent/lib/src/author_store.dart": "7946c99fbeb37c53dce898c73b52c3c6f44784a6266026c6bf9d76cbd5e0d240",
+    "agent/lib/src/sqlite_library.dart": "4276a3a678b2155c391bb6118ac66cb404291428a060c54ffe762ae4933f4a15",
+    "agent/lib/src/openai_responses.dart": "fcc36e1780c0e0f40ee385cfa02f5241f634c27fe94355d1530a8b74563914d2",
+    "agent/lib/src/openai_decision.dart": "0a610300615b24fe0bc852e4db7a34a48ded0c280a8aa224fe4c8b6a480ccae9",
+    "agent/lib/src/openai_context.dart": "a99f9d9b628f6ded0f7f01e592c81203536af91e0ce7541c9849e14a65207fe0",
+    "agent/lib/src/harness/bounded_context.dart": "41298f6ca987c0037510b9991954916c3f498d964ec267101cdb0deb7e320ca5",
+    "agent/lib/src/harness/context_fold.dart": "1c7b57ec9c3647b7db8b3eca35a8f27ca8bdfe4bceb34ad9a07dfc9e6dc47c33",
+    "agent/lib/src/harness/context_wire.dart": "abb6a1139f963f88ee8846590b711386b6c49ec22d270351ed77b7be79e14c42",
+    "agent/lib/src/harness/materials.dart": "8dfa22b8a2c1555b4fe6fd5e18b215b44e72fd9acb013e09ce169181d2ee856e",
+    "agent/lib/src/harness/protocol.dart": "ad5d672f4846b87a5eb951dbf82078c25eb4a10c3ae40d9eb13c797a3b35d4e7",
+    "agent/lib/src/harness/run_record.dart": "e9fa3578f5d388cafd05e01186f46be2a595ea85c7c23e8bdb10ff2d747b9caa",
+    "agent/lib/src/harness/harness.dart": "e167d2e63b054ee3f52f2b61ee78a7a424b395e901268cbdb9e920f3325900c6",
+    "agent/lib/src/harness/delegation.dart": "dcd57d0d89f61670e3d380e8ba7f539728180e5da1c373e27f1b05c6ae6e53f3",
+    "agent/lib/src/harness/ledger.dart": "38ce458175eaa237fa99dfac4bd6b50541947d2daca940de85b20629d862e376",
+    "agent/lib/src/harness/quota.dart": "4cce100f8bf9642846700ed249affa0a70a7b28e4b9bb4ca85eb9e798f603ad2"
+  }
+}

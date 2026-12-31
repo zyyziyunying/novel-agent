@@ -1,0 +1,9 @@
+7287747ce97f279cae64612dba92f0e9d0f2d85ea0efbedf4fcf355f0ff65e7c  docs/research/runs/2026-12-31-h7-free-01/free.json
+9ddee30117eb0c2017d9b1d84279794d380f8d7ea0f30034ded2b9d613bf07d0  docs/research/runs/2026-12-31-h7-free-01/mock.json
+5425b25d2d59f988588191f2f98957d86054314fc18ab8d5a9d7166b06a7633f  docs/research/runs/2026-12-31-h7-free-01/review.json
+923dad25975802b289083e92b1653e450b710fc862c234daa82858408ba05e64  docs/research/runs/2026-12-31-h7-free-01/verify.py
+663658a723233c6e78fc52f9fd0a54daf736957179c5cbd515a3105b827d9658  docs/research/runs/2026-12-31-h7-free-01/checks.txt
+42484ced3ab792bc132bc1886a990c758e14cc1de908ccbe19648d8d042dfb6d  agent/tool/h7_free.dart
+bb1a7fbee7cdb5037b3d0e1c172c009de6e7e3c01d264b4166606a3a732fbff9  agent/tool/h7_free_host.dart
+6aee34b9f6a7e2c67ec60dec0fa45be1ae18fa9724a647ddc05d2c427992d2ce  agent/tool/h7_free_mock.dart
+2dd423caf2b94d0eff8db6b70eef42efad2f860a64557417c7d62976e310f198  agent/test/harness/h7/free_test.dart
