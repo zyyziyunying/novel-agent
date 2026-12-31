@@ -1,0 +1,352 @@
+// Generated into the isolated H8.4 source tree by agent/tool/h84.py.
+// The original H8.3 Studio still owns all author and proposal commands.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/harness.dart' show Decide;
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart' show book, dispute, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../../../support/library_commands.dart';
+import '../../h2/scenario.dart' show spawn;
+import '../studio.dart';
+
+part 'clocks.dart';
+part 'author.dart';
+part 'integrity.dart';
+
+Future<String> refused(
+  FutureOr<Object?> Function() attempt,
+  String expected,
+) async {
+  try {
+    await attempt();
+  } on LibraryFailure catch (e) {
+    require(e.code == expected, 'expected $expected, got ${e.code}');
+    return e.code;
+  }
+  throw StateError('expected refusal $expected');
+}
+
+class Rehearsal extends Studio {
+  Rehearsal(super.plan, {required super.limit}) {
+    // Studio opens its empty site immediately. Install our transport and
+    // clock before seeding the work or allocating any goal.
+    db.close();
+    open();
+  }
+
+  int now = 1000;
+  String boot = 'test-boot';
+  bool readable = true;
+  int automatic = 0;
+  Decide? _transport;
+  final calls = <Json>[];
+  final claims = <Json>[];
+  Json? beforeDamage;
+
+  int ticks() {
+    if (!readable) throw StateError('clock unavailable');
+    return now;
+  }
+
+  void open() {
+    db = site.open(
+      onOpen: (d) => sql = d,
+      ticks: ticks,
+      boot: () => boot,
+      windowLimit: limit,
+      fixture: (v) async {
+        final actor = _transport;
+        if (actor == null) {
+          automatic++;
+          throw StateError('unsolicited dispatch');
+        }
+        // An explicit step permits at most one call, even on a timeout.
+        _transport = null;
+        views.add(v);
+        return await actor(v);
+      },
+    );
+    require(sql.userVersion == 8, 'wrong work format');
+  }
+
+  @override
+  void restart() {
+    db.close();
+    open();
+    db.authorView(book);
+  }
+
+  @override
+  Future<Json> step(
+    String session, {
+    Decide? actor,
+    Json? schedule,
+    String run = 'lead',
+    String? token,
+    String? request,
+  }) async {
+    require((actor == null) != (schedule == null), 'ambiguous step');
+    final int count = views.length;
+    final String guard = token ?? status(session)['token'];
+    _transport = actor;
+    try {
+      return await db.stepCheckpoint(
+        ref(session),
+        token: guard,
+        run: run,
+        request: request ?? next(),
+        schedule: schedule,
+      );
+    } finally {
+      _transport = null;
+      if (views.length != count) {
+        require(views.length == count + 1 && actor != null, 'unexpected call');
+        calls.add({'session': session, 'run': run});
+      }
+    }
+  }
+
+  Future<Json> recover([
+    String session = 'g',
+    String? request,
+    String? token,
+  ]) async {
+    final key = request ?? next();
+    final old = db.authorResult(book, key);
+    final n = views.length;
+    final receipt = await db.restoreCheckpoint(
+      ref(session),
+      request: key,
+      token: token ?? status(session)['token'],
+    );
+    require(
+      views.length == n &&
+          digest(receipt) == digest(db.authorResult(book, key)!) &&
+          (old == null || digest(old) == digest(receipt)),
+      'restore invoked transport or changed receipt',
+    );
+    claims.add({
+      for (final k in [
+        'session',
+        'request',
+        'phase',
+        'cursor',
+        'rebuilt',
+        'verifiedUnits',
+        'verifiedFrames',
+      ])
+        k: receipt[k],
+      'replayed': old != null,
+    });
+    return receipt;
+  }
+
+  Future<Json> reply([String session = 'g']) => db.stepCheckpoint(
+    ref(session),
+    token: status(session)['token'],
+    request: next(),
+    reply: session == 'g' ? plan['correction'] : '只写当时的信封。',
+  );
+
+  Future<Json> ask([String session = 'g']) => step(
+    session,
+    actor: (_) async => {
+      'kind': 'ask',
+      'text': session == 'g' ? '如何写这句？' : '保留信封状态吗？',
+    },
+  );
+
+  Future<void> waitForAuthor() async {
+    await start('g');
+    await search('g', '陈默');
+    require((await ask())['phase'] == 'waiting', 'no author wait');
+  }
+
+  Future<void> finishDraft() async {
+    final n = views.length;
+    final result = await reply();
+    require(
+      views.length == n && result['phase'] == 'ready',
+      'reply dispatched',
+    );
+    await deliverDraft();
+  }
+
+  Future<void> deliverDraft() async {
+    await step(
+      'g',
+      actor: (v) async {
+        require(
+          v['history'].last['author'] == plan['correction'],
+          'lost reply',
+        );
+        return proposal(v, plan['B']);
+      },
+    );
+    require(
+      draft('g')['valid'] && draft('g')['cited'].single['version'] == 'v2',
+      'invalid B',
+    );
+  }
+
+  Json sessionProof(String session) {
+    final c = context(session);
+    final st = Map.of(beforeDamage ?? status(session))..remove('token');
+    final stop = sql.select(
+      'SELECT at FROM clock_stops WHERE work=? AND goal=? AND session=?',
+      [book, c['root'], session],
+    ).firstOrNull;
+    return {
+      for (final key in [
+        'root',
+        'session',
+        'parent',
+        'target',
+        'permission',
+        'grants',
+        'observer',
+        'instruction',
+      ])
+        key: c[key],
+      ...st,
+      'closedAt': stop?['at'],
+      if (beforeDamage != null) 'beforeDamage': true,
+    };
+  }
+
+  @override
+  Json audit() {
+    require(automatic == 0 && calls.length == views.length, 'implicit advance');
+    final sessions = [
+      for (final row in sql.select(
+        'SELECT id FROM sessions WHERE work=? ORDER BY rowid',
+        [book],
+      ))
+        sessionProof(row['id']),
+    ];
+    final drafts = <Json>[];
+    for (final s in sessions) {
+      final name = s['session'];
+      final records = goal(
+        s['root'],
+      )['drafts'].where((d) => d['session'] == name);
+      for (final Json d in records) {
+        final row = sql
+            .select(
+              '''SELECT o.content,l.hash FROM manuscripts m
+          JOIN objects o ON o.hash=m.proof JOIN checkpoint_links l
+          ON l.session=m.session AND l.work=m.work AND l.goal=m.goal
+          WHERE m.work=? AND m.session=?''',
+              [book, name],
+            )
+            .single;
+        final Json p = jsonDecode(row['content']);
+        require(
+          digest(context(name)) == p['binding'] &&
+              p['journal'] == row['hash'] &&
+              p['attempt'] == s['attempts'] &&
+              p['fragment'] == d['fragment'] &&
+              digest(p['dependencies']) == digest(d['sources']),
+          'draft lost source or journal binding',
+        );
+        drafts.add({
+          for (final k in [
+            'root',
+            'session',
+            'target',
+            'permission',
+            'revision',
+            'attempt',
+            'fragment',
+            'full',
+            'sources',
+            'cited',
+            'reports',
+          ])
+            k: p[k],
+          'selection': jsonDecode(p['selection']),
+          for (final k in ['proposal', 'status', 'valid']) k: d[k],
+        });
+      }
+    }
+    return {
+      'now': now,
+      'automatic': automatic,
+      'calls': calls.length,
+      'claims': claims,
+      'sessions': sessions,
+      'drafts': drafts,
+      'actions': actions,
+    };
+  }
+}
+
+void seed(Rehearsal s, String id, String name) {
+  if (name == 'downstream') return;
+  seedBook(s.sql, 101);
+  setBody(s.sql, 101, s.plan['original']);
+  setBody(s.sql, 2, id == 'R11' ? s.plan['sealed'] : s.plan['first']);
+  setBody(s.sql, 3, s.plan['late']);
+  setBody(s.sql, 11, '船夫的私信暗号是水鸟。');
+  if (id == 'R08') {
+    for (int n = 2; n <= 6; n++) {
+      final String text = n == 2 ? s.plan['first'] : '陈默是第$n幅画的同名人物。';
+      setBody(s.sql, n, ('${'潮' * 256}$text').padRight(900, '雨'));
+    }
+  }
+}
+
+Future<Json> execute(Json plan, Json limits, String id, String name) async {
+  final s = Rehearsal(plan, limit: limits[id == 'R08' ? 'fold' : 'primary']);
+  try {
+    seed(s, id, name);
+    final Json outcome = await switch (id) {
+      'R02' || 'R03' || 'R04' || 'R07' => clocks(s, id, name, limits),
+      'R05' || 'R06' => ownership(s, name),
+      'R08' => folded(s, name),
+      'R09' => report(s),
+      'R10' => invalidated(s, name),
+      'R11' => transaction(s, name),
+      'R12' => integrity(s, name),
+      _ => throw StateError('unrecognized group'),
+    };
+    return {'outcome': outcome, ...s.audit()};
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('只接受固定离线题面');
+  Json load(String stage) => jsonDecode(
+    File('docs/research/runs/2026-12-31-$stage/cases.json').readAsStringSync(),
+  );
+  final study = load('h84'), plan = load('h83');
+  await isolated(() async {
+    for (var n = 0; n < study['samples']; n++) {
+      for (final group in (study['cases'] as Json).entries) {
+        for (final String name in group.value) {
+          try {
+            final row = await execute(plan, study['limits'], group.key, name);
+            stdout.writeln(
+              jsonEncode({'id': group.key, 'case': name, 'sample': n, ...row}),
+            );
+          } catch (_) {
+            stderr.writeln('failed: ${group.key}/$name/$n');
+            rethrow;
+          }
+        }
+      }
+    }
+  });
+}

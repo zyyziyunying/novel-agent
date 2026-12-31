@@ -1,0 +1,338 @@
+part of 'sqlite_library.dart';
+
+// Local synthetic units. Knowledge of an attempted dispatch is durable even
+// when no response can be trusted. Only a committed settle spends actuals.
+const _lifeMs = 86400000,
+    _activeMs = 180000,
+    _singleMs = 60000,
+    _feeLimit = 245760;
+const _over = LibraryFailure('request_limit', '同一目标剩余额度不足。');
+int _charge(Json data, int output) =>
+    ((data['inner'] == 0 ? data['units'] : data['inner']) as int) + 4 * output;
+
+Json _charges(_Replay r) {
+  final h = r.hold;
+  final int reserved = h?['sent'] == false ? h!['charge'] : 0;
+  final int unknown = h?['sent'] == true ? h!['charge'] : 0;
+  return {
+    for (final field in ['paid', 'activeMs', 'waitMs']) field: r.state[field],
+    'reserved': reserved,
+    'unknownCost': unknown,
+    'feeLeft': _feeLimit - r.state['paid'] - reserved - unknown,
+  };
+}
+
+void _applyBudget(_Replay r, Json event) {
+  final Json data = event['data'];
+  final int now = event['at'];
+  final kind = event['kind'];
+  if (r.cursor == 0) {
+    _requireEvent(
+      data['until'] == data['start'] + _lifeMs &&
+          now < data['until'] &&
+          data['mode'] == 'offline-84' &&
+          data['evidence'] == evidenceRule &&
+          const [8192, 16384].contains(data['windowLimit']),
+    );
+    return;
+  }
+  final paused = r.phase == 'waiting' && r.hold == null;
+  r.state[paused ? 'waitMs' : 'activeMs'] += now - r.time;
+  if (kind != 'late') _requireEvent(r.state['activeMs'] < _activeMs);
+  if (kind == 'reserve') {
+    _requireEvent(
+      data['at'] == now &&
+          data['until'] > now &&
+          data['until'] <=
+              min(now + _singleMs, r.state['binding']['until'] as int) &&
+          data['units'] <= 16384 &&
+          data['inner'] >= 0 &&
+          data['inner'] <= r.state['binding']['windowLimit'] &&
+          data['charge'] == _charge(data, 2048) &&
+          data['charge'] <= r.budget['feeLeft'] &&
+          data['remaining']['decisions'] == r.budget['requests'] &&
+          data['remaining']['tools'] == r.budget['tools'] &&
+          data['remaining']['time'] > 0 &&
+          data['remaining']['time'] <= _singleMs,
+    );
+  }
+  if (kind == 'reserve' || kind == 'reply') {
+    _requireEvent(
+      data['request'] is String &&
+          data['fp'] is String &&
+          !r.events.any(
+            (e) =>
+                e['data']['request'] == data['request'] &&
+                ['reserve', 'reply'].contains(e['kind']),
+          ),
+    );
+  }
+  if (['sent', 'settle', 'invalid'].contains(kind)) {
+    _requireEvent(
+      r.hold != null && now < r.hold!['until'] && r.state['late'] == null,
+    );
+  }
+  if (kind == 'settle' || kind == 'invalid') {
+    if (kind == 'settle') {
+      _requireEvent(jsonEncode(data['decision']).length == data['output']);
+    }
+    r.state['paid'] += _charge(r.hold!, data['output']);
+  }
+}
+
+// Redact request IDs, file identities, site-specific hashes and raw ticks
+// from bindings. Raw evidence is re-read only through authorized pins.
+const _fields = [
+  'action',
+  'units',
+  'inner',
+  'ranges',
+  'visible',
+  'view',
+  'at',
+  'until',
+  'charge',
+  'originalUnits',
+  'hydratedUnits',
+];
+List<Json> _frames(_Replay r) => [
+  for (final Json a in r.attempts)
+    {
+      for (final k in [..._fields, 'run', 'output', 'status']) k: a[k],
+    },
+];
+List<Json> _events(_Replay r) {
+  final ids = <String, int>{};
+  return [
+    for (final e in r.events)
+      {
+        for (final k in ['seq', 'at', 'kind', 'run']) k: e[k],
+        'data': switch (e['kind']) {
+          'start' => {
+            for (final k in ['start', 'until', 'limit', 'windowLimit'])
+              k: e['data'][k],
+          },
+          'reserve' || 'reply' => {
+            'request': ids.putIfAbsent(
+              e['data']['request'],
+              () => ids.length + 1,
+            ),
+            if (e['kind'] == 'reply')
+              'author': e['data']['author']
+            else
+              for (final k in [..._fields, 'remaining']) k: e['data'][k],
+          },
+          _ => e['data'],
+        },
+      },
+  ];
+}
+
+extension _Continuation on SqliteLibrary {
+  int _now() {
+    try {
+      final t = _readTicks();
+      if (t < 0 || t < _lastRead) throw _expired;
+      return _lastRead = t;
+    } on Object {
+      throw _expired;
+    }
+  }
+
+  String _bootIdentity() {
+    try {
+      final value = _readBoot == _bootKey
+          ? (_boot ??= _bootKey())
+          : _readBoot();
+      if (value.isEmpty) throw _expired;
+      return value;
+    } on Object {
+      throw _expired;
+    }
+  }
+
+  // A claim can advance time without appending an event. Commit its lower
+  // bound with the generation and check it across sessions and processes.
+  void _clockFloor(String work, String goal, String boot, int now) {
+    final floor = _db.select(
+      'SELECT boot,at FROM goal_clocks WHERE work=? AND goal=?',
+      [work, goal],
+    ).firstOrNull;
+    if (floor == null || floor['boot'] != boot || now < floor['at']) {
+      throw _expired;
+    }
+  }
+
+  void _advanceClock(String work, String goal) {
+    final now = _now();
+    _db.execute(
+      '''INSERT INTO goal_clocks VALUES(?,?,?,?)
+      ON CONFLICT(work,goal) DO UPDATE SET at=excluded.at
+      WHERE goal_clocks.boot=excluded.boot AND goal_clocks.at<=excluded.at''',
+      [work, goal, _bootIdentity(), now],
+    );
+    if (_db.updatedRows != 1) throw _expired;
+  }
+
+  // Freeze the final unjournalled interval in the author's own transaction.
+  // Losing the clock must not prevent revocation or refund elapsed time.
+  void _stopClocks(String work) {
+    final ended = _db.select(
+      '''SELECT s.work,s.goal,s.id FROM sessions s
+      LEFT JOIN clock_stops t ON s.id=t.session AND s.work=t.work AND s.goal=t.goal
+      WHERE s.work=? AND s.state IN ('cancelled','superseded') AND t.at IS NULL''',
+      [work],
+    );
+    if (ended.isEmpty) return;
+    int now;
+    try {
+      now = _now();
+    } on LibraryFailure {
+      now = -1;
+    }
+    for (final row in ended) {
+      _db.execute('INSERT INTO clock_stops VALUES(?,?,?,?)', [
+        ...row.values,
+        now,
+      ]);
+    }
+  }
+
+  // The site lock and the goal's in-process gate cover the read/reserve
+  // interval. Reconstruct old charges from their journals, never from UI logs.
+  Json _totals(_Branch b, int? asOf, {bool strict = false}) {
+    final out = <String, dynamic>{
+      'activeMs': 0,
+      'waitMs': 0,
+      'paid': 0,
+      'reserved': 0,
+      'unknownCost': 0,
+      'requests': 0,
+    };
+    for (final row in _db.select(
+      '''SELECT s.id,s.state,t.at FROM sessions s
+          LEFT JOIN clock_stops t ON s.id=t.session AND s.work=t.work AND s.goal=t.goal
+          WHERE s.work=? AND s.goal=?''',
+      [b.ref.work, b.ref.goal],
+    )) {
+      final other = row['id'] == b.ref.session
+          ? null
+          : _branch(CheckpointRef(b.ref.work, b.ref.goal, row['id']));
+      try {
+        final r = other?.replay ?? b.replay;
+        if (strict &&
+            asOf != null &&
+            (asOf < r.time ||
+                row['at'] != null && (row['at'] < 0 || asOf < row['at']))) {
+          throw _expired;
+        }
+        final totals = _charges(r);
+        for (final k in totals.keys.where(out.containsKey)) {
+          out[k] += totals[k];
+        }
+        if (!r.terminal) {
+          final int end = row['at'] ?? asOf ?? r.time;
+          final elapsed = end < 0 ? _activeMs : max(0, end - r.time);
+          out[r.phase == 'waiting' && r.hold == null ? 'waitMs' : 'activeMs'] +=
+              elapsed;
+        }
+        out['requests'] += r.attempts.length + (r.hold == null ? 0 : 1);
+      } finally {
+        other?.journal.close();
+      }
+    }
+    out['feeLeft'] =
+        _feeLimit - out['paid'] - out['reserved'] - out['unknownCost'];
+    _requireEvent(out['feeLeft'] >= 0 && out['requests'] <= 32);
+    return out;
+  }
+
+  int _timeLeft(_Branch b, int now) {
+    final Json clock = b.context['checkpoint'];
+    final totals = _totals(b, now, strict: true);
+    final int remaining = _activeMs - (totals['activeMs'] as int);
+    return min(_singleMs, min(remaining, (clock['until'] as int) - now));
+  }
+
+  void _checkClock(_Branch b) {
+    final now = _now();
+    final Json clock = b.context['checkpoint'];
+    final r = b.replay;
+    _clockFloor(b.ref.work, b.ref.goal, clock['boot'], now);
+    if (clock['boot'] != _bootIdentity() ||
+        now < r.time ||
+        clock['until'] != clock['start'] + _lifeMs ||
+        _timeLeft(b, now) <= 0 ||
+        (r.hold?['sent'] == true && now >= r.hold!['until'])) {
+      throw _expired;
+    }
+    if (!clock.entries.every((e) => r.state['binding'][e.key] == e.value)) {
+      throw _corrupt;
+    }
+  }
+
+  bool _hasStep(String id) =>
+      _db.select('SELECT 1 FROM step_receipts WHERE id=?', [id]).isNotEmpty;
+
+  Json? _stepReceipt(String id, String fp) {
+    if (receipt(id) != null ||
+        _db.select(
+          'SELECT 1 FROM control_results WHERE request=? UNION ALL SELECT 1 FROM memory_runs WHERE request=?',
+          [id, id],
+        ).isNotEmpty) {
+      throw _requestConflict;
+    }
+    final row = _db.select('SELECT * FROM step_receipts WHERE id=?', [
+      id,
+    ]).firstOrNull;
+    if (row == null) return null;
+    if (row['fingerprint'] != fp) throw _requestConflict;
+    if (row['receipt'] == '') throw _busy;
+    return _json(row['receipt']);
+  }
+
+  // Reserve IDs before dispatch. An interrupted tail is linked once, in the
+  // same transaction as manuscript creation or a recovery claim.
+  void _publishStep(_Branch b) {
+    final r = b.replay;
+    final e = r.events.last;
+    final kind = e['kind'];
+    if (kind == 'reserve' || kind == 'reply' || kind == 'release') {
+      final data = kind == 'release'
+          ? r.events.lastWhere((event) => event['kind'] == 'reserve')['data']
+          : e['data'];
+      _db.execute('INSERT OR IGNORE INTO step_receipts VALUES(?,?,?)', [
+        data['request'],
+        data['fp'],
+        '',
+      ]);
+      if (_db.select(
+        'SELECT 1 FROM step_receipts WHERE id=? AND fingerprint=?',
+        [data['request'], data['fp']],
+      ).isEmpty) {
+        throw _requestConflict;
+      }
+    }
+    if (!['settle', 'received', 'reply', 'release'].contains(kind)) return;
+    final Json cmd = kind == 'reply'
+        ? e['data']
+        : r.events.lastWhere((item) => item['kind'] == 'reserve')['data'];
+    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') return;
+    final result = {
+      'phase': r.phase,
+      'attempts': r.attempts.length,
+      'token': b.token,
+      'cursor': r.cursor,
+      'budget': r.budget,
+      'consumed': r.state['consumed'],
+      'refs': r.refs.keys.toList(),
+      'request': cmd['request'],
+      'released': kind == 'release',
+    };
+    _db.execute(
+      "UPDATE step_receipts SET receipt=? WHERE id=? AND fingerprint=? AND receipt=''",
+      [jsonEncode(result), cmd['request'], cmd['fp']],
+    );
+    if (_db.updatedRows == 0 && !_hasStep(cmd['request'])) throw _corrupt;
+  }
+}

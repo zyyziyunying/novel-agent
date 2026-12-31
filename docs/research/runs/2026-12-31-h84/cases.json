@@ -1,0 +1,134 @@
+{
+  "base": "f0ac9ff",
+  "author": "f2ba26c",
+  "book": 8,
+  "journal": 203,
+  "samples": 3,
+  "limits": {
+    "session": 10,
+    "goal": 32,
+    "tools": 12,
+    "primary": 16384,
+    "fold": 8192,
+    "input": 1000000,
+    "output": 200000,
+    "singleOutput": 2048,
+    "perCallMs": 60000,
+    "activeMs": 180000,
+    "lifetimeMs": 86400000,
+    "fee": 245760,
+    "inRate": 1,
+    "outRate": 4,
+    "flight": 1
+  },
+  "cases": {
+    "R02": [
+      "wait30s",
+      "wait2h",
+      "near24h"
+    ],
+    "R03": [
+      "callBefore",
+      "callAt",
+      "callAfter",
+      "activeBefore",
+      "activeAt",
+      "activeAfter",
+      "totalBefore",
+      "totalAt",
+      "totalAfter"
+    ],
+    "R04": [
+      "rollback",
+      "boot",
+      "unavailable",
+      "sleep"
+    ],
+    "R05": [
+      "concurrent",
+      "staleToken"
+    ],
+    "R06": [
+      "replay",
+      "conflict"
+    ],
+    "R07": [
+      "timeout",
+      "late",
+      "transport"
+    ],
+    "R08": [
+      "fold",
+      "unrelated",
+      "hidden"
+    ],
+    "R09": [
+      "correctedReport"
+    ],
+    "R10": [
+      "edit",
+      "revoke",
+      "stop",
+      "observer"
+    ],
+    "R11": [
+      "reject",
+      "undo",
+      "downstream"
+    ],
+    "R12": [
+      "snapshot",
+      "gap",
+      "backup",
+      "foreign"
+    ]
+  },
+  "control": "controlRun",
+  "points": [
+    "control",
+    "beforeReserve",
+    "reserve",
+    "inFlight",
+    "event/settle",
+    "journal/settle",
+    "reported",
+    "received",
+    "consumed",
+    "waiting",
+    "draft",
+    "correctBefore",
+    "correctAfter",
+    "acceptBefore",
+    "acceptDuring",
+    "acceptAfter",
+    "sent",
+    "released",
+    "claimDuring",
+    "claimAfter",
+    "replied",
+    "resumedFlight"
+  ],
+  "unknown": [
+    "inFlight",
+    "event/settle",
+    "sent",
+    "resumedFlight"
+  ],
+  "invalid": [
+    "correctAfter"
+  ],
+  "special": [
+    "realWait",
+    "lock"
+  ],
+  "required": [
+    "R01/controlRun",
+    "R05/lock",
+    "R07/limit",
+    "R09/reports",
+    "noImplicitDispatch",
+    "noDuplicateEffects",
+    "reconstructOriginalEvents",
+    "blockUnknown"
+  ]
+}

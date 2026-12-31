@@ -1,0 +1,134 @@
+--- checkpoint_step.dart
++++ checkpoint_step.dart
+@@ -3 +3 @@
+-/// One explicitly authorized local action. There is no timer, auto-wake,
++/// One explicitly authorized local action. There is no auto-wake,
+@@ -10,0 +11,2 @@
++    String? request,
++    Json? schedule,
+@@ -12 +14,12 @@
+-    if (_stepping.containsKey(ref.session)) throw _busy;
++    if (!_checkpoints || _closed || _siteId != _lab['id']) throw _archived;
++    final id = readText(request ?? 'step-$token');
++    final fp = digest(['step', ref._args, token, run, reply, schedule]);
++    final old = _stepReceipt(id, fp);
++    if (old != null) return old;
++    if (_pendingIds.contains(id) ||
++        _claiming.contains(ref.session) ||
++        _stepping.values.any(
++          (v) => v.ref.work == ref.work && v.ref.goal == ref.goal,
++        )) {
++      throw _busy;
++    }
+@@ -14,0 +28 @@
++    _pendingIds.add(id);
+@@ -28 +42,2 @@
+-        if (run != 'lead' ||
++        if (schedule != null ||
++            run != 'lead' ||
+@@ -35 +50 @@
+-        _recordStep(b, 'reply', run, {'author': text});
++        _recordStep(b, 'reply', run, {'author': text, 'request': id, 'fp': fp});
+@@ -41 +56 @@
+-        await _decideStep(b, run, hidden);
++        await _decideStep(b, run, hidden, id, fp, schedule);
+@@ -43 +58 @@
+-      return _summary(b);
++      return _stepReceipt(id, fp) ?? (throw _corrupt);
+@@ -44,0 +60 @@
++      _pendingIds.remove(id);
+@@ -52 +68,8 @@
+-    b.journal.append(b.replay, _ticks(), kind, run, data, boundary: _boundary);
++    b.journal.append(
++      b.replay,
++      kind == 'reserve' ? data['at'] : _now(),
++      kind,
++      run,
++      data,
++      boundary: _boundary,
++    );
+@@ -90 +113,8 @@
+-  Future<void> _decideStep(_Branch b, String run, List<String> hidden) async {
++  Future<void> _decideStep(
++    _Branch b,
++    String run,
++    List<String> hidden,
++    String request,
++    String fp,
++    Json? schedule,
++  ) async {
+@@ -147,0 +178 @@
++    final task = _task(b, run, selection, room, tools);
+@@ -150,19 +181 @@
+-      task: {
+-        'goal': child
+-            ? (fresh ? '独立阅读选段，报告直观感受。' : spec!['question'])
+-            : c['instruction'],
+-        'canEdit': !child && rights.contains('edit'),
+-        if (!child && rights.contains('delegate'))
+-          'collaboration': {
+-            'modes': ['fresh', 'scoped'],
+-            'operations': ['spawn', 'wait', 'cancel'],
+-          },
+-        'target': c['target'],
+-        'permission': c['permission'],
+-        'policy': 'h7-offline',
+-        if (until == n) 'selection': selection.visible,
+-        'until': until,
+-        if (!child) 'observer': ?c['observer'],
+-        'tools': [for (final t in tools) t.description],
+-        if (tools.contains(Tool.read)) 'catalog': room.catalog,
+-      },
++      task: task,
+@@ -176 +189 @@
+-        'time': c['checkpoint']['until'] - _ticks(),
++        'time': _timeLeft(b, _now()),
+@@ -211,8 +224,10 @@
+-          _boundary?.call('beforeReserve');
+-          _recordStep(b, 'reserve', run, {
+-            'action': r.attempts.length + 1,
+-            'input': digest(view),
+-            'units': projection['units'],
+-            'projection': projection,
+-          });
+-          _recordStep(b, 'sent', run, {});
++          final result = await _dispatch(
++            b,
++            run,
++            view,
++            projection,
++            schedule,
++            request,
++            fp,
++            (size) => output = size,
++          );
+@@ -220,5 +235 @@
+-          final response = await _fixture(view);
+-          final size = jsonEncode(response).length;
+-          if (size > 2048) throw const Denied('outputLimit');
+-          output = size;
+-          return response;
++          return result;
+@@ -227,4 +238 @@
+-      if (child && r.jobs[run]['state'] == 'cancelled') {
+-        _recordStep(b, 'late', run, {'output': output});
+-        return;
+-      }
++      if (child && r.jobs[run]['state'] == 'cancelled') throw _invalidDraft;
+@@ -241,2 +248,0 @@
+-      // A thrown transport before a receipt remains unknown. A known but
+-      // invalid/late response is accounting only, never an action or report.
+@@ -244,12 +250 @@
+-        try {
+-          _validBranch(b);
+-        } on LibraryFailure {
+-          b.journal.append(r, _ticks(), 'late', run, {'output': output});
+-          rethrow;
+-        }
+-        _recordStep(
+-          b,
+-          r.jobs[run]?['state'] == 'cancelled' ? 'late' : 'invalid',
+-          run,
+-          {'output': output},
+-        );
++        _accountFailure(b, run, output!);

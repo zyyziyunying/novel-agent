@@ -1,0 +1,46 @@
+--- checkpoint_journal.dart
++++ checkpoint_journal.dart
+@@ -3 +3 @@
+-// Format 7 is opt-in. H2's format 201 has no continuation protocol.
++// Format 8 is opt-in. H2's format 201 has no continuation protocol.
+@@ -8 +8,10 @@
+-PRAGMA user_version=7;
++CREATE TABLE goal_clocks(work TEXT,goal TEXT,boot TEXT NOT NULL,at INTEGER NOT NULL,
++ PRIMARY KEY(work,goal), FOREIGN KEY(work,goal) REFERENCES goals(work,id));
++CREATE TABLE clock_stops(work TEXT,goal TEXT,session TEXT,at INTEGER NOT NULL,
++ PRIMARY KEY(work,goal,session), FOREIGN KEY(work,goal,session) REFERENCES sessions(work,goal,id));
++CREATE TABLE step_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL);
++CREATE TRIGGER reserve_step BEFORE INSERT ON receipts WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.id)
++ BEGIN SELECT RAISE(ABORT,'reserved'); END;
++CREATE TRIGGER reserve_step_control BEFORE INSERT ON control_results WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.request)
++ BEGIN SELECT RAISE(ABORT,'reserved'); END;
++PRAGMA user_version=8;
+@@ -14 +23 @@
+-PRAGMA user_version=202;
++PRAGMA user_version=203;
+@@ -34,0 +44 @@
++  final events = <Json>[];
+@@ -47,0 +58,3 @@
++    'activeMs': 0,
++    'waitMs': 0,
++    'paid': 0,
+@@ -68,0 +82 @@
++    ..._charges(this),
+@@ -100,0 +115 @@
++    _applyBudget(this, e);
+@@ -131,0 +147,3 @@
++      case 'late':
++        _requireEvent(hold?['sent'] == true && hold?['run'] == run);
++        state['late'] = data;
+@@ -133 +150,0 @@
+-      case 'late':
+@@ -146,3 +163 @@
+-          if (kind != 'late' || jobs[run]?['state'] != 'cancelled') {
+-            state['phase'] = 'failed';
+-          }
++          state['phase'] = 'failed';
+@@ -163,0 +179 @@
++    events.add(e);
+@@ -258 +274 @@
+-      if (db.userVersion != 202) throw _corrupt;
++      if (db.userVersion != 203) throw _corrupt;

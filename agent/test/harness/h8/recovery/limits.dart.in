@@ -1,0 +1,262 @@
+// Offline boundary probes using the same format-8 API as the matrix.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:novel_agent/novel_agent.dart';
+
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import '../../../../tool/h8_evidence.dart' show require, isolated;
+import '../../h2/scenario.dart' show spawn;
+import 'cases.dart' as lab;
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('固定合成库演练');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final name in [
+      'closed',
+      'floor',
+      'receipt',
+      'inFlight',
+      'session',
+      'child',
+      'goal',
+      'fee',
+      'overOutput',
+      'scope',
+    ]) {
+      final s = lab.Rehearsal(plan, limit: 16384);
+      try {
+        lab.seed(s, 'R07', name);
+        await s.start(
+          'g',
+          grants: ['edit', 'read', if (name == 'child') 'delegate'],
+        );
+        final checks = await probe(s, name);
+        require(s.automatic == 0, 'implicit dispatch');
+        stdout.writeln(
+          jsonEncode({'case': name, 'calls': s.views.length, ...checks}),
+        );
+      } catch (_) {
+        stderr.writeln('limit probe failed $name');
+        rethrow;
+      } finally {
+        s.db.close();
+      }
+    }
+  });
+}
+
+Future<Json> probe(lab.Rehearsal s, String name) async {
+  Future<Json> correct(String id) => s.control(
+    'g',
+    'correct',
+    id: id,
+    fields: {'text': '仅核实，缺证追问。', 'grants': <String>[]},
+  );
+  Json totals([String id = 'g']) => s.status(id)['totals'];
+  void checkBalance(Json t) {
+    require(
+      t['paid'] + t['reserved'] + t['unknownCost'] + t['feeLeft'] == 245760 &&
+          t['feeLeft'] >= 0 &&
+          t['requests'] <= 32,
+      'invalid shared budget',
+    );
+  }
+
+  switch (name) {
+    case 'closed':
+      s.now += 179999;
+      await correct('new');
+      require(
+        totals('new')['activeMs'] == 179999,
+        'correction lost elapsed time',
+      );
+      s.now++;
+      await lab.refused(() => s.ask('new'), 'expired');
+      return totals('new');
+    case 'floor':
+      await s.search('g', '陈默');
+      await s.ask();
+      s.now += 3600000;
+      s.restart();
+      await s.recover();
+      s.now--;
+      s.restart();
+      await lab.refused(s.recover, 'expired');
+      await lab.refused(() => correct('new'), 'expired');
+      return {'blocked': s.status('g')['blocked']};
+    case 'scope':
+      await s.search('g', '陈默');
+      s.db.close();
+      s.db = s.site.open(
+        ticks: s.ticks,
+        boot: () => s.boot,
+        windowLimit: 8192,
+        onOpen: (d) => s.sql = d,
+      );
+      await lab.refused(s.recover, 'draft_conflict');
+      return {'blocked': s.status('g')['blocked']};
+    case 'receipt':
+      final String token = s.status('g')['token'];
+      final first = await s.step(
+        'g',
+        request: 'first',
+        actor: (_) async => {'kind': 'ask', 'text': '何时？'},
+      );
+      s.restart();
+      final replay = await s.db.stepCheckpoint(
+        s.ref('g'),
+        token: token,
+        request: 'first',
+      );
+      require(
+        digest(first) == digest(replay) &&
+            !s.status('g')['owner'] &&
+            s.views.length == 1,
+        'replayed action',
+      );
+      await lab.refused(
+        () => s.db.stepCheckpoint(
+          s.ref('g'),
+          token: token,
+          request: 'first',
+          reply: 'x',
+        ),
+        'request_conflict',
+      );
+      return totals();
+    case 'inFlight':
+      final ready = Completer<void>(), release = Completer<void>();
+      final pending = s.step(
+        'g',
+        actor: (_) async {
+          ready.complete();
+          await release.future;
+          return {'kind': 'ask', 'text': '迟到的回答'};
+        },
+      );
+      await ready.future;
+      try {
+        final before = totals();
+        checkBalance(before);
+        require(before['unknownCost'] > 0, 'not charged');
+        await lab.refused(
+          () => s.db.stepCheckpoint(s.ref('g'), token: s.status('g')['token']),
+          'checkpoint_busy',
+        );
+        await correct('new');
+        await lab.refused(
+          () => s.db.stepCheckpoint(
+            s.ref('new'),
+            token: s.status('new')['token'],
+          ),
+          'checkpoint_busy',
+        );
+      } finally {
+        release.complete();
+      }
+      await lab.refused(() => pending, 'draft_conflict');
+      s.restart();
+      final after = totals('new');
+      checkBalance(after);
+      require(
+        after['unknownCost'] > 0 &&
+            s.views.length == 1 &&
+            s.goal('g')['drafts'].isEmpty,
+        'late result credited',
+      );
+      return after;
+    case 'overOutput':
+      try {
+        await s.step(
+          'g',
+          actor: (_) async => {'kind': 'ask', 'text': '潮' * 2049},
+        );
+        throw StateError('oversized result delivered');
+      } on Denied catch (e) {
+        require(e.reason == 'outputLimit', 'wrong refusal');
+      }
+      s.restart();
+      await lab.refused(s.recover, 'unknown');
+      checkBalance(totals());
+      return totals();
+    case 'child':
+      await s.step(
+        'g',
+        schedule: spawn('k1', blind: true)..['args']['until'] = 101,
+      );
+      for (int i = 0; i < 8; i++) {
+        await s.ask();
+        await s.reply();
+      }
+      try {
+        await s.step(
+          'g',
+          run: 'r1',
+          actor: (_) async => throw StateError('child consumed final decision'),
+        );
+        throw StateError('child allowed');
+      } on Denied catch (e) {
+        require(e.reason == 'childLimit', 'unexpected child refusal');
+      }
+      await s.ask();
+      require(totals()['requests'] == 10, 'lead could not finish');
+      return totals();
+    case 'session':
+      for (int i = 0; i < 10; i++) {
+        await s.ask();
+        await s.reply();
+      }
+      try {
+        await s.ask();
+        throw StateError('eleventh decision');
+      } on Denied catch (e) {
+        require(e.reason == 'exhausted', 'wrong refusal');
+      }
+      return totals();
+    case 'goal':
+    case 'fee':
+      final byFee = name == 'fee';
+      final pack = byFee ? 6 : 10;
+      var id = 'g';
+      for (int i = 0; i < 32; i++) {
+        if (i > 0 && i % pack == 0) {
+          id = 'group$i';
+          await correct(id);
+        }
+        final before = totals(id);
+        try {
+          await s.step(
+            id,
+            actor: (_) async => {
+              'kind': 'ask',
+              'text': byFee ? '雨' * 1200 : '请补充。',
+            },
+          );
+        } on LibraryFailure catch (e) {
+          require(
+            byFee &&
+                e.code == 'request_limit' &&
+                i == s.views.length &&
+                digest(before) == digest(totals(id)),
+            'unexpected failure',
+          );
+          require(before['feeLeft'] < 24576, 'fee refusal too early');
+          return before;
+        }
+        await s.reply(id);
+        checkBalance(totals(id));
+        require(totals(id)['requests'] == i + 1, 'branch budget reset');
+      }
+      require(!byFee, 'fee not enforced');
+      await lab.refused(() => correct('overflow'), 'request_limit');
+      return totals(id);
+    default:
+      throw StateError(name);
+  }
+}

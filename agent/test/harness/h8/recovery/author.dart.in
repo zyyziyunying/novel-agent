@@ -1,0 +1,428 @@
+part of 'cases.dart';
+
+Future<Json> folded(Rehearsal s, String name) async {
+  await s.start('g', last: 6);
+  for (int i = 0; i < 5; i++) {
+    await s.step(
+      'g',
+      actor: (v) async {
+        final Json entry = v['catalog'][i];
+        require(entry['chapter'] == i + 2, 'catalog order');
+        return {'kind': 'tool', 'name': 'read', 'args': entry};
+      },
+    );
+  }
+  List<int> visibleChapters(Json view) {
+    final List nav = [
+      for (final e in view['history'])
+        if (e['navigationOnly'] != null) e['navigationOnly'],
+    ];
+    final chapters = [for (final q in visible(view)) q['chapter'] as int];
+    require(
+      nav.any((r) => r['first'] <= 2 && r['last'] >= 2) &&
+          !chapters.contains(3) &&
+          !jsonEncode(view).contains('第3幅画') &&
+          chapters.contains(2),
+      'missing fold',
+    );
+    return chapters;
+  }
+
+  await s.ask();
+  final before = visibleChapters(s.views.last);
+  final rev = s.db.revision;
+  if (name != 'fold') dispute(s.sql, name == 'hidden' ? 3 : 9);
+  s.now += 7200000;
+  s.restart();
+  require(s.db.revision == rev, 'dispute moved revision');
+  if (name == 'hidden') {
+    final code = await refused(s.recover, 'draft_conflict');
+    require(
+      s.views.length == 6 && s.goal('g')['drafts'].isEmpty,
+      'hidden conflict delivered',
+    );
+    return {'before': before, 'blocked': code, 'changed': 3};
+  }
+  await s.recover();
+  await s.finishDraft();
+  final after = visibleChapters(s.views.last);
+  final d = s.draft('g');
+  require(
+    d['sources'].length == 5 &&
+        d['sources'][1]['chapter'] == 3 &&
+        d['cited'].single['chapter'] == 2 &&
+        s.views.length == 7,
+    'hidden dependency lost',
+  );
+  return {
+    'before': before,
+    'after': after,
+    'changed': name == 'fold' ? null : 9,
+  };
+}
+
+Future<Json> report(Rehearsal s) async {
+  await s.start(
+    'g',
+    grants: ['read', 'edit', 'delegate'],
+    text: '核实并保留姓名，只据授权材料拟稿。',
+  );
+  await s.search('g', '陈默');
+  for (final key in ['k1', 'k2']) {
+    await s.step(
+      'g',
+      schedule: spawn(key, blind: true)..['args']['until'] = 101,
+    );
+  }
+  const opinion = '保留姓名，只写听说。';
+  await s.step(
+    'g',
+    run: 'r1',
+    actor: (v) async {
+      require(
+        v['history'].isEmpty &&
+            v['tools'].isEmpty &&
+            !v.containsKey('catalog') &&
+            !v['canEdit'] &&
+            !jsonEncode(v).contains(s.plan['first']),
+        'reader saw parent evidence',
+      );
+      return {
+        'kind': 'report',
+        'text': opinion,
+        'refs': [],
+        'counterRefs': [],
+        'gaps': [],
+      };
+    },
+  );
+  final jobs = s.status('g')['jobs'];
+  require(jobs['r1'] == 'received' && jobs['r2'] == 'ready', 'report order');
+  // Only the old session owns the first second. Only the corrected session
+  // owns the second, including the time before the process restarts.
+  s.now += 1000;
+  await s.control(
+    'g',
+    'correct',
+    id: 'fix',
+    fields: {'text': s.plan['correction'], 'grants': <String>[]},
+  );
+  s.now += 1000;
+  s.restart();
+  final code = await refused(s.recover, 'draft_conflict');
+  await refused(
+    () => s.step(
+      'g',
+      run: 'r2',
+      actor: (_) async => throw StateError('stale reader ran'),
+    ),
+    'draft_conflict',
+  );
+  require(s.status('g')['consumed'].isEmpty, 'invalid report consumed');
+  await s.recover('fix');
+  final fresh = await s.step(
+    'fix',
+    actor: (v) async {
+      require(
+        v['history'].isEmpty &&
+            v['target'] == 2 &&
+            !v['canEdit'] &&
+            v['tools'].isEmpty &&
+            !jsonEncode(v).contains(opinion),
+        'report leaked',
+      );
+      return {'kind': 'ask', 'text': '请提供当前授权下的证据。'};
+    },
+  );
+  require(
+    fresh['consumed'].isEmpty &&
+        fresh['refs'].isEmpty &&
+        s.status('fix')['totals']['activeMs'] == 2000 &&
+        s.status('g')['totals']['activeMs'] == 2000 &&
+        s.goal('g')['drafts'].isEmpty &&
+        s.views.length == 3,
+    'duplicate child or inherited report',
+  );
+  return {
+    'blocked': code,
+    'target': s.goal('g')['target'],
+    'consumed': fresh['consumed'],
+  };
+}
+
+Future<Json> invalidated(Rehearsal s, String name) async {
+  if (name == 'observer') {
+    s.model.run = (c) => switch (c.number) {
+      2 => [
+        event(
+          s.plan['first'],
+          subject: '陈默',
+          property: '姓名',
+          observer: '林舟',
+          value: '只听说过名字',
+        ),
+      ],
+      11 => [event(c.body, subject: '陈默', property: '暗号', observer: '船夫')],
+      _ => [],
+    };
+    await s.act('rebuildMemory');
+  }
+  await s.waitForAuthor();
+  final Json before = s.status('g');
+  s.now += 30000;
+  if (name == 'edit') {
+    await s.act('saveChapter', {'chapterId': 'c2', 'body': s.plan['sealed']});
+  } else {
+    await s.control('g', name == 'stop' ? 'stop' : 'revoke');
+  }
+  s.restart();
+  final code = await refused(s.recover, 'draft_conflict');
+  await refused(s.reply, 'draft_conflict');
+  require(
+    s.views.length == 2 &&
+        s.goal('g')['drafts'].isEmpty &&
+        before['attempts'] == s.status('g')['attempts'],
+    'stale run continued',
+  );
+  final outcome = <String, dynamic>{
+    'blocked': code,
+    'state': s.goal('g')['state'],
+  };
+  if (name == 'observer') {
+    await s.start(
+      'memory',
+      observer: '林舟',
+      text: '仅核对林舟知道什么。',
+      grants: ['memory'],
+      last: 100,
+    );
+    await s.search('memory', '陈默', memory: true);
+    s.restart();
+    await s.recover('memory');
+    await s.step(
+      'memory',
+      actor: (v) async {
+        final hit = visible(v).single;
+        final Json fact = jsonDecode(hit['quote']);
+        final encoded = jsonEncode(v);
+        require(
+          hit['source'] == 'fact' &&
+              fact['value'] == '只听说过名字' &&
+              hit['observer'] == '林舟' &&
+              fact['observer'] == '林舟' &&
+              v['history'].length == 1 &&
+              !v.containsKey('catalog') &&
+              !v['canEdit'] &&
+              v['tools'].single['name'] == 'knowledge' &&
+              !encoded.contains('船夫') &&
+              !encoded.contains('私信') &&
+              !encoded.contains('水鸟'),
+          'private material exposed',
+        );
+        outcome.addAll({
+          'observer': hit['observer'],
+          'fact': digest(hit['quote']),
+        });
+        return {'kind': 'ask', 'text': '可见记忆没有说明消息来源，请补充依据。'};
+      },
+    );
+  }
+  return outcome;
+}
+
+// Chapter 102 depends on the exact clause replaced in chapter 101. Undo
+// restores the evidence without silently deciding the old review.
+Future<Json> transaction(Rehearsal s, String name) async {
+  final downstream = name == 'downstream';
+  final last = downstream ? 102 : 101;
+  const ending = '阿岚见林舟欲言，放下船桨。';
+  if (downstream) {
+    seedBook(s.sql, last);
+    setBody(s.sql, 2, s.plan['sealed']);
+    setBody(s.sql, 101, s.plan['original']);
+    setBody(s.sql, 102, ending);
+  }
+  s.model.run = (c) {
+    final e = switch (c.number) {
+      2 => ('信封', '开合', '封着'),
+      101 when c.body.contains('正要开口') => ('林舟', '动作', '正要开口'),
+      101 => ('林舟', '陈述', '那时信还封着'),
+      102 => ('阿岚', '动作', '放下船桨'),
+      _ => null,
+    };
+    if (e == null) return [];
+    return [
+      event(e.$3, subject: e.$1, property: e.$2, start: c.body.indexOf(e.$3)),
+    ];
+  };
+  await s.act('rebuildMemory');
+  Json evidence(String t) =>
+      s.db.impacts(book)['events'].singleWhere((e) => e['text'] == t);
+  final condition = <String>[];
+  void check(String expected) {
+    final check = evidence('放下船桨')['checks'].single;
+    require(
+      check['status'] == expected && check['mode'] == 'via',
+      'wrong dependency state',
+    );
+    condition.add(check['status']);
+  }
+
+  if (downstream) {
+    await s.act('addCondition', {
+      'target': evidence('放下船桨')['anchor'],
+      'source': evidence('正要开口')['proof'],
+      'type': 'cause',
+      'mode': 'via',
+    });
+    for (final c in s.db.impacts(book)['chapters']) {
+      if (c['number'] >= 101) {
+        await s.act('verifyDependencies', {'node': c['node']});
+      }
+    }
+    check('met');
+  }
+  final heads = (await s.db.load()).work(book).currentHeads;
+  final memory = digest(s.db.stateAt(book, last));
+  final coverage = [s.db.covered(book)];
+  require(
+    coverage.single == last && s.db.itemReviews(book).isEmpty,
+    'initial memory incomplete',
+  );
+  s.model.calls.clear();
+  await s.start('new', query: '封着', text: '按原文只写当时的信封。');
+  await s.search('new', '封着');
+  await s.ask('new');
+  s.now += 30000;
+  s.restart();
+  await s.recover('new');
+  await s.reply('new');
+  await s.replace('new', s.plan['C']);
+  final registration = s.registration('new');
+  final reg = await s.send(registration);
+  s.restart();
+  require(
+    digest(await s.send(registration)) == digest(reg),
+    'duplicate registration',
+  );
+  final accepting = name != 'reject';
+  final decision = s.decision(reg['proposal'], accept: accepting);
+  final base = s.db.revision;
+  await s.submit(decision);
+  s.restart();
+  final replay = await s.submit(decision);
+  require(replay['reused'] && s.db.revision == base + 1, 'duplicate decision');
+  final after = (await s.db.load()).work(book);
+  final actual = after.chapters[100].body;
+  coverage.add(s.db.covered(book));
+  final outcome = <String, dynamic>{
+    'replayed': replay['reused'],
+    'coverage': coverage,
+  };
+  if (accepting) {
+    final List range = s.plan['selection'];
+    final expected = (s.plan['original'] as String).replaceRange(
+      range.first,
+      range.last,
+      s.plan['C'],
+    );
+    require(
+      actual == expected &&
+          coverage.last == 100 &&
+          digest({...after.currentHeads, 'c101': 'v101'}) == digest(heads),
+      'outside selection',
+    );
+    outcome['accepted'] = digest(actual);
+    Object? reviewId;
+    if (downstream) {
+      require(
+        after.chapters.last.needsReview && after.chapters.last.body == ending,
+        'chapter 102 changed',
+      );
+      await s.act('rebuildMemory');
+      coverage.add(s.db.covered(book));
+      check('missing');
+      reviewId = s.db.impacts(book)['reviews'].single['id'];
+      final reviews = s.db.itemReviews(book);
+      require(
+        coverage.last == 102 &&
+            reviews.single == 102 &&
+            s.model.calls.single.number == 101 &&
+            digest(s.db.stateAt(book, last)) != memory,
+        'wrong rebuild',
+      );
+      outcome.addAll({
+        'condition': condition,
+        'reviews': reviews,
+        'reextracted': [s.model.calls.single.number],
+      });
+    }
+    final undo = command(s.next(), s.db.revision, 'restoreVersion', {
+      'chapterId': 'c101',
+      'versionId': 'v101',
+    }, target: CommandTarget.work(book));
+    Future<Json> restore() async {
+      final result = await LibraryService(s.db).executeChange(undo);
+      s.actions.add({
+        'op': undo.operation,
+        'request': undo.requestId,
+        'revision': s.db.revision,
+        'reused': result['reused'],
+      });
+      return result;
+    }
+
+    await restore();
+    final restored = s.db.revision;
+    s.restart();
+    final replayed = await restore();
+    require(
+      replayed['reused'] &&
+          s.db.revision == restored &&
+          !s.draft('new')['valid'],
+      'undo replay',
+    );
+    outcome['restoreReplayed'] = replayed['reused'];
+    coverage.add(s.db.covered(book));
+    if (downstream) {
+      check('met');
+      final reviews = s.db.itemReviews(book);
+      require(
+        reviews.single == 102 &&
+            s.db.impacts(book)['reviews'].single['id'] == reviewId,
+        'review cleared',
+      );
+      outcome['afterUndo'] = reviews;
+      outcome['blocked'] = await refused(
+        () => s.act('proposeChapter', {'instruction': '继续'}),
+        'review_required',
+      );
+    }
+  } else {
+    require(
+      actual == s.plan['original'] && coverage.last == 101,
+      'reject wrote work',
+    );
+    outcome['blocked'] = await refused(
+      () => s.decide(reg['proposal'], accept: true),
+      'draft_conflict',
+    );
+  }
+  final finalBook = (await s.db.load()).work(book);
+  require(
+    coverage.last == last &&
+        digest(finalBook.currentHeads) == digest(heads) &&
+        digest(s.db.stateAt(book, last)) == memory &&
+        finalBook.chapters[100].body == s.plan['original'] &&
+        (!downstream ||
+            finalBook.chapters.last.needsReview &&
+                finalBook.chapters.last.body == ending),
+    'baseline lost',
+  );
+  outcome.addAll({
+    'status': s.draft('new')['status'],
+    'final': digest(finalBook.chapters[100].body),
+    if (downstream) 'next': digest(finalBook.chapters.last.body),
+  });
+  return outcome;
+}

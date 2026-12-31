@@ -1,0 +1,360 @@
+// H8.4. Only the derived offline package runs this entry point. The parent
+// creates one synthetic format-8 site per row. Children receive its ticket,
+// never an arbitrary workspace path or a provider endpoint.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, setBody;
+import '../../../support/library_commands.dart' show command;
+import '../../h2/scenario.dart' show spawn, waitFor;
+
+part 'crash_scenario.dart';
+
+late final Json _plan, _matrix;
+late final String _program;
+
+void _check(bool ok, String message) {
+  if (!ok) throw StateError(message);
+}
+
+Future<int> _worker(AuthorSite site, String point) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    _program,
+    site.ticket,
+    point,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final lines = child.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+  var exited = false;
+  final timeout = Timer(const Duration(seconds: 45), () {
+    child.kill(ProcessSignal.sigkill);
+  });
+  try {
+    var denied = false;
+    await for (final line in lines) {
+      _check(point == 'lock' && line == 'owned' && !denied, line);
+      // While the child is holding generation 1 and the entire site's
+      // agent.lock, this process cannot even open the library.
+      try {
+        final unexpected = site.open();
+        unexpected.close();
+        throw StateError('second process opened locked site');
+      } on FileSystemException catch (e) {
+        _check(
+          [11, 35].contains(e.osError?.errorCode),
+          'unexpected lock error: $e',
+        );
+        denied = true;
+      }
+      child.stdin.writeln('release');
+      await child.stdin.close();
+    }
+    final code = await child.exitCode;
+    exited = true;
+    final error = await errors;
+    _check(
+      timeout.isActive &&
+          error.isEmpty &&
+          (point == 'lock' ? denied && code == 0 : code == -9),
+      '$point exit $code $error',
+    );
+    return code;
+  } finally {
+    timeout.cancel();
+    if (!exited) child.kill(ProcessSignal.sigkill);
+  }
+}
+
+Future<String> _refused(String expected, Future<Json> Function() action) async {
+  try {
+    await action();
+  } on LibraryFailure catch (e) {
+    _check(e.code == expected, '${e.code} instead of $expected');
+    return e.code;
+  }
+  throw StateError('expected refusal $expected');
+}
+
+Json _snapshot(_Replay r, Json state) => {
+  for (final key in [
+    'phase',
+    'cursor',
+    'linked',
+    'owner',
+    'generation',
+    'attempts',
+    'budget',
+    'totals',
+    'asOf',
+    'consumed',
+    'refs',
+    'jobs',
+    'blocked',
+  ])
+    if (state.containsKey(key)) key: state[key],
+  'revision': r.db.revision,
+  'target': r.goal['target'],
+  'calls': r.trace.length,
+};
+
+Future<Json> _reopen(
+  _Replay r,
+  int sample,
+  int exit,
+  int? waitUs,
+  Stopwatch watch,
+) async {
+  final point = r.point;
+  final db = r.db;
+  final opened = r.status;
+  final first = _snapshot(r, opened);
+  final unknown = (_matrix['unknown'] as List).contains(point);
+  final invalid = (_matrix['invalid'] as List).contains(point);
+  final claimed = const {
+    'claimAfter',
+    'replied',
+    'resumedFlight',
+    'lock',
+  }.contains(point);
+  _check(
+    !first['owner'] &&
+        first['generation'] == (claimed ? 1 : 0) &&
+        first['revision'] ==
+            switch (point) {
+              'controlRun' || 'acceptAfter' => 2,
+              'acceptBefore' || 'acceptDuring' => 1,
+              _ => 0,
+            } &&
+        first['target'] == (invalid ? 2 : 1),
+    'wrong state on reopen at $point: $first',
+  );
+  final String token = opened['token'];
+  final prior = db.authorResult(book, 'claim');
+  final receipts = <String, dynamic>{
+    'claim': prior != null,
+    'replayed': false,
+    'restore': false,
+    'registered': false,
+    'accepted': false,
+    'reused': false,
+  };
+  _check((prior != null) == claimed, 'wrong claim receipt');
+  if (prior != null) {
+    final old = r._file('token').readAsStringSync();
+    final replay = await db.restoreCheckpoint(
+      _ref,
+      request: 'claim',
+      token: old,
+    );
+    _check(
+      digest(prior) == digest(replay) && !r.status['owner'],
+      'replaying an old receipt transferred ownership',
+    );
+    receipts['replayed'] = true;
+    receipts['priorFrames'] = replay['verifiedFrames'];
+    receipts['priorUnits'] = replay['verifiedUnits'];
+    receipts['stale'] = await _refused(
+      'checkpoint_busy',
+      () => db.restoreCheckpoint(_ref, request: 'old-token', token: old),
+    );
+    _check(r.status['token'] == token, 'old token changed cursor');
+  }
+  if (point == 'replied') {
+    final reply = r._file('reply').readAsStringSync();
+    await r._reply(reply);
+    _check(r.status['token'] == token && !r.status['owner'], 'answer repeated');
+  }
+
+  Future<Json> recover() =>
+      db.restoreCheckpoint(_ref, request: 'recover', token: token);
+  if (unknown || invalid) {
+    final reason = unknown ? 'unknown' : 'draft_conflict';
+    _check(first['blocked'] == reason, 'unexpected refusal $first');
+    receipts['denied'] = await _refused(reason, recover);
+    if (unknown) {
+      _check(
+        first['budget']['unknown'] == 1 &&
+            first['budget']['held'] > 2048 &&
+            first['budget']['requests'] == 9 - first['attempts'],
+        'unknown dispatch was not charged',
+      );
+    } else {
+      _check(!r.goal['drafts'].single['valid'], 'old draft revived');
+    }
+  } else if (first['phase'] != 'done' || first['cursor'] != first['linked']) {
+    final result = await recover();
+    _check(digest(await recover()) == digest(result), 'changed receipt');
+    receipts['restore'] = true;
+    receipts['verifiedFrames'] = result['verifiedFrames'];
+    receipts['verifiedUnits'] = result['verifiedUnits'];
+  }
+  final restored = _snapshot(r, r.status);
+  watch.stop();
+  final newClaim = receipts['restore'] == true;
+  _check(
+    restored['calls'] == first['calls'] &&
+        restored['revision'] == first['revision'] &&
+        restored['generation'] == first['generation'] + (newClaim ? 1 : 0) &&
+        restored['owner'] == newClaim &&
+        (!newClaim ||
+            restored['cursor'] == restored['linked'] &&
+                restored['budget']['held'] == 0),
+    'implicit effect or missing claim at $point: $restored',
+  );
+
+  if (!unknown && !invalid) {
+    await r.finish();
+    final reg = await r.register();
+    _check(digest(await r.register()) == digest(reg), 'registration replay');
+    receipts['registered'] = true;
+    final String proposal = reg['proposal'];
+    await r.accept(proposal);
+    final again = await r.accept(proposal);
+    receipts['accepted'] =
+        db.authorResult(book, 'accept')?['proposal'] == proposal;
+    receipts['reused'] = again['reused'];
+    _check(
+      receipts['accepted'] && receipts['reused'] && db.revision == 2,
+      'repeated change',
+    );
+  }
+
+  final state = r.status;
+  final work = (await db.load()).work(book);
+  final body = work.chapters.last.body;
+  final Json? draft = (r.goal['drafts'] as List).singleOrNull;
+  final String original = _plan['original'];
+  final List selection = _plan['selection'];
+  final result = unknown
+      ? 'blocked'
+      : invalid
+      ? 'superseded'
+      : 'done';
+  if (result == 'done') {
+    _check(
+      work.proposals.length == 1 &&
+          draft?['status'] == 'accepted' &&
+          body ==
+              original.replaceRange(selection[0], selection[1], _plan['B']) &&
+          state['attempts'] == _steps.length &&
+          state['consumed'].join(',') == 'r2,r1' &&
+          r.trace.join(',') == 'search,r2,r1,ask,draft',
+      'duplicate or missing action at $point',
+    );
+  } else {
+    _check(
+      db.revision == 0 &&
+          work.proposals.isEmpty &&
+          body == original &&
+          (unknown ? draft == null : draft?['valid'] == false),
+      'stale change',
+    );
+  }
+  return {
+    'sample': sample,
+    'point': point,
+    'exit': exit,
+    'cut': exit == -9 ? jsonDecode(r._file('cut').readAsStringSync()) : null,
+    'reopenUs': watch.elapsedMicroseconds,
+    'waitUs': ?waitUs,
+    if (point == 'lock') 'lockDenied': true,
+    'result': result,
+    'first': first,
+    'restored': restored,
+    'final': _snapshot(r, state),
+    'receipts': receipts,
+    'trace': r.trace,
+    'events': state['events'],
+    'frames': state['frames'],
+    'draft': draft == null
+        ? null
+        : {
+            for (final k in [
+              'fragment',
+              'cited',
+              'sources',
+              'reports',
+              'status',
+              'valid',
+            ])
+              k: draft[k],
+          },
+    'body': body,
+  };
+}
+
+Future<Json> _run(String point, int sample) async {
+  final site = AuthorSite.create(checkpoints: true);
+  var exit = 0;
+  int? waitUs;
+  if (point == _matrix['control']) {
+    await _Replay(site, point).begin();
+  } else {
+    exit = await _worker(site, point);
+    if (point == 'realWait') {
+      final clock = Stopwatch()..start();
+      await Future<void>.delayed(const Duration(milliseconds: 10200));
+      waitUs = clock.elapsedMicroseconds;
+      _check(waitUs > 10000000, 'short real wait');
+    }
+  }
+  final r = _Replay(site, point);
+  final calls = r.trace.length;
+  final watch = Stopwatch()..start();
+  r.open();
+  try {
+    _check(r.trace.length == calls, 'automatic dispatch on open');
+    return await _reopen(r, sample, exit, waitUs, watch);
+  } finally {
+    r.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) {
+    final [ticket, point] = args;
+    _plan = jsonDecode(File('book.json').readAsStringSync());
+    _matrix = jsonDecode(File('matrix.json').readAsStringSync());
+    _check(
+      _matrix['points'].contains(point) || _matrix['special'].contains(point),
+      'unknown interruption',
+    );
+    await _Replay(AuthorSite.fromTicket(ticket), point, worker: true).begin();
+    return;
+  }
+  _program = Platform.script.toFilePath();
+  const runs = 'docs/research/runs/2026-12-31-';
+  _plan = jsonDecode(File('${runs}h83/cases.json').readAsStringSync());
+  _matrix = jsonDecode(File('${runs}h84/cases.json').readAsStringSync());
+  final cwd = Directory.current;
+  final scratch = (Directory(
+    '.local',
+  )..createSync()).createTempSync('h84-crash-').absolute;
+  try {
+    Directory.current = scratch;
+    File('book.json').writeAsStringSync(jsonEncode(_plan));
+    File('matrix.json').writeAsStringSync(jsonEncode(_matrix));
+    for (var i = 0; i < _matrix['samples']; i++) {
+      for (final p in [_matrix['control'], ..._matrix['points']]) {
+        stdout.writeln(jsonEncode(await _run(p, i)));
+      }
+    }
+    for (final p in _matrix['special']) {
+      stdout.writeln(jsonEncode(await _run(p, 0)));
+    }
+  } finally {
+    Directory.current = cwd;
+    scratch.deleteSync(recursive: true);
+  }
+}

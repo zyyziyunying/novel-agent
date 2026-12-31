@@ -1,0 +1,141 @@
+part of 'cases.dart';
+
+Future<Json> integrity(Rehearsal s, String name) async {
+  await s.waitForAuthor();
+  final before = s.status('g');
+  if (name == 'foreign') return foreign(s, before['token']);
+  if (name == 'backup') {
+    s.db.close();
+    final copy = s.site.backup();
+    s.open();
+    await s.recover();
+    await s.finishDraft();
+    final archived = AuthorBackup.fromTicket(copy.ticket).restore();
+    final other = archived.open(
+      ticks: s.ticks,
+      boot: () => s.boot,
+      fixture: (_) async {
+        s.automatic++;
+        throw StateError('archived caller dispatched');
+      },
+    );
+    try {
+      final ref = s.ref('g');
+      final old = other.checkpointStatus(ref);
+      require(
+        archived.token != s.site.token &&
+            old['phase'] == 'waiting' &&
+            old['blocked'] == 'archived' &&
+            digest(old['budget']) == digest(before['budget']),
+        'archive is not an isolated wait',
+      );
+      final code = await refused(
+        () => other.restoreCheckpoint(
+          ref,
+          request: 'archive',
+          token: old['token'],
+        ),
+        'archived',
+      );
+      require(
+        s.status('g')['phase'] == 'done' && s.draft('g')['valid'],
+        'archive overwrote original',
+      );
+      return {'blocked': code, 'archived': old['phase']};
+    } finally {
+      other.close();
+    }
+  }
+  final ticket = s.sql
+      .select("SELECT ticket FROM sessions WHERE id='g'")
+      .single['ticket'];
+  final journal = RunFile.fromTicket(ticket);
+  final db = sqlite3.open(
+    '.local/${journal.token}/events.sqlite',
+    mode: OpenMode.readWrite,
+  );
+  try {
+    require(db.userVersion == 203, 'journal format');
+    db.execute(
+      name == 'gap'
+          ? 'DELETE FROM events WHERE seq=2'
+          : "UPDATE snapshot SET body='bad'",
+    );
+    require(db.updatedRows == 1, 'missing fault injection');
+  } finally {
+    db.dispose();
+  }
+  s.restart();
+  if (name == 'gap') {
+    s.beforeDamage = before;
+    await refused(() => s.status('g'), 'checkpoint_conflict');
+    final code = await refused(
+      () => s.recover('g', 'gap', before['token']),
+      'checkpoint_conflict',
+    );
+    require(
+      s.views.length == 2 && s.goal('g')['drafts'].isEmpty,
+      'corrupt continuation',
+    );
+    return {'blocked': code, 'missing': 2};
+  }
+  require(s.status('g')['rebuild'], 'bad snapshot trusted');
+  final restored = await s.recover();
+  final clean = s.status('g');
+  require(
+    restored['rebuilt'] &&
+        !clean['rebuild'] &&
+        digest(clean['budget']) == digest(before['budget']),
+    'snapshot not rebuilt from original events',
+  );
+  await s.finishDraft();
+  return {'rebuilt': restored['rebuilt']};
+}
+
+Future<Json> foreign(Rehearsal s, String token) async {
+  final service = LibraryService(s.db);
+  await service.executeChange(createWork(s.db.revision, 'second'));
+  for (final op in ['createChapter', 'saveChapter']) {
+    await service.executeChange(
+      command(s.next(), s.db.revision, op, {
+        'chapterId': 'c101',
+        if (op == 'createChapter')
+          'title': '渡口'
+        else
+          'body': s.plan['original'],
+      }, target: CommandTarget.work('second')),
+    );
+  }
+  final head = s.sql
+      .select("SELECT head FROM chapters WHERE work='second' AND id='c101'")
+      .single['head'];
+  await s.db.author(
+    AuthorRequest.fromJson({
+      ...s.startRequest('other').data,
+      'work': 'second',
+      'version': head,
+    }),
+  );
+  const ref = CheckpointRef('second', 'other', 'other');
+  s.restart();
+  final wrongToken = await refused(
+    () => s.db.restoreCheckpoint(ref, request: 'wrong', token: token),
+    'checkpoint_busy',
+  );
+  s.sql.execute(
+    "UPDATE sessions SET ticket=(SELECT ticket FROM sessions WHERE id='g') WHERE id='other'",
+  );
+  final wrongTicket = await refused(
+    () => s.db.checkpointStatus(ref),
+    'checkpoint_conflict',
+  );
+  await s.recover();
+  await s.finishDraft();
+  require(
+    s.db.authorView('second')['goals'].single['drafts'].isEmpty,
+    'cross-work delivery',
+  );
+  return {
+    'blocked': [wrongToken, wrongTicket],
+  };
+}

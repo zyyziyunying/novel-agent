@@ -1,0 +1,18 @@
+--- sqlite_library.dart
++++ sqlite_library.dart
+@@ -4,0 +5,4 @@
++import 'dart:math' show min, max;
++import 'harness/author_window.dart';
++import 'harness/context_wire.dart';
++import 'harness/evidence_window.dart' show evidenceRule;
+@@ -35,0 +40,2 @@
++part 'continuation.dart';
++part 'replay_window.dart';
+@@ -204,0 +211,7 @@
++  int Function() _readTicks = _ticks;
++  String Function() _readBoot = _bootKey;
++  int _windowLimit = 16384;
++  int _lastRead = -1;
++  final _claiming = <String>{};
++  final _pendingIds = <String>{};
++  final _authorWindows = <String, Map<String, AuthorWindow>>{};

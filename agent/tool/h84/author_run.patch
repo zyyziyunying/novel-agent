@@ -1,0 +1,10 @@
+--- author_run.dart
++++ author_run.dart
+@@ -121,0 +122,2 @@
++        if (_pendingIds.contains(id)) throw _busy;
++        if (_hasStep(id)) throw _requestConflict;
+@@ -349 +351 @@
+-              if (_checkpoints) ..._checkpointBinding(g),
++              if (_checkpoints) ..._checkpointBinding(w, root, g),
+@@ -376,0 +379 @@
++        if (_checkpoints) _stopClocks(w);

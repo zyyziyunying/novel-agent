@@ -1,0 +1,124 @@
+--- checkpoint_session.dart
++++ checkpoint_session.dart
+@@ -3 +3 @@
+-/// Only format-7 synthetic sites accept these local operations.
++/// Only format-8 synthetic sites accept these local operations.
+@@ -62,2 +62,31 @@
+-  Json _checkpointBinding(Json goal) {
+-    final start = _ticks();
++  Json _checkpointBinding(String work, String root, Json goal) {
++    final first = _db.select(
++      'SELECT context FROM sessions WHERE work=? AND goal=? ORDER BY rowid LIMIT 1',
++      [work, root],
++    ).firstOrNull;
++    final Json? prior = first == null
++        ? null
++        : _json(first['context'])['checkpoint'];
++    final now = _now();
++    final int start = prior?['start'] ?? now;
++    final boot = _bootIdentity();
++    if (prior != null &&
++        (prior['boot'] != boot || now < start || now >= start + _lifeMs)) {
++      throw _expired;
++    }
++    if (prior != null) {
++      _clockFloor(work, root, boot, now);
++      // A crash may leave a verified event ahead of the book's pointer.
++      for (final row in _db.select(
++        'SELECT id FROM sessions WHERE work=? AND goal=?',
++        [work, root],
++      )) {
++        final other = _branch(CheckpointRef(work, root, row['id']));
++        try {
++          if (other.replay.time > now) throw _expired;
++        } finally {
++          other.journal.close();
++        }
++      }
++    }
++    if (!const [8192, 16384].contains(_windowLimit)) throw _invalidDraft;
+@@ -69,2 +98,4 @@
+-        'until': start + 10000,
+-        'boot': _boot ??= _bootKey(),
++        'until': start + _lifeMs,
++        'boot': boot,
++        'windowLimit': _windowLimit,
++        'evidence': evidenceRule,
+@@ -72 +103 @@
+-        'mode': 'offline-1',
++        'mode': 'offline-84',
+@@ -81 +112 @@
+-      journal.append(r, _ticks(), 'start', 'lead', {
++      journal.append(r, _now(), 'start', 'lead', {
+@@ -94,0 +126 @@
++      _advanceClock(w, c['root']);
+@@ -139 +171 @@
+-      b.journal.append(r, _ticks(), 'cancelChild', run, {
++      b.journal.append(r, _now(), 'cancelChild', run, {
+@@ -199,7 +231 @@
+-    final now = _ticks();
+-    if (binding['boot'] != (_boot ??= _bootKey()) ||
+-        now < r.time ||
+-        now >= binding['until'] ||
+-        binding['until'] != binding['start'] + 10000) {
+-      throw _expired;
+-    }
++    _checkClock(b);
+@@ -211 +237,3 @@
+-        binding['mode'] != 'offline-1' ||
++        binding['mode'] != 'offline-84' ||
++        binding['evidence'] != evidenceRule ||
++        binding['windowLimit'] != _windowLimit ||
+@@ -236,0 +265,6 @@
++    int? asOf;
++    try {
++      asOf = _now();
++    } on LibraryFailure {
++      asOf = null;
++    }
+@@ -237,0 +272,5 @@
++      'generation': b.link['generation'],
++      'asOf': asOf,
++      'totals': _totals(b, asOf),
++      'events': _events(r),
++      'frames': _frames(r),
+@@ -249 +288 @@
+-      'ranges': r.state['projection']?['ranges'] ?? [],
++      'ranges': r.hold?['ranges'] ?? r.attempts.lastOrNull?['ranges'] ?? [],
+@@ -314,0 +354,2 @@
++    _advanceClock(ref.work, ref.goal);
++    _publishStep(b);
+@@ -382 +423 @@
+-  Json restoreCheckpoint(
++  Future<Json> restoreCheckpoint(
+@@ -386 +427 @@
+-  }) {
++  }) async {
+@@ -401,0 +443 @@
++    if (_hasStep(request)) throw _requestConflict;
+@@ -402,0 +445,2 @@
++        _claiming.contains(ref.session) ||
++        _pendingIds.contains(request) ||
+@@ -406,0 +451,2 @@
++    _claiming.add(ref.session);
++    _pendingIds.add(request);
+@@ -409 +454,0 @@
+-      _validBranch(b);
+@@ -413,0 +459,3 @@
++      _validBranch(b);
++      final evidence = await _rebuildWindows(b);
++      _validBranch(b);
+@@ -418 +466 @@
+-          _ticks(),
++          _now(),
+@@ -429 +477 @@
+-            _ticks(),
++            _now(),
+@@ -449,0 +498,2 @@
++          'verifiedUnits': evidence.units,
++          'verifiedFrames': r.attempts.length,
+@@ -457,0 +508 @@
++      _authorWindows[ref.session] = evidence.windows;
+@@ -461,0 +513,2 @@
++      _claiming.remove(ref.session);
++      _pendingIds.remove(request);

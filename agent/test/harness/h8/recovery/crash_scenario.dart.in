@@ -1,0 +1,348 @@
+part of 'crash.dart';
+
+const _ref = CheckpointRef(book, 'g', 'g');
+const _answer = '保留姓名，写明只是听说。';
+const _opinions = {'r1': '保留姓名，只写听说。', 'r2': '删去姓名，保留犹豫。'};
+const _steps = [
+  'search',
+  'spawn1',
+  'spawn2',
+  'r2',
+  'wait2',
+  'r1',
+  'wait1',
+  'ask',
+  'draft',
+];
+
+class _Pause implements Exception {}
+
+/// Each real dispatch appends one durable record before computing a reply.
+/// Scheduling, opening a site and recovering a branch never invoke this actor.
+class _Replay {
+  _Replay(this.site, this.point, {this.worker = false});
+  final AuthorSite site;
+  final String point;
+  final bool worker;
+  late SqliteLibrary db;
+  late Database sql;
+  String stage = 'start';
+  File _file(String name) => File('.local/${site.token}/$name');
+  File get _trace => _file('dispatch.log');
+  List<String> get trace => _trace.existsSync() ? _trace.readAsLinesSync() : [];
+  Json get status => db.checkpointStatus(_ref);
+  Json get goal => db.authorView(book)['goals'].single;
+
+  Never _kill(String hook) {
+    _check(worker, 'unexpected parent interruption');
+    _file('cut').writeAsStringSync(
+      jsonEncode({'stage': stage, 'hook': hook}),
+      flush: true,
+    );
+    Process.killPid(pid, ProcessSignal.sigkill);
+    throw StateError('SIGKILL failed');
+  }
+
+  void open() {
+    db = site.open(
+      onOpen: (d) => sql = d,
+      ticks: point == 'realWait' ? null : () => 1000,
+      boot: point == 'realWait' ? null : () => 'test-boot',
+      boundary: _boundary,
+      fixture: _dispatch,
+    );
+    _check(sql.userVersion == 8, 'wrong library format');
+  }
+
+  // Abort only after the specified write boundary. The three claim cut
+  // points first close and reopen normally to obtain an unowned checkpoint.
+  void _boundary(String kind) {
+    if (!worker) return;
+    if (stage == 'search' && kind == 'reserve' && point == 'released') {
+      throw _Pause();
+    }
+    final cut = switch (stage) {
+      'search' => point == kind,
+      'r2' =>
+        point == 'reported' && kind == 'settle' ||
+            point == 'received' && kind == 'received',
+      'wait2' => point == 'consumed' && kind == 'journal/settle',
+      'ask' => ['waiting', 'realWait'].contains(point) && kind == 'settle',
+      'draft' =>
+        point == 'draft' &&
+            kind == 'link' &&
+            sql.select("SELECT 1 FROM sessions WHERE state='done'").isNotEmpty,
+      'claim' =>
+        point == 'released' && kind == 'journal/release' ||
+            point == 'claimDuring' && kind == 'link' ||
+            point == 'claimAfter' && kind == 'restored',
+      _ => false,
+    };
+    if (cut) _kill(kind);
+  }
+
+  Future<Json> _dispatch(Json view) async {
+    _trace.writeAsStringSync('$stage\n', mode: FileMode.append, flush: true);
+    if (worker &&
+        (point == 'inFlight' && stage == 'search' ||
+            point == 'resumedFlight' && stage == 'draft')) {
+      _kill('inFlight');
+    }
+    switch (stage) {
+      case 'search':
+        return {
+          'kind': 'tool',
+          'name': 'search',
+          'args': {'query': '陈默'},
+        };
+      case 'r1':
+      case 'r2':
+        final text = jsonEncode(view);
+        _check(
+          view['history'].isEmpty &&
+              view['tools'].isEmpty &&
+              view['canEdit'] == false &&
+              !view.containsKey('catalog') &&
+              !view.containsKey('collaboration') &&
+              !text.contains(_plan['first']) &&
+              !_opinions.values.any(text.contains),
+          'independent reader inherited evidence',
+        );
+        return {
+          'kind': 'report',
+          'text': _opinions[stage],
+          'refs': [],
+          'counterRefs': [],
+          'gaps': [],
+        };
+      case 'ask':
+        return {'kind': 'ask', 'text': '姓名是否保留？'};
+      case 'draft':
+        final List history = view['history'];
+        final uses = <Json>[];
+        for (final entry in history) {
+          final observation = entry['observation'];
+          if (observation?['report'] == null) continue;
+          final String run = observation['run'];
+          _check(
+            observation['report']['text'] == _opinions[run],
+            'speaker lost',
+          );
+          uses.add({
+            'run': run,
+            'adopt': run == 'r1',
+            'reason': run == 'r1' ? '符合听说的证词' : '作者要求保留姓名',
+          });
+        }
+        final Json hit = history.first['observation']['matches'].single;
+        _check(
+          history.last['author'] == _answer &&
+              uses.map((u) => u['run']).join(',') == 'r2,r1' &&
+              hit['chapter'] == 2 &&
+              hit['version'] == 'v2' &&
+              hit['quote'] == _plan['first'],
+          'missing answer, report, or source',
+        );
+        return {
+          'kind': 'replace',
+          'text': _plan['B'],
+          'refs': [hit['ref']],
+          'uses': uses,
+        };
+      default:
+        throw StateError('unexpected dispatch at $stage');
+    }
+  }
+
+  Future<void> _start() async {
+    seedBook(sql, 101);
+    setBody(sql, 101, _plan['original']);
+    setBody(sql, 2, _plan['first']);
+    setBody(sql, 3, _plan['late']);
+    setBody(sql, 11, '船夫的私信暗号是水鸟。');
+    final q = AuthorRequest.fromJson({
+      'work': book,
+      'id': 'g',
+      'op': 'start',
+      'revision': 0,
+      'chapter': 'c101',
+      'version': 'v101',
+      'start': _plan['selection'][0],
+      'end': _plan['selection'][1],
+      'text': '核实并保留姓名，只据授权材料拟稿。',
+      'grants': ['read', 'edit', 'delegate'],
+    });
+    final page = db.locateHistory(
+      q,
+      HistoryQuery('陈默'),
+      scope: historical(first: 2, last: 2, aliases: {}),
+    );
+    try {
+      _check(
+        page.status == HistoryStatus.ok &&
+            !page.more &&
+            page.locations.length == 1,
+        'wrong history ticket',
+      );
+      await db.author(q, history: page.select([0]));
+    } finally {
+      page.close();
+    }
+  }
+
+  Future<void> _claim() async {
+    stage = 'claim';
+    db.close();
+    open();
+    final before = status;
+    _check(!before['owner'] && before['generation'] == 0, 'initial owner');
+    final String token = before['token'];
+    _file('token').writeAsStringSync(token, flush: true);
+    final count = trace.length;
+    await db.restoreCheckpoint(_ref, token: token, request: 'claim');
+    _check(
+      trace.length == count && status['owner'] && status['generation'] == 1,
+      'failed first claim',
+    );
+  }
+
+  Future<void> _reply(String token) async {
+    stage = 'reply';
+    final count = trace.length;
+    if (worker && point == 'replied') {
+      _file('reply').writeAsStringSync(token, flush: true);
+    }
+    await db.stepCheckpoint(
+      _ref,
+      token: token,
+      request: 'cmd-$token',
+      reply: _answer,
+    );
+    _check(trace.length == count, 'automatic dispatch after reply');
+    if (worker && point == 'replied') _kill('committed');
+  }
+
+  Future<void> finish() async {
+    while (true) {
+      final s = status;
+      if (s['phase'] == 'done') return;
+      if (s['phase'] == 'waiting') {
+        if (worker &&
+            const {
+              'claimDuring',
+              'claimAfter',
+              'replied',
+              'resumedFlight',
+            }.contains(point)) {
+          await _claim();
+        }
+        await _reply(status['token']);
+        continue;
+      }
+      _check(s['phase'] == 'ready', 'cannot advance ${s['phase']} at $stage');
+      stage = _steps[s['attempts']];
+      final schedule = switch (stage) {
+        'spawn1' ||
+        'spawn2' => spawn('k${stage[5]}', blind: true)..['args']['until'] = 101,
+        'wait1' || 'wait2' => waitFor('r${stage[4]}'),
+        _ => null,
+      };
+      final String token = s['token'];
+      await db.stepCheckpoint(
+        _ref,
+        token: token,
+        request: 'cmd-$token',
+        run: _opinions.containsKey(stage) ? stage : 'lead',
+        schedule: schedule,
+      );
+    }
+  }
+
+  Future<Json> register() => db.author(
+    AuthorRequest.fromJson({
+      'work': book,
+      'id': 'reg',
+      'op': 'register',
+      'root': 'g',
+      'revision': 0,
+      'control': 1,
+      'round': 1,
+      'draft': goal['drafts'].single['id'],
+    }),
+  );
+
+  Future<Json> accept(String proposal) => LibraryService(db).executeChange(
+    command('accept', 1, 'acceptProposal', {
+      'proposalId': proposal,
+    }, target: CommandTarget.work(book)),
+  );
+
+  // SQLite will roll back the entire author transaction on process loss.
+  void _crashAt(String table) {
+    sql.createFunction(
+      functionName: 'interrupt_tx',
+      directOnly: false,
+      function: (_) => _kill(table),
+    );
+    sql.execute(
+      'CREATE TEMP TRIGGER interrupt BEFORE INSERT ON $table BEGIN SELECT interrupt_tx(); END',
+    );
+  }
+
+  Future<void> begin() async {
+    open();
+    await _start();
+    if (point == 'control') _kill('control');
+    if (point == 'lock') {
+      await _claim();
+      stdout.writeln('owned');
+      await stdout.flush();
+      _check(
+        await stdin
+                .transform(utf8.decoder)
+                .transform(const LineSplitter())
+                .first ==
+            'release',
+        'lock barrier',
+      );
+      db.close();
+      return;
+    }
+    try {
+      await finish();
+    } on _Pause {
+      _check(
+        point == 'released' && status['budget']['held'] > 0 && trace.isEmpty,
+        'not paused at reserve',
+      );
+      await _claim();
+      throw StateError('missed release cut');
+    }
+    if (point.startsWith('correct')) {
+      stage = 'correct';
+      if (point == 'correctBefore') _crashAt('control_results');
+      await db.author(
+        AuthorRequest.fromJson({
+          'id': 'fix',
+          'root': 'g',
+          'work': book,
+          'op': 'correct',
+          'control': 1,
+          'revision': 0,
+          'text': _plan['correction'],
+          'grants': <String>[],
+        }),
+      );
+      if (point == 'correctAfter') _kill('committed');
+      throw StateError('missed correction transaction');
+    }
+    final registration = await register();
+    stage = 'accept';
+    if (point == 'acceptBefore') _kill('before');
+    if (point == 'acceptDuring') _crashAt('author_results');
+    await accept(registration['proposal']);
+    if (point == 'acceptAfter') _kill('committed');
+    _check(point == 'controlRun', 'missed interruption $point');
+    db.close();
+  }
+}

@@ -1,0 +1,253 @@
+part of 'sqlite_library.dart';
+
+extension _WindowHost on SqliteLibrary {
+  // Re-derive the header from the live, revalidated scope. Neither the task
+  // text nor a projected wire is copied into the event log.
+  Json _task(
+    _Branch b,
+    String run,
+    Selection selection,
+    ReadingRoom room,
+    Set<Tool> tools,
+  ) {
+    final c = b.context;
+    final List rights = c['grants'];
+    final child = run != 'lead';
+    if (child && b.replay.jobs[run]?['spec']?['mode'] != 'fresh') {
+      throw _invalidDraft;
+    }
+    return {
+      'goal': child ? '独立阅读选段，报告直观感受。' : c['instruction'],
+      'canEdit': !child && rights.contains('edit'),
+      if (!child && rights.contains('delegate'))
+        'collaboration': {
+          'modes': ['fresh', 'scoped'],
+          'operations': ['spawn', 'wait', 'cancel'],
+        },
+      'target': c['target'],
+      'permission': c['permission'],
+      'policy': 'h7-offline',
+      'selection': selection.visible,
+      'until': c['basis']['number'],
+      if (!child) 'observer': ?c['observer'],
+      'tools': [for (final t in tools) t.description],
+      if (tools.contains(Tool.read)) 'catalog': room.catalog,
+    };
+  }
+
+  AuthorWindow _newWindow(_Branch b, String run) => AuthorWindow(
+    context: b.context,
+    run: run,
+    limit: _windowLimit,
+    current: () => !_closed,
+    permits: (v) =>
+        !_blocked(_concealed(b.ref.work, b.context['basis']['number']), v),
+  );
+
+  // Rebuild exclusively from the authenticated journal. The callback returns
+  // the recorded decision: no transport, tool query, or ledger append here.
+  Future<({Map<String, AuthorWindow> windows, int units})> _rebuildWindows(
+    _Branch b,
+  ) async {
+    final windows = <String, AuthorWindow>{};
+    final grants = _materials(
+      b.ref.work,
+      b.context,
+      _concealed(b.ref.work, b.context['basis']['number']),
+    );
+    final r = b.replay;
+    final c = b.context;
+    final selection = _selection(b.ref.work, _json(c['selection']));
+    final room = ReadingRoom(
+      b.ref.work,
+      c['basis']['number'],
+      grants,
+      observer: c['observer'],
+    );
+    final List rights = c['grants'];
+    final tools = {
+      if (rights.contains('read')) Tool.read,
+      if (rights.contains('read') || rights.contains('reference')) Tool.search,
+      if (rights.contains('memory')) Tool.knowledge,
+    };
+    final materialized = <String, List<Json>>{};
+    int units = 0;
+    for (final run in ['lead', ...r.jobs.keys]) {
+      final history = <Json>[];
+      for (final Json entry in r.history(run)) {
+        final raw = _hydrate(
+          entry,
+          run == 'lead' ? grants : <Passage>[],
+          b.ref.work,
+        );
+        history.add(raw);
+        for (final Json hit in raw['observation']?['matches'] ?? []) {
+          units += (hit['quote'] as String).length;
+        }
+      }
+      materialized[run] = history;
+    }
+    Json? hold;
+    for (final e in r.events) {
+      final String run = e['run'];
+      final Json data = e['data'];
+      switch (e['kind']) {
+        case 'reserve':
+          hold = data;
+        case 'release':
+          hold = null;
+        case 'settle':
+          final saved = hold!;
+          final window = windows.putIfAbsent(run, () => _newWindow(b, run));
+          final raw = <String, dynamic>{
+            ..._task(b, run, selection, room, run == 'lead' ? tools : <Tool>{}),
+            'history': materialized[run]!.take(saved['prefix']).toList(),
+            'remaining': saved['remaining'],
+          };
+          final wire = ContextWire.build(
+            raw,
+            Breakpoints.spaced,
+            child: run != 'lead',
+          );
+          _requireEvent(
+            digest(raw) == saved['input'] &&
+                wire.units == saved['units'] &&
+                sha256.convert(wire.bytes).toString() ==
+                    saved['projection']['wireSha256'],
+          );
+          final Json decision = data['decision'];
+          final scheduled = decision['kind'] == 'delegate';
+          final result = await window.decide(
+            raw,
+            attempt: saved['action'],
+            schedule: scheduled ? decision : null,
+            actor: scheduled ? null : (_) async => decision,
+          );
+          final proof = _visibleProof(window.frames.last);
+          _requireEvent(
+            digest(result) == digest(decision) &&
+                proof.entries.every(
+                  (v) => jsonEncode(v.value) == jsonEncode(saved[v.key]),
+                ),
+          );
+          hold = null;
+      }
+    }
+    return (windows: windows, units: units);
+  }
+
+  Json _visibleProof(Json f) => {
+    'inner': f['units'],
+    for (final k in [
+      'ranges',
+      'visible',
+      'view',
+      'originalUnits',
+      'hydratedUnits',
+    ])
+      k: f[k],
+  };
+
+  Future<Json> _dispatch(
+    _Branch b,
+    String run,
+    Json view,
+    Json projection,
+    Json? schedule,
+    String id,
+    String fp,
+    void Function(int) measured,
+  ) async {
+    final r = b.replay;
+    final window = (_authorWindows[b.ref.session] ??= {}).putIfAbsent(
+      run,
+      () => _newWindow(b, run),
+    );
+    final attempt = r.attempts.length + 1;
+    void reserve() {
+      _boundary?.call('beforeReserve');
+      _validBranch(b);
+      final at = _now(), totals = _totals(b, at);
+      final left = _timeLeft(b, at);
+      if (left <= 0) throw _expired;
+      if (totals['unknownCost'] != 0 || totals['reserved'] != 0) throw _busy;
+      final data = <String, dynamic>{
+        'action': attempt,
+        'request': id,
+        'fp': fp,
+        'input': digest(view),
+        'units': projection['units'],
+        'projection': projection,
+        'prefix': view['history'].length,
+        'remaining': view['remaining'],
+        'at': at,
+        'until': at + left,
+        ..._visibleProof(window.frames.last),
+      };
+      data['charge'] = _charge(data, 2048);
+      if (totals['requests'] >= 32 || data['charge'] > totals['feeLeft']) {
+        throw _over;
+      }
+      _recordStep(b, 'reserve', run, data);
+      _recordStep(b, 'sent', run, {});
+      _validBranch(b);
+    }
+
+    Json received(Json response) {
+      final size = jsonEncode(response).length;
+      if (size > 2048) throw const Denied('outputLimit');
+      measured(size);
+      _validBranch(b);
+      return response;
+    }
+
+    try {
+      final result = await window.decide(
+        view,
+        attempt: attempt,
+        schedule: schedule,
+        actor: schedule != null
+            ? null
+            : (inner) async {
+                reserve();
+                final int ms = r.hold!['until'] - _now();
+                if (ms <= 0) throw _expired;
+                return received(
+                  await _fixture(inner).timeout(Duration(milliseconds: ms)),
+                );
+              },
+      );
+      if (schedule != null) {
+        reserve();
+        return received(result);
+      }
+      return result;
+    } on Object {
+      _authorWindows.remove(b.ref.session);
+      rethrow;
+    }
+  }
+
+  void _accountFailure(_Branch b, String run, int output) {
+    try {
+      _validBranch(b);
+      if (b.replay.jobs[run]?['state'] == 'cancelled') throw _invalidDraft;
+    } on LibraryFailure {
+      // Stale responses may never consume a report or release a reservation.
+      // If time itself cannot be established, leave the sent marker untouched.
+      try {
+        final t = _now();
+        if (t >= b.replay.time &&
+            b.context['checkpoint']['boot'] == _bootIdentity()) {
+          b.journal.append(b.replay, t, 'late', run, {
+            'output': output,
+          }, boundary: _boundary);
+        }
+      } on LibraryFailure {
+        return;
+      }
+      return;
+    }
+    _recordStep(b, 'invalid', run, {'output': output});
+  }
+}

@@ -1,0 +1,192 @@
+part of 'cases.dart';
+
+int offset(String name) => name.endsWith('Before')
+    ? -1
+    : name.endsWith('At')
+    ? 0
+    : 1;
+
+Future<Json> clocks(Rehearsal s, String id, String name, Json limits) async {
+  final int call = limits['perCallMs'];
+  final int lifetime = limits['lifetimeMs'];
+  final int running = limits['activeMs'];
+  if (id == 'R07' || name.startsWith('call')) {
+    await s.start('g');
+    final int duration = switch (name) {
+      'timeout' => call,
+      'transport' => 5,
+      _ => call + offset(name),
+    };
+    Future<Json> attempt() => s.step(
+      'g',
+      actor: (_) async {
+        s.now += duration;
+        if (name == 'timeout') throw TimeoutException('mock transport timeout');
+        if (name == 'transport') throw StateError('mock transport lost');
+        return {'kind': 'ask', 'text': '保留什么？'};
+      },
+    );
+    final outcome = <String, dynamic>{'duration': duration};
+    if (name == 'callBefore') {
+      require((await attempt())['phase'] == 'waiting', 'valid reply dropped');
+      require(s.status('g')['budget']['unknown'] == 0, 'known reply lost');
+      return outcome;
+    }
+    if (name == 'transport' || name == 'timeout') {
+      try {
+        await attempt();
+        throw StateError('failure went unnoticed');
+      } on TimeoutException {
+        require(name == 'timeout', 'wrong error class');
+      } on StateError catch (e) {
+        require(
+          name == 'transport' && e.message == 'mock transport lost',
+          'wrong failure $e',
+        );
+      }
+      outcome['error'] = name;
+    } else {
+      outcome['error'] = await refused(attempt, 'expired');
+    }
+    final pre = s.status('g');
+    s.restart();
+    final st = s.status('g');
+    require(
+      st['phase'] == 'unknown' &&
+          st['blocked'] == 'unknown' &&
+          st['budget']['unknown'] == 1 &&
+          st['budget']['unknownCost'] > 0 &&
+          digest(st['budget']) == digest(pre['budget']) &&
+          s.goal('g')['drafts'].isEmpty &&
+          s.views.length == 1,
+      'lost unknown hold',
+    );
+    outcome['blocked'] = await refused(s.recover, 'unknown');
+    return outcome;
+  }
+
+  final cumulative = name.startsWith('active');
+  final active = cumulative || name == 'sleep';
+  await s.start('g');
+  if (name != 'sleep') {
+    await s.search('g', '陈默');
+    if (id == 'R02') s.now += 2200;
+    if (cumulative) s.now += running - call;
+    require((await s.ask())['phase'] == 'waiting', 'did not pause');
+    if (cumulative) {
+      s.now += 7200000;
+      require(
+        (await s.reply())['phase'] == 'ready',
+        'reply did not restart active clock',
+      );
+    }
+  }
+  final amount = switch (name) {
+    'wait30s' => 30000,
+    'wait2h' || 'sleep' => 7200000,
+    'near24h' => lifetime - 2201,
+    'rollback' => -1,
+    'boot' || 'unavailable' => 1000,
+    _ => (active ? running : lifetime) + offset(name),
+  };
+  final int count = s.views.length;
+  s.now += cumulative ? call + offset(name) : amount;
+  if (name == 'boot') s.boot = 'different-boot';
+  if (name == 'unavailable') s.readable = false;
+  s.restart();
+  final st = s.status('g');
+  require(!st['owner'], 'restart granted authority');
+  final outcome = <String, dynamic>{'duration': amount};
+  if (id == 'R04' || id == 'R03' && offset(name) >= 0) {
+    require(st['blocked'] == 'expired', 'expired branch available');
+    outcome['blocked'] = await refused(s.recover, 'expired');
+    await refused(active ? s.ask : s.reply, 'expired');
+    require(s.views.length == count, 'expired request dispatched');
+    return outcome;
+  }
+  final restore = await s.recover();
+  require(
+    restore['phase'] == (active ? 'ready' : 'waiting') &&
+        s.status('g')['owner'] &&
+        s.views.length == count,
+    'restore advanced',
+  );
+  if (cumulative) {
+    await s.deliverDraft();
+  } else {
+    await s.finishDraft();
+  }
+  return outcome;
+}
+
+Future<Json> ownership(Rehearsal s, String name) async {
+  await s.waitForAuthor();
+  final st = s.status('g');
+  final String token = st['token'];
+  final count = s.views.length;
+  s.restart();
+  require(!s.status('g')['owner'], 'reopened as owner');
+  final blocked = <String>[];
+  if (name == 'concurrent') {
+    Future<String> claim(String key) async {
+      try {
+        await s.recover('g', key, token);
+        return 'owned';
+      } on LibraryFailure catch (e) {
+        return e.code;
+      }
+    }
+
+    final both = await Future.wait([claim('first'), claim('second')]);
+    require(
+      both.contains('owned') && both.contains('checkpoint_busy'),
+      'multiple owners $both',
+    );
+    blocked.add('checkpoint_busy');
+  } else {
+    final receipt = await s.recover('g', 'resume', token);
+    require(
+      s.status('g')['generation'] == st['generation'] + 1,
+      'claim failed',
+    );
+    if (name == 'replay') {
+      final replay = await s.recover('g', 'resume', token);
+      require(digest(receipt) == digest(replay), 'receipt mismatch');
+      s.restart();
+      require(
+        digest(await s.recover('g', 'resume', token)) == digest(receipt) &&
+            !s.status('g')['owner'],
+        'replay reclaimed authority',
+      );
+      blocked.add(await refused(s.reply, 'checkpoint_busy'));
+      await s.recover();
+    } else if (name == 'conflict') {
+      blocked.add(
+        await refused(() => s.recover('g', 'resume'), 'request_conflict'),
+      );
+    } else {
+      blocked.add(
+        await refused(
+          () => s.db.stepCheckpoint(
+            s.ref('g'),
+            token: token,
+            reply: '旧令牌冒用',
+            request: s.next(),
+          ),
+          'checkpoint_busy',
+        ),
+      );
+      blocked.add(await refused(s.recover, 'checkpoint_busy'));
+    }
+  }
+  final current = s.status('g');
+  require(
+    s.views.length == count &&
+        current['owner'] &&
+        current['phase'] == 'waiting' &&
+        digest(current['budget']) == digest(st['budget']),
+    'claim changed wait or balance',
+  );
+  await s.finishDraft();
+  return {'blocked': blocked, 'replayed': name == 'replay'};
+}

@@ -1,0 +1,58 @@
+--- author_store.dart
++++ author_store.dart
+@@ -3 +3 @@
+-// Formats 6 and 7 are only constructed in newly allocated synthetic directories.
++// Format 8 is restricted to new synthetic sites and their sealed backups.
+@@ -40 +40 @@
+-        !RegExp(r'^h4-book-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
++        !RegExp(r'^h84-book-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
+@@ -79 +79 @@
+-    if (checkpoints != (db.userVersion == 7)) {
++    if (checkpoints != (db.userVersion == 8)) {
+@@ -104 +104 @@
+-    bool checkpoints = false,
++    bool checkpoints = true,
+@@ -111 +111 @@
+-    final dir = _base.createTempSync('h4-book-');
++    final dir = _base.createTempSync('h84-book-');
+@@ -139 +139 @@
+-      if (!{6, 7}.contains(db.userVersion)) {
++      if (db.userVersion != 8) {
+@@ -169,0 +170,3 @@
++    int Function()? ticks,
++    String Function()? boot,
++    int windowLimit = 16384,
+@@ -179 +182 @@
+-      if (!{6, 7}.contains(db.userVersion) || _layout(db) != schema) {
++      if (db.userVersion != 8 || _layout(db) != schema) {
+@@ -182,0 +186,3 @@
++        .._readTicks = ticks ?? _ticks
++        .._readBoot = boot ?? _bootKey
++        .._windowLimit = windowLimit
+@@ -187 +193 @@
+-        .._checkpoints = db.userVersion == 7;
++        .._checkpoints = db.userVersion == 8;
+@@ -259 +265 @@
+-      if (db.userVersion != format && !(format == 6 && db.userVersion == 7)) {
++      if (db.userVersion != format && !(format == 6 && db.userVersion == 8)) {
+@@ -283 +289 @@
+-        !RegExp(r'^h4-backup-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
++        !RegExp(r'^h84-backup-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
+@@ -307 +313 @@
+-      if (e.key != 'library.sqlite') _check(f, format == 7 ? 202 : 201);
++      if (e.key != 'library.sqlite') _check(f, format == 8 ? 203 : 201);
+@@ -333 +339 @@
+-          if (format == 7) {
++          if (format == 8) {
+@@ -363 +369 @@
+-                !(format == 6 && db.userVersion == 7)) ||
++                !(format == 6 && db.userVersion == 8)) ||
+@@ -400 +406 @@
+-        if (db.userVersion == 7) {
++        if (db.userVersion == 8) {
+@@ -418 +424 @@
+-          db.userVersion == 7 ? 202 : 201,
++          db.userVersion == 8 ? 203 : 201,
+@@ -426 +432 @@
+-        '${AuthorSite._base.path}/h4-backup-${stage.path.split("-").last}',
++        '${AuthorSite._base.path}/h84-backup-${stage.path.split("-").last}',
