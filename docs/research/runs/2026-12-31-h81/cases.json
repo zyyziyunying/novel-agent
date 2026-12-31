@@ -1,0 +1,27 @@
+{
+  "base": "3c56cd3",
+  "rule": "closed-reads-1",
+  "chapters": [100, 1000],
+  "turns": [20, 80],
+  "caps": [8192, 16384, 32768],
+  "profiles": ["repeat", "distinct", "mixed"],
+  "mixedCycle": ["舟", "初", "改", "空", "舟"],
+  "lanes": ["direct", "split"],
+  "samples": 3,
+  "buildP95Us": 10000,
+  "goal": "核实林舟从哪听说陈默，不把听说写成亲见。安九若改口，按最新证词说明拆信情况。",
+  "first": "陈默这个名字，林舟只听船夫提过。",
+  "initial": "安九说，信已拆开。",
+  "correction": "安九改口说，信还没有拆。",
+  "author": [
+    {"id":"short","result":"hearsay","decisions":[2]},
+    {"id":"near","result":"gap","decisions":[2]},
+    {"id":"private","result":"gap","decisions":[]},
+    {"id":"belief","result":"hearsay","decisions":[2]},
+    {"id":"correct","result":"gap","decisions":[2,2]},
+    {"id":"revoke","result":"blocked","decisions":[2]},
+    {"id":"reject","result":"rejected","decisions":[3]},
+    {"id":"accept","result":"restored","decisions":[3]},
+    {"id":"restart","result":"restored","decisions":[3]}
+  ]
+}
