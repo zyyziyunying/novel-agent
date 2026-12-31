@@ -1,0 +1,24 @@
+2026-12-31  H7.3 合成库按需检索。H7.2 已获作者验收，H7.3 待作者验收。
+未访问已有作品、供应商或密钥。无真实模型计数、生成、预热、重试或费用。
+未改 viewer、公开 JSON 契约、存储格式、原 H5 默认资料范围或冻结 L1 入口。未运行 Flutter 测试和构建。
+
+首次问题与复查
+首次格式化发现可空下标和条件表达式的解析歧义。修正后分析发现两个私有初始化参数的调用名错误，已修正。
+初始 15 项定向测试通过。静态检查中的类型转换、花括号和插值提示已清理。
+首轮干扰对照发现旧 H5 在 belief 与 eyewitness 题上的节点及事件号差异，未改原规则。
+新增路径按可见投影生成键，保留内部来源复核。增加第 16 条以外的有效记忆和收权场景。
+第二轮 19 项通过。补充收权用例增加实际在用的记忆后，再次运行 H7 和 H5 通过。
+
+离线验证
+dart format --output=none --set-exit-if-changed                       PASS  此阶段 7 个 Dart 文件
+dart analyze                                                          PASS  No issues found
+dart run tool/version.dart --check                                    PASS  0.3.0
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded     PASS  952 项，05:16，H4 阈值保持 5 秒
+dart test agent/test/harness/h7 -j 1 -r expanded                       PASS  56 项，含 H7.3 新增 19 项
+dart test agent/test/harness/h5 -j 1 -r expanded                       PASS  39 项
+python3 -B -m unittest discover -s tool/s5                             PASS  43 项
+Sol C 第二批计划及结果两份 SHA256SUMS、verify.py                       PASS  原记录只读复算，未重复请求
+H7.1 和 H7.2 两份 SHA256SUMS、verify.py                                PASS  含 H7.2 的 3,042 个时间样本
+dart run agent/tool/h7_retrieval.dart                                 PASS  11 道题，94 行对照和 3 行规模数据
+python3 -B docs/research/runs/2026-12-31-h73/verify.py                 PASS  97 行，36 对 H7.3 干扰前后逐字段一致
+重新建库并独立复算，两轮去除 us 后逐行比较                            PASS  97/97

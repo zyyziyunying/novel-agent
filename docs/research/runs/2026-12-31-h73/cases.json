@@ -1,0 +1,13 @@
+[
+  {"id":"near","question":"第99日的船灯怎样了？","text":"渡口第99日","support":["第99日，船灯次第亮起"],"gold":[[99,"v99",0,"渡口第99日，船灯次第亮起。"]]},
+  {"id":"ticket","question":"船票的编号是什么？","text":"青鹭","support":["编号为青鹭"],"gold":[[96,"v96",0,"船票编号为青鹭。"]]},
+  {"id":"name","question":"林舟怎样听到陈默这个名字？","text":"陈默","subject":"陈默","property":"船夫","support":["只听船夫提过"],"gold":[[2,"v2",255,"陈默这个名字，林舟只听船夫提过。"]]},
+  {"id":"two","question":"陈澄和阿澄在哪两处留下蓝印？","text":"蓝印","subject":"陈澄","support":["旧伞上也有蓝印","阿澄留下一枚蓝印"],"gold":[[42,"v42",0,"阿澄留下一枚蓝印，约在西桥。"],[64,"v64",0,"陈澄用过的旧伞上也有蓝印。"]]},
+  {"id":"version","question":"采用版中第九幅如何解释蓝印？","text":"蓝印","version":"v9","support":["一种花纹，第9幅"],"gold":[[9,"v9",0,"蓝印只是一种花纹，第9幅。"]]},
+  {"id":"belief","question":"林舟知道陈默的名字吗？","text":"陈默","subject":"陈默","observer":"林舟","memory":true,"property":"姓名","support":["只听说过名字"],"gold":[[2,"v2",255,"陈默这个名字，林舟只听船夫提过。"]]},
+  {"id":"deep","question":"小禾听到阿澄约在哪里？","text":"阿澄","subject":"阿澄","observer":"小禾","memory":true,"property":"见闻","support":["约在西桥"],"gold":[[42,"v42",0,"阿澄留下一枚蓝印，约在西桥。"]]},
+  {"id":"private","question":"林舟知道船夫私下的密约吗？","text":"密约","memory":true,"observer":"林舟","support":["私下密约"],"gold":[]},
+  {"id":"eyewitness","question":"能证明林舟亲眼见过陈默吗？","text":"陈默","observer":"林舟","memory":true,"support":["林舟亲眼见过陈默"],"gold":[]},
+  {"id":"missing","question":"能证实密约已定吗？","text":"密约","support":["密约已定"],"gold":[]},
+  {"id":"observer","question":"可以从林舟视角拿到原文吗？","text":"陈默","observer":"林舟","support":["只听船夫提过"],"gold":[]}
+]

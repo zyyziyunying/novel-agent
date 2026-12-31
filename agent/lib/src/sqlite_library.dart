@@ -26,6 +26,7 @@ part 'author_store.dart';
 part 'author_changes.dart';
 part 'author_run.dart';
 part 'author_materials.dart';
+part 'history_lookup.dart';
 part 'sqlite_changes.dart';
 part 'model_store.dart';
 part 'model_bindings.dart';

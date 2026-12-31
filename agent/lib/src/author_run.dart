@@ -89,10 +89,20 @@ extension AuthorRuns on SqliteLibrary {
     AuthorRequest q, {
     void Function(String)? checkpoint,
     bool background = false,
+    HistorySelection? history,
   }) async {
     _labOnly();
     final j = q.data, w = q.work, id = q.id, op = q.op;
     final root = op == 'start' ? id : j['root'] as String?;
+    if (history != null &&
+        (op != 'start' ||
+            history._page._store != this ||
+            history._page._request.fingerprint != q.fingerprint)) {
+      throw _invalidDraft;
+    }
+    final fp = history == null
+        ? q.fingerprint
+        : digest([q.fingerprint, history._ticket]);
     _AuthorTurn? created;
     _AuthorTurn? continuing;
     late Json response;
@@ -104,7 +114,7 @@ extension AuthorRuns on SqliteLibrary {
           [id],
         ).firstOrNull;
         if (old != null) {
-          if (old['fp'] != q.fingerprint) throw _requestConflict;
+          if (old['fp'] != fp) throw _requestConflict;
           return _json(old['data']);
         }
         if (op == 'register') {
@@ -202,6 +212,7 @@ extension AuthorRuns on SqliteLibrary {
                   t.running ||
                   a['state'] != (op == 'wake' ? 'waiting' : 'retryable') ||
                   prior['target'] != g['target'] ||
+                  !_historyCurrent(w, prior, t.hidden) ||
                   digest(_basis(w, t.h.selection.chapter)) !=
                       digest(prior['basis'])) {
                 throw _invalidDraft;
@@ -315,7 +326,13 @@ extension AuthorRuns on SqliteLibrary {
                 (k) => ['read', 'reference', 'share'].contains(k),
               );
             }
+            if (history != null) history._page._check();
+            final Json? inheritedHistory = prev?['history'];
+            final reuse =
+                (op == 'add' || op == 'retry') && inheritedHistory != null;
             final context = <String, dynamic>{
+              'history':
+                  ?(history?._ticket ?? (reuse ? inheritedHistory : null)),
               'limit': remaining.clamp(1, 10),
               'root': root,
               'session': id,
@@ -340,7 +357,7 @@ extension AuthorRuns on SqliteLibrary {
         }
         _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
           id,
-          q.fingerprint,
+          fp,
           jsonEncode(result),
         ]);
         return result;
@@ -432,7 +449,8 @@ extension AuthorRuns on SqliteLibrary {
           _lab['enabled'] == 1 &&
           _authorSession(w, root, id)['state'] == 'running',
       selectionCurrent: () =>
-          digest(_basis(w, s.chapter)) == digest(c['basis']),
+          digest(_basis(w, s.chapter)) == digest(c['basis']) &&
+          _historyCurrent(w, c, hidden),
       permits: (value) => !_blocked(hidden, value),
       canEdit: rights.contains('edit'),
       newReference: () => 'pin-${++ref}',
@@ -498,7 +516,9 @@ extension AuthorRuns on SqliteLibrary {
         final valid =
             state == 'running' &&
             _lab['enabled'] == 1 &&
-            digest(_basis(w, h.selection.chapter)) == digest(c['basis']);
+            digest(_basis(w, h.selection.chapter)) == digest(c['basis']) &&
+            (c['history'] == null ||
+                _historyCurrent(w, c, _concealed(w, c['basis']['number'])));
         final events = t.ledger.events;
         final kind = result['kind'];
         final log = <String, dynamic>{

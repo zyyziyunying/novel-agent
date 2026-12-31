@@ -1,0 +1,8 @@
+75c88bd3f5442a5cd285e7c669c9922ef42312fc71e8a7349befdd50d73371de  docs/research/runs/2026-12-31-h73/cases.json
+85f8de09812cfbf5f7f1c374e96d2226918a9fbb55151608bc7574b8e6b641ff  docs/research/runs/2026-12-31-h73/rows.jsonl
+c1fbd34bde5b67de328e99e4f5c615bc23a2e4a1bf327da0774b006f7dd9e6a7  docs/research/runs/2026-12-31-h73/verify.py
+eaa118df2b4a98ccfdf04d52dee117d1ff24ea9d8548024bdb27bc9acc843196  docs/research/runs/2026-12-31-h73/checks.txt
+653484cdc5d0564000fdc16f0fff3e370cf6b2dde20544dddb9f35859058e219  agent/tool/h7_retrieval.dart
+43d6bf76877e7bea2b67ce23dc8aad39bdbac07df86078f5fc0feeeeeb3242cb  agent/tool/h7_retrieval_fixture.dart
+06f2e4e6338d2b58463aa6f085a5f29dc230caf0fa1276b73fdc8a46dcf9e652  agent/lib/src/history_lookup.dart
+cf1f33f472801b0f5871ce9819c5a4e3ae6d7d6239ce21082b5376b4abc685a2  agent/test/harness/h7/history_test.dart

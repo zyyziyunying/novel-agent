@@ -102,6 +102,7 @@ extension AuthorMaterials on SqliteLibrary {
     List<String> hidden, {
     Map<(String, int, String), String>? ids,
   }) {
+    if (c['history'] != null) return _historyPassages(w, c, hidden, ids);
     final int n = c['basis']['number'];
     final List rights = c['grants'];
     final String? observer = c['observer'];
@@ -244,7 +245,7 @@ extension AuthorMaterials on SqliteLibrary {
 
   void _verifySources(String w, Json proof, List<String> hidden) {
     final List deps = proof['dependencies'];
-    if (deps.isEmpty) return;
+    if (deps.isEmpty && proof['history'] == null) return;
     final materials = _materials(w, proof, hidden);
     for (final hit in deps) {
       final g = materials
