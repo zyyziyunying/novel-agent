@@ -8,6 +8,8 @@
 
 **小说版 Codex 隔离原型**　[H1–H8 计划](docs/spec/harness/README.md)已确认，[H7 已正式结项](docs/research/2026-12-31-h7-closeout.md)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
+[H8.2 证据保留、折叠与重新核验](docs/research/2026-12-31-h82-evidence.md)在独立入口比较完整报文用量与额外回读。根目录运行 `python3 -B docs/research/runs/2026-12-31-h82/verify.py` 只读复算，附加 `--detail` 查看同题前后差异。合成回放入口为 `dart run agent/tool/h8_projection.dart` 和 `dart run agent/test/harness/h8/evidence_cases.dart`。两者只在临时库运行并向标准输出写 JSONL。
+
 [H8.1 持续创作离线基线](docs/research/2026-12-31-h81-baseline.md)对照直接观察和分步查证，另测第 101 章的作者控制。用 `python3 -B docs/research/runs/2026-12-31-h81/verify.py` 只读复算，附加 `--detail` 可看每条路径首次拒绝或完成时的报文构成。用 `dart test agent/test/harness/h8 -j 1 -r expanded` 运行定向测试。独立回放不增加会话额度，不调用真实模型。
 
 [H7.1 长篇上下文基线](docs/research/2026-12-31-h71-baseline.md)可在根目录运行 `dart test agent/test/harness/h7 -j 1 -r expanded`，或用 `python3 -B docs/research/runs/2026-12-31-h71/verify.py` 复算已归档的投影差异和长轨迹指标。两者都使用合成数据，无需供应商密钥。
