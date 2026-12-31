@@ -2,7 +2,7 @@
 
 [项目规格](../../../SPEC.md) · [总体架构与源码对照](../../architecture/novel-agent-harness.md) · [路线依据](../../research/2026-12-29-roadmap-review.md) · [S8.1 工程检查点](../../research/2026-12-29-s81-acceptance.md)
 
-2026-12-31 · **分阶段计划已确认。[H1 离线验收](H1.md#验收记录)已确认并提交为 `edfa238`。[H2 隔离验收](H2.md#验收记录)已确认并提交为 `588e035`。[H3 同题对照](H3.md#验收记录)已确认并提交为 `b3bece6`。[H4.1 评审方案](../../architecture/h4-author-transactions.md)已确认并提交为 `642c524`。[H4 隔离实现](H4.md#验收记录)已确认并提交为 `1448ed6`。[H5 离线计划](H5.md)已确认，验收后提交为 `8d126eb`。[H6 离线准备](H6.md)已确认并提交为 `df27484`。[OpenAI L0](../../research/2026-12-30-openai-l0.md)已验收并提交为 `fb74e3a`。[OpenAI L1](../../research/2026-12-30-openai-l1-preflight.md)已完成[首批真实验证](../../research/2026-12-30-openai-l1-evidence-01.md)，已验收并提交为 `1d7cbff`。第二批暂缓，[第三、四批](../../research/2026-12-30-openai-l1-pair-preflight.md)在第三批停止，[新版](../../research/2026-12-30-openai-l1-pair-v2.md)已单独授权并完成[真实对照](../../research/2026-12-30-openai-l1-pair-v2-results.md)，阶段验收已获作者确认并提交为 `6b0ec02`。[上下文离线对照](../../research/2026-12-30-context-offline.md)和[显式缓存断点回放](../../research/2026-12-30-context-abc.md)已获作者验收确认并本地提交为 `2074283`。[Sol 真实对照准备](../../research/2026-12-30-cache-preflight.md)完成后，[第一批](../../research/2026-12-30-cache-fixed-01.md)获单独授权，C 第四次生成未决停批。[复盘与固定轨迹 02](../../research/2026-12-30-cache-fixed-02.md)完成后，[02 实测](../../research/2026-12-30-cache-fixed-02-results.md)已获单独授权，C 完成，A 首轮校验停批。[固定轨迹 03](../../research/2026-12-30-cache-fixed-03.md)新增回执兼容性与脱敏复核。[03 实测](../../research/2026-12-30-cache-fixed-03-results.md)已获单独授权，A、B 完成，C 第二轮生成握手失败后停批。[04 连接管理与 C 五轮方案](../../research/2026-12-30-cache-fixed-04.md)已离线验证。[04 实测](../../research/2026-12-31-cache-fixed-04-results.md)获单独授权并完成 C 五轮，已获作者验收，采纳 C 显式缓存与连接复用，已本地提交为 `0d4207e`。[第二批自主委派](../../research/2026-12-31-cache-free-02.md)已单独授权完成[C 单组实测与解盲](../../research/2026-12-31-cache-free-02-results.md)，已获作者验收并提交为 `e255bbd`。[H7 长篇上下文管理与会话恢复](H7.md#验收记录)已通过离线验收，端到端验收工件提交为 `f2a9c9c`。[DeepSeek L0](../../research/2026-12-30-l0-readiness.md)暂缓，分别授权。** 本轮仅实现隔离原型，功能版本号未定。工程起点为 `81a28af`，含工作台草稿保护 `fc89488`。当前发布基线仍为 0.3.0。0.4.0 的 DeepSeek 短题和交付评审保持独立，均未启动。
+2026-12-31 · **分阶段计划已确认。[H1 离线验收](H1.md#验收记录)已确认并提交为 `edfa238`。[H2 隔离验收](H2.md#验收记录)已确认并提交为 `588e035`。[H3 同题对照](H3.md#验收记录)已确认并提交为 `b3bece6`。[H4.1 评审方案](../../architecture/h4-author-transactions.md)已确认并提交为 `642c524`。[H4 隔离实现](H4.md#验收记录)已确认并提交为 `1448ed6`。[H5 离线计划](H5.md)已确认，验收后提交为 `8d126eb`。[H6 离线准备](H6.md)已确认并提交为 `df27484`。[OpenAI L0](../../research/2026-12-30-openai-l0.md)已验收并提交为 `fb74e3a`。[OpenAI L1](../../research/2026-12-30-openai-l1-preflight.md)已完成[首批真实验证](../../research/2026-12-30-openai-l1-evidence-01.md)，已验收并提交为 `1d7cbff`。第二批暂缓，[第三、四批](../../research/2026-12-30-openai-l1-pair-preflight.md)在第三批停止，[新版](../../research/2026-12-30-openai-l1-pair-v2.md)已单独授权并完成[真实对照](../../research/2026-12-30-openai-l1-pair-v2-results.md)，阶段验收已获作者确认并提交为 `6b0ec02`。[上下文离线对照](../../research/2026-12-30-context-offline.md)和[显式缓存断点回放](../../research/2026-12-30-context-abc.md)已获作者验收确认并本地提交为 `2074283`。[Sol 真实对照准备](../../research/2026-12-30-cache-preflight.md)完成后，[第一批](../../research/2026-12-30-cache-fixed-01.md)获单独授权，C 第四次生成未决停批。[复盘与固定轨迹 02](../../research/2026-12-30-cache-fixed-02.md)完成后，[02 实测](../../research/2026-12-30-cache-fixed-02-results.md)已获单独授权，C 完成，A 首轮校验停批。[固定轨迹 03](../../research/2026-12-30-cache-fixed-03.md)新增回执兼容性与脱敏复核。[03 实测](../../research/2026-12-30-cache-fixed-03-results.md)已获单独授权，A、B 完成，C 第二轮生成握手失败后停批。[04 连接管理与 C 五轮方案](../../research/2026-12-30-cache-fixed-04.md)已离线验证。[04 实测](../../research/2026-12-31-cache-fixed-04-results.md)获单独授权并完成 C 五轮，已获作者验收，采纳 C 显式缓存与连接复用，已本地提交为 `0d4207e`。[第二批自主委派](../../research/2026-12-31-cache-free-02.md)已单独授权完成[C 单组实测与解盲](../../research/2026-12-31-cache-free-02-results.md)，已获作者验收并提交为 `e255bbd`。[H7 长篇上下文管理与会话恢复](H7.md#新会话交接)已正式结项。[DeepSeek L0](../../research/2026-12-30-l0-readiness.md)暂缓，分别授权。** 本轮仅实现隔离原型，功能版本号未定。工程起点为 `81a28af`，含工作台草稿保护 `fc89488`。当前发布基线仍为 0.3.0。0.4.0 的 DeepSeek 短题和交付评审保持独立，均未启动。
 
 作者只需给出目标、材料范围和限制。例如“只把这句写短一点”和“让读者觉得敲门声熟悉，但别猜到是谁”都从同一入口提出。主创可以当场交稿，也可以查原文、选一种写法或临时找人独立试读。**没有需要独立回答的问题时，整轮可以没有子会话。**
 
@@ -39,7 +39,7 @@ flowchart TB
 
 ## 开发顺序
 
-[长篇上下文复盘](../../research/2026-12-31-long-context-review.md)形成的 [H7 离线方案](H7.md)已确认。[H7.1](../../research/2026-12-31-h71-baseline.md)已获作者验收，[H7.2](../../research/2026-12-31-h72-bounded.md)已获作者验收。[H7.3](../../research/2026-12-31-h73-retrieval.md)已获作者验收。[H7.4](../../research/2026-12-31-h74-recovery.md)已获作者验收。[H7.5](../../research/2026-12-31-h75-acceptance.md)及 [H7 整体](H7.md#验收记录)已获作者离线验收。
+[长篇上下文复盘](../../research/2026-12-31-long-context-review.md)形成的 [H7 离线方案](H7.md)已确认。[H7.1](../../research/2026-12-31-h71-baseline.md)已获作者验收，[H7.2](../../research/2026-12-31-h72-bounded.md)已获作者验收。[H7.3](../../research/2026-12-31-h73-retrieval.md)已获作者验收。[H7.4](../../research/2026-12-31-h74-recovery.md)已获作者验收。[H7.5](../../research/2026-12-31-h75-acceptance.md)及 [H7 整体](H7.md#验收记录)已获作者离线验收。两批真实验证已封存，见[结项审核与 H8 交接](../../research/2026-12-31-h7-closeout.md)。H8 尚未启动。
 
 | 评审单元 | 第一个能看见的结果 | 本阶段结束时必须回答 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ flowchart LR
     H5 --> H6["H6 离线报文、批次预留与对账"]
     H6 -.满足前置条件且另批.-> V["L0 · S8.2 真实短题"]
     V -.通过后另批.-> Q["L1 · 真实决策能力与人评"]
-    Q -.第二批缓存验收后提出.-> H7["H7 长篇上下文与恢复 · 离线已验收"]
+    Q -.第二批缓存验收后提出.-> H7["H7 长篇上下文与恢复 · 已结项"]
     V -.独立评审.-> R["S8.3 交付评审"]
 ```
 

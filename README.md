@@ -6,13 +6,13 @@
 
 **开发分支升级提示**　0.4.0 S3 首次打开 0.3.0 数据目录时会自动把 SQLite 从格式 3 升到 4，包括演示模式和无密钥模式。请先停服、完整备份整个目录，并优先使用独立副本试跑。路径仍为 `store-v3/library.sqlite`。旧程序会拒绝打开升级后的库。详见[备份、迁移和失败恢复](docs/architecture/model-bindings.md#升级和恢复)。开发分支已接入[模型设置、参数预览和历史核对](#模型设置和调用记录)。
 
-**小说版 Codex 隔离原型**　[H1–H7 计划](docs/spec/harness/README.md)已确认，[H7 已通过离线验收](docs/spec/harness/H7.md#验收记录)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
+**小说版 Codex 隔离原型**　[H1–H7 计划](docs/spec/harness/README.md)已确认，[H7 已正式结项](docs/research/2026-12-31-h7-closeout.md)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
 [H7.1 长篇上下文基线](docs/research/2026-12-31-h71-baseline.md)可在根目录运行 `dart test agent/test/harness/h7 -j 1 -r expanded`，或用 `python3 -B docs/research/runs/2026-12-31-h71/verify.py` 复算已归档的投影差异和长轨迹指标。两者都使用合成数据，无需供应商密钥。
 
 [H7.2 有界投影与稳定前缀](docs/research/2026-12-31-h72-bounded.md)可用 `python3 -B docs/research/runs/2026-12-31-h72/verify.py` 独立重建并检查归档报文。用 `dart run agent/tool/h7_bounded.dart` 重新生成逐轮离线指标。运行不访问供应商或已有作品。
 
-[H7.3 远章与人物记忆](docs/research/2026-12-31-h73-retrieval.md)可运行 `python3 -B docs/research/runs/2026-12-31-h73/verify.py` 复算证据位置、版本和不可见干扰对照。用 `dart run agent/tool/h7_retrieval.dart` 在新建合成库重跑。历史授权仅供离线脚本使用。
+[H7.3 远章与人物记忆](docs/research/2026-12-31-h73-retrieval.md)可运行 `python3 -B docs/research/runs/2026-12-31-h73/verify.py` 复算证据位置、版本和不可见干扰对照。用 `dart run agent/tool/h7_retrieval.dart` 在新建合成库重跑。历史范围只在隔离合成任务中显式授权，普通工作台未接入。
 
 [H7.4 检查点与显式恢复](docs/research/2026-12-31-h74-recovery.md)可用 `python3 -B docs/research/runs/2026-12-31-h74/verify.py` 核对离线结果。执行 `dart run agent/test/harness/h7/restart.dart` 会在新建临时合成库中运行不中断对照，并在 16 个边界分别强杀专用子进程。此入口不打开已有作品。
 
