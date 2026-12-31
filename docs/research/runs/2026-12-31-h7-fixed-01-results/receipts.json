@@ -1,0 +1,536 @@
+{
+  "batch": "openai-h7-fixed-01",
+  "manifest": "c9b2fe281002d016a489d9ae2bc9713fb4682b2e78addd5b2ef29d7ef1a0d485",
+  "runnerSha256": "976fb5541a3df414cec6502555067d4830cb52ea633aa1f6e0b5e1bef70e2444",
+  "mock": false,
+  "complete": true,
+  "spent": 108073,
+  "held": 0,
+  "attempts": [
+    {
+      "arm": "F0",
+      "frame": 1,
+      "kind": "count",
+      "sha256": "64d529f59a686ca17508f215f9dd32194d985f0f5e0c8b4db4cd02c319069e72",
+      "state": "ok",
+      "link": "first",
+      "connectMs": 1460,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 1138,
+      "ms": 2403
+    },
+    {
+      "arm": "F0",
+      "frame": 1,
+      "kind": "generate",
+      "sha256": "20d0cf84a9cae95465790b476185a78dd33e1905b9b07de97e0a30ada28bd059",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 1138,
+        "output": 224,
+        "cached": 0,
+        "writes": 1106,
+        "reasoning": 155,
+        "microUsd": 5069
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [],
+      "ms": 4238
+    },
+    {
+      "arm": "F0",
+      "frame": 2,
+      "kind": "count",
+      "sha256": "df6515cbd0c3719a9f889a22d56c87cfa4a6593a747f8e515137552da84a4160",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 3227,
+      "ms": 537
+    },
+    {
+      "arm": "F0",
+      "frame": 2,
+      "kind": "generate",
+      "sha256": "794116b7d75605e8517b0803dc5fffbb1bd9f8ea83dff9bf735739c004d4104d",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 3227,
+        "output": 173,
+        "cached": 1106,
+        "writes": 0,
+        "reasoning": 72,
+        "microUsd": 6083
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 3135
+    },
+    {
+      "arm": "F0",
+      "frame": 3,
+      "kind": "count",
+      "sha256": "da973148686b8f6529348274ee7c47c89a0afd72689f7ff9c5484f99bef57603",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 5316,
+      "ms": 467
+    },
+    {
+      "arm": "F0",
+      "frame": 3,
+      "kind": "generate",
+      "sha256": "a5b74b57c90c5f2e3a43b0b6bb6158e548d085feabf26be91a8a03c8352cabdf",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 5316,
+        "output": 153,
+        "cached": 1106,
+        "writes": 4178,
+        "reasoning": 58,
+        "microUsd": 12150
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 2539
+    },
+    {
+      "arm": "F0",
+      "frame": 4,
+      "kind": "count",
+      "sha256": "6efb617587d9c12625dca9e7b71b1d7c7f62a1c27f9c47633b206909dfa56b5a",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 7405,
+      "ms": 463
+    },
+    {
+      "arm": "F0",
+      "frame": 4,
+      "kind": "generate",
+      "sha256": "46895a088f5ef0a0fda04cb3d526cb5c05e14c1116b8a45bdd6a5c68deb978d2",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 7405,
+        "output": 172,
+        "cached": 5284,
+        "writes": 0,
+        "reasoning": 61,
+        "microUsd": 6491
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 2856
+    },
+    {
+      "arm": "F0",
+      "frame": 5,
+      "kind": "count",
+      "sha256": "f68f9353287a6882786ed00182d560c3dbc39ed9286d0850677452b44d40fc27",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 9494,
+      "ms": 507
+    },
+    {
+      "arm": "F0",
+      "frame": 5,
+      "kind": "generate",
+      "sha256": "662e0e6b924aa448c2652df96db8aec41502821682f1d508b9408f4354974e23",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 9494,
+        "output": 163,
+        "cached": 5284,
+        "writes": 0,
+        "reasoning": 57,
+        "microUsd": 10579
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 3433
+    },
+    {
+      "arm": "F0",
+      "frame": 6,
+      "kind": "count",
+      "sha256": "55b6d45697d87384067f8900c2844df2020b1a222f989b69203c7a2793f14b01",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 11583,
+      "ms": 510
+    },
+    {
+      "arm": "F0",
+      "frame": 6,
+      "kind": "generate",
+      "sha256": "015d955403b9a2db3eda350b1fc22cd83c238b3f9d957ca399884ce3279ae8ab",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 11583,
+        "output": 184,
+        "cached": 5284,
+        "writes": 0,
+        "reasoning": 77,
+        "microUsd": 14967
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 3195
+    },
+    {
+      "arm": "F1",
+      "frame": 1,
+      "kind": "count",
+      "sha256": "64d529f59a686ca17508f215f9dd32194d985f0f5e0c8b4db4cd02c319069e72",
+      "state": "ok",
+      "link": "first",
+      "connectMs": 556,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 1138,
+      "ms": 996
+    },
+    {
+      "arm": "F1",
+      "frame": 1,
+      "kind": "generate",
+      "sha256": "790f4d0f26b3a2ba0df5aaf761761350cee469158e1cdc5af4a5cec6376bf328",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 1138,
+        "output": 594,
+        "cached": 0,
+        "writes": 1106,
+        "reasoning": 504,
+        "microUsd": 8769
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [],
+      "ms": 8063
+    },
+    {
+      "arm": "F1",
+      "frame": 2,
+      "kind": "count",
+      "sha256": "df6515cbd0c3719a9f889a22d56c87cfa4a6593a747f8e515137552da84a4160",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 3227,
+      "ms": 423
+    },
+    {
+      "arm": "F1",
+      "frame": 2,
+      "kind": "generate",
+      "sha256": "458c6727ca6ed7b16d6a306b05e25ca3add4097e75d70f2b833428be642645a9",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 3227,
+        "output": 201,
+        "cached": 1106,
+        "writes": 0,
+        "reasoning": 109,
+        "microUsd": 6363
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 3369
+    },
+    {
+      "arm": "F1",
+      "frame": 3,
+      "kind": "count",
+      "sha256": "da973148686b8f6529348274ee7c47c89a0afd72689f7ff9c5484f99bef57603",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 5316,
+      "ms": 443
+    },
+    {
+      "arm": "F1",
+      "frame": 3,
+      "kind": "generate",
+      "sha256": "df54c33b6af0a2a37a90cd5f1488cc7b35e00715ec2f0c399efbe983a7ccc293",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 5316,
+        "output": 144,
+        "cached": 1106,
+        "writes": 4178,
+        "reasoning": 43,
+        "microUsd": 12060
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 2434
+    },
+    {
+      "arm": "F1",
+      "frame": 4,
+      "kind": "count",
+      "sha256": "6efb617587d9c12625dca9e7b71b1d7c7f62a1c27f9c47633b206909dfa56b5a",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 7405,
+      "ms": 543
+    },
+    {
+      "arm": "F1",
+      "frame": 4,
+      "kind": "generate",
+      "sha256": "b9773c998d3df2ef1413c976160fea8821dfd343801cd27cfa6924aca8536821",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 7405,
+        "output": 175,
+        "cached": 5284,
+        "writes": 0,
+        "reasoning": 67,
+        "microUsd": 6521
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 4890
+    },
+    {
+      "arm": "F1",
+      "frame": 5,
+      "kind": "count",
+      "sha256": "be8aff39bd8adb137562b074a4bb5e4351f3c709756a32abb9c3bef39e97ce57",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 5439,
+      "ms": 492
+    },
+    {
+      "arm": "F1",
+      "frame": 5,
+      "kind": "generate",
+      "sha256": "dcefde49a01dda414d5205e27b62c23dd63a61e9365417d67d31bd299cca9084",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 5439,
+        "output": 189,
+        "cached": 1106,
+        "writes": 4301,
+        "reasoning": 79,
+        "microUsd": 12818
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 3116
+    },
+    {
+      "arm": "F1",
+      "frame": 6,
+      "kind": "count",
+      "sha256": "53dc0244bb7015701a0cf65b101ad74ccbfd58f63a11c94298d711425cb2c974",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "inputTokens": 7528,
+      "ms": 386
+    },
+    {
+      "arm": "F1",
+      "frame": 6,
+      "kind": "generate",
+      "sha256": "7fc9d097e975dd09200a4ed3931442afb100459ec7158aace97548dc2e28a497",
+      "state": "ok",
+      "link": "same",
+      "connectMs": 0,
+      "http": 200,
+      "persistent": true,
+      "usage": {
+        "input": 7528,
+        "output": 142,
+        "cached": 5407,
+        "writes": 0,
+        "reasoning": 47,
+        "microUsd": 6203
+      },
+      "completion": {
+        "status": "completed",
+        "reason": "absent",
+        "errorPresent": false
+      },
+      "cache": "explicit-30m",
+      "ttlDetail": "matched",
+      "proposal": "answer",
+      "refs": [
+        "e1"
+      ],
+      "ms": 2661
+    }
+  ],
+  "elapsedMs": 52157
+}
