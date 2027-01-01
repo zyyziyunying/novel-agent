@@ -1,0 +1,397 @@
+// H8-R2 cancellation, lost acknowledgements and consecutive crashes.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _ref = CheckpointRef(book, 'g', 'g');
+
+Future<void> _worker(String ticket, String hook) async {
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    windowLimit: 16384,
+    boundary: (event) {
+      if (event != hook) return;
+      File('edge.cut').writeAsStringSync(event, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('SIGKILL failed');
+    },
+    fixture: (_) async => throw StateError('reader dispatched'),
+  );
+  if (hook == 'link') {
+    await db.restoreCheckpoint(
+      _ref,
+      token: db.checkpointStatus(_ref)['token'],
+      request: 'interrupted',
+    );
+    throw StateError('link cut missed');
+  }
+  if (hook == 'event/reserve' || hook == 'reserve') {
+    await db.restoreCheckpoint(
+      _ref,
+      token: db.checkpointStatus(_ref)['token'],
+      request: 'firstclaim',
+    );
+    final String token = db.checkpointStatus(_ref)['token'];
+    File('edge.token').writeAsStringSync(token, flush: true);
+    await db.stepCheckpoint(_ref, run: 'r1', token: token, request: 'reader');
+    throw StateError('reserve cut missed');
+  }
+  await db.author(
+    AuthorRequest.fromJson({
+      'id': 'branch',
+      'op': 'cancelChild',
+      'session': 'g',
+      'run': 'r1',
+      'work': book,
+      'root': 'g',
+      'revision': 0,
+      'control': 1,
+    }),
+  );
+  throw StateError('missed cancellation cut');
+}
+
+Future<Json> _cut(Rehearsal s, String hook) async {
+  File('edge.cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    s.site.ticket,
+    hook,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final output = child.stdout.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('worker cut timeout');
+    },
+  );
+  final message = '${await errors}${await output}';
+  final point = File('edge.cut').readAsStringSync();
+  require(
+    code == -9 && point == hook && message.isEmpty,
+    'reader cut $hook/$point $code $message',
+  );
+  return {'hook': point, 'exit': code};
+}
+
+Future<String> _try(Future<Json> Function() action) async {
+  try {
+    final value = await action();
+    if (value['notExecuted'] == true) return 'notExecuted';
+    if (value['released'] == true) return 'released';
+    return value['phase'] ?? value['op'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+const _report = {
+  'kind': 'report',
+  'text': '保留姓名，只写听说。',
+  'refs': <String>[],
+  'counterRefs': <String>[],
+  'gaps': <String>[],
+};
+
+AuthorRequest _cancel(
+  Rehearsal s, {
+  String root = 'g',
+  String session = 'g',
+  String run = 'r1',
+  String id = 'branch',
+}) => s.request(root, 'cancelChild', {'session': session, 'run': run}, id: id);
+
+Json _status(Rehearsal s, AuthorRequest q) {
+  final st = s.status('g'), sql = s.sql;
+  final receipt = s.db.authorResult(book, q.id);
+  final ctrl = sql.select('SELECT * FROM control_results WHERE request=?', [
+    q.id,
+  ]).firstOrNull;
+  if (ctrl != null) {
+    require(
+      digest(receipt!) == digest(jsonDecode(ctrl['data'])),
+      'changed author receipt',
+    );
+  }
+  final old = sql
+      .select("SELECT receipt FROM step_receipts WHERE id='reader'")
+      .firstOrNull;
+  final mark = sql
+      .select("SELECT receipt FROM step_receipts WHERE id='branch'")
+      .firstOrNull;
+  String? stage(String? receipt) {
+    if (receipt == null) return null;
+    if (receipt.isEmpty) return 'reserved';
+    final body = jsonDecode(receipt);
+    if (body['notExecuted'] == true) return 'notExecuted';
+    if (body['released'] == true) return 'released';
+    if (body['phase'] != null) return body['phase'];
+    return 'pending';
+  }
+
+  return {
+    'events': [for (final e in st['events']) e['kind']],
+    'cancelled': [
+      for (final e in st['events'])
+        if (e['kind'] == 'cancelChild') [e['run'], e['data']['request']],
+    ],
+    for (final k in [
+      'linked',
+      'generation',
+      'owner',
+      'jobs',
+      'consumed',
+      'phase',
+      'totals',
+    ])
+      k: st[k],
+    'state': sql
+        .select("SELECT state FROM sessions WHERE id='g'")
+        .single['state'],
+    'receipt': receipt,
+    'match': ctrl?['fp'] == q.fingerprint,
+    'branchStep': stage(mark?['receipt']),
+    'reader': stage(old?['receipt']),
+    'attempts': [
+      for (final e in st['events'])
+        if (e['kind'] == 'reserve') [e['run'], e['data']['charge']],
+    ],
+  };
+}
+
+Future<void> _schedule(Rehearsal s, String root, String key) async {
+  await s.step(
+    root,
+    request: 'task-$key',
+    schedule: spawn(key, blind: true)..['args']['until'] = 101,
+  );
+}
+
+Future<Json> _run(Json plan, String id, int sample) async {
+  final s = Rehearsal(plan, limit: 16384);
+  try {
+    seed(s, 'R07', 'floor');
+    String? business;
+    if (id == 'C10') {
+      await s.act('saveChapter', {'chapterId': 'c3', 'body': '画上无人。'});
+      business = s.actions.last['request'];
+    }
+    final heads = digest((await s.db.load()).work(book).currentHeads);
+    final coverage = s.db.covered(book);
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    await _schedule(s, 'g', 'reader');
+    if (id == 'C12') await _schedule(s, 'g', 'other');
+    if (id == 'C04' || id == 'C09') {
+      await s.start('h', grants: ['read', 'edit', 'delegate']);
+      if (id == 'C04') {
+        await s.ask('h');
+      } else {
+        await _schedule(s, 'h', 'hReader');
+      }
+    }
+    final q = _cancel(s);
+    final cuts = <Json>[];
+    final row = <String, dynamic>{'id': id, 'sample': sample, 'cuts': cuts};
+    final doubleCut = id.startsWith('D') || id.startsWith('X');
+    final inPerson = const ['C01', 'C10', 'C11', 'C12'].contains(id);
+    if (id == 'C10') {
+      row['reverse'] = {
+        for (final key in ['task-reader', 'g', business!])
+          key: await _try(() => s.send(_cancel(s, id: key))),
+      };
+      row['unaffected'] = s.status('g')['jobs']['r1'];
+    }
+    if (id == 'C11') {
+      final gate = Completer<Json>(), entered = Completer<void>();
+      final pending = _try(
+        () => s.step(
+          'g',
+          run: 'r1',
+          request: 'reader',
+          actor: (_) {
+            entered.complete();
+            return gate.future;
+          },
+        ),
+      );
+      await entered.future.timeout(const Duration(seconds: 10));
+      row['response'] = await _try(() => s.send(q));
+      gate.complete(_report);
+      row['late'] = await pending;
+      s.restart();
+    } else if (inPerson) {
+      row['response'] = await _try(() => s.send(q));
+      s.restart();
+    } else {
+      s.db.close();
+      if (doubleCut) {
+        cuts.add(await _cut(s, id == 'D06' ? 'reserve' : 'event/reserve'));
+        s.open();
+        row['prior'] = _status(s, q);
+        if (id == 'D06') {
+          row['occupied'] = await _try(() => s.send(q));
+          row['release'] = await _try(() => s.recover('g', 'release'));
+        }
+        s.db.close();
+      }
+      cuts.add(
+        await _cut(s, switch (id) {
+          'C02' || 'D02' => 'event/cancelChild',
+          'X01' => 'intent/before',
+          'X02' => 'intent/after',
+          'X03' => 'intent/publish',
+          _ => 'journal/cancelChild',
+        }),
+      );
+      if (id == 'C08' || id == 'D05') {
+        cuts.add(await _cut(s, 'link'));
+      }
+      s.open();
+    }
+    row['before'] = _status(s, q);
+    if (id == 'X02') {
+      row['pendingCollision'] = await _try(
+        () => s.db.author(s.startRequest(q.id)),
+      );
+    }
+    require(
+      s.db.authorResult(book, 'interrupted') == null,
+      'published interrupted recovery',
+    );
+    if (id == 'C04') {
+      await s.recover('h', 'restore-h');
+      row['answer'] = await _try(
+        () => s.db.stepCheckpoint(
+          s.ref('h'),
+          token: s.status('h')['token'],
+          reply: '只写信封。',
+          request: q.id,
+        ),
+      );
+      row['answers'] = s
+          .status('h')['events']
+          .where((e) => e['kind'] == 'reply')
+          .length;
+    }
+    if (id == 'C05') {
+      row['start'] = await _try(() => s.db.author(s.startRequest(q.id)));
+      row['goals'] = s.db.authorView(book)['goals'].length;
+    }
+    if (id == 'C09') {
+      row['foreign'] = {
+        'run': await _try(() => s.send(_cancel(s, run: 'r2'))),
+        'session': await _try(() => s.send(_cancel(s, session: 'h'))),
+        'target': await _try(() => s.send(_cancel(s, root: 'h', session: 'h'))),
+      };
+      row['otherChild'] = s.status('h')['jobs']['r1'];
+    }
+    Future<String> correct() => _try(
+      () => s.control(
+        'g',
+        'correct',
+        id: 'fix',
+        fields: {'text': plan['correction'], 'grants': <String>[]},
+      ),
+    );
+    if (id == 'C06' || id == 'D03') {
+      row['direct'] = await _try(() => s.send(q));
+      row['directState'] = _status(s, q);
+    }
+    final earlyCorrection = id == 'C07' || id == 'D04';
+    if (earlyCorrection) row['correct'] = await correct();
+    row['recover'] = await _try(() => s.recover('g', 'safe'));
+    row['linked'] = _status(s, q);
+    row['retry'] = await _try(() => s.send(q));
+    if (doubleCut) {
+      final token = File('edge.token').readAsStringSync();
+      row['reader'] = await _try(
+        () => s.db.stepCheckpoint(
+          _ref,
+          token: token,
+          run: 'r1',
+          request: 'reader',
+        ),
+      );
+    }
+    if (id == 'C12') {
+      row['other'] = await _try(
+        () => s.step(
+          'g',
+          run: 'r2',
+          request: 'second',
+          actor: (_) async => _report,
+        ),
+      );
+    }
+    if (id == 'C03' || doubleCut || id == 'C01' || id == 'C02') {
+      final session = earlyCorrection ? 'fix' : 'g';
+      row['step'] = await _try(
+        () => s.step(
+          session,
+          request: doubleCut ? 'fresh' : q.id,
+          actor: (_) async => {'kind': 'ask', 'text': '如何写这句？'},
+        ),
+      );
+    }
+    s.restart();
+    if (doubleCut) {
+      row['again'] = await _try(
+        () => s.recover(earlyCorrection ? 'fix' : 'g', 'again'),
+      );
+      if (!earlyCorrection) row['correct'] = await correct();
+    }
+    row['repeat'] = await _try(() => s.send(q));
+    s.restart();
+    row['final'] = _status(s, q);
+    row['calls'] = s.calls;
+    row['automatic'] = s.automatic;
+    row['revision'] = s.db.revision;
+    row['target'] = s.goal('g')['target'];
+    row['headsPreserved'] =
+        heads == digest((await s.db.load()).work(book).currentHeads);
+    row['coveragePreserved'] = coverage == s.db.covered(book);
+    row['drafts'] = s.goal('g')['drafts'].length;
+    return row;
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2) return _worker(args.first, args.last);
+  if (args.isNotEmpty && args.single != 'extra') {
+    throw const FormatException('offline only');
+  }
+  final plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  final groups = {'C': 12, 'D': 6, if (args.isNotEmpty) 'X': 3};
+  await isolated(() async {
+    for (var sample = 0; sample < 3; sample++) {
+      for (final group in groups.entries) {
+        for (var i = 1; i <= group.value; i++) {
+          final id = '${group.key}${i.toString().padLeft(2, '0')}';
+          try {
+            stdout.writeln(jsonEncode(await _run(plan, id, sample)));
+          } catch (_) {
+            stderr.writeln('failed at $id/$sample');
+            rethrow;
+          }
+        }
+      }
+    }
+  });
+}

@@ -1,0 +1,11 @@
+[intent, reselect, 2, true, draft_conflict, notExecuted, null, reselect, {r1: ready}, ready, 0]
+[event, reselect, 2, true, draft_conflict, notExecuted, null, reselect, {r1: ready}, ready, 0]
+[journal, checkpoint_busy, 1, false, ready, cancelChild, null, reselect, {r1: cancelled}, ready, 0]
+[other, reselect, 2, true, draft_conflict, notExecuted, null, reselect, {r1: ready}, ready, 0]
+{work: ferry, request: second, root: g, op: cancelChild, session: g, run: r2}
+[overlapping, reselect, 2, true, draft_conflict, notExecuted, null, reselect, {r1: ready, r2: cancelled}, ready, 0]
+[other-goal, reselect, 1, true, ready, cancelChild, null, reselect, {r1: cancelled}, ready, 0]
+[unsent, checkpoint_busy, 1, false, ready, null, null, reselect, {r1: ready}, ready, 0]
+[inflight, checkpoint_busy, 1, false, checkpoint_busy, cancelChild, draft_conflict, checkpoint_busy, {r1: cancelled}, unknown, 10680]
+{work: ferry, request: req-1, root: g, op: cancel}
+[retire, reselect, 2, true, draft_conflict, notExecuted, null, reselect, {r1: ready}, ready, 0]

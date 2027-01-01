@@ -1,0 +1,280 @@
+part of 'sqlite_library.dart';
+
+// The site lock serializes writes, but it cannot span process death. A
+// cancellation has one durable owner even while the two databases disagree.
+extension _ChildControl on SqliteLibrary {
+  Json _cancelChild(AuthorRequest q) {
+    final j = q.data, id = q.id, fp = q.fingerprint;
+    final ref = CheckpointRef(q.work, j['root'], j['session']);
+    _requireWork(ref.work);
+    final old = _db.select(
+      'SELECT fp,data FROM control_results WHERE request=?',
+      [id],
+    ).firstOrNull;
+    if (old != null) {
+      if (old['fp'] != fp) throw _requestConflict;
+      return _json(old['data']);
+    }
+    if (_pendingIds.contains(id) ||
+        receipt(id) != null ||
+        _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
+          id,
+        ]).isNotEmpty) {
+      throw _requestConflict;
+    }
+    final prior = _db.select(
+      'SELECT fingerprint,receipt FROM step_receipts WHERE id=?',
+      [id],
+    ).firstOrNull;
+    if (prior != null &&
+        (prior['fingerprint'] != fp || prior['receipt'] == '')) {
+      throw _requestConflict;
+    }
+    final active = _stepping[ref.session];
+    final b = active ?? _branch(ref);
+    try {
+      if (b.ref.work != ref.work || b.ref.goal != ref.goal) throw _invalidDraft;
+      if (_claiming.contains(ref.session)) throw _busy;
+      final r = b.replay;
+      if (prior != null) {
+        final ticket = _json(prior['receipt']);
+        _verifyTicket(b, ticket, q);
+        // A committed event is authoritative even after a restart. Only
+        // repair the historical pointer, never grant an owner on replay.
+        if (b.behind &&
+            r.events.last['kind'] == 'cancelChild' &&
+            r.events.last['data']['request'] == id) {
+          return _transaction(() {
+            final result = _publishCancellation(b, r.events.last);
+            _linkRetired(b);
+            _closeUnusedCancellations(b);
+            return result;
+          });
+        }
+      }
+      if (b.behind || _goal(ref.work, ref.goal)['control'] != j['control']) {
+        throw _invalidDraft;
+      }
+      _validBranch(b);
+      final String run = j['run'];
+      if (r.jobs[run]?['state'] != 'ready' ||
+          r.hold != null && r.hold!['run'] != run) {
+        throw _invalidDraft;
+      }
+      if (r.hold?['sent'] == false) throw _busy;
+      // Commit the negative receipt for a proven absent command BEFORE
+      // occupying its journal position, in the same transaction as the ID.
+      _transaction(() {
+        _closeMissingEvent(b);
+        final ticket = jsonEncode({
+          'cancel': r.scope,
+          'command': j,
+          'cursor': r.cursor,
+          'hash': r.hash,
+          'generation': b.link['generation'],
+          'target': b.context['target'],
+        });
+        if (prior == null) {
+          _db.execute('INSERT INTO step_receipts VALUES(?,?,?)', [
+            id,
+            fp,
+            ticket,
+          ]);
+        } else {
+          // Same explicit retry after an absent event. No final result
+          // exists. The original child and the current guard both passed.
+          _requireEvent(
+            !r.events.any(
+              (e) => e['kind'] == 'cancelChild' && e['data']['request'] == id,
+            ),
+          );
+          _replaceIntent(id, fp, prior['receipt'], ticket);
+        }
+        _boundary?.call('intent/before');
+      });
+      _boundary?.call('intent/after');
+      _validBranch(b);
+      b.journal.append(r, _now(), 'cancelChild', run, {
+        'request': id,
+        'fp': fp,
+      }, boundary: _boundary);
+      return _transaction(() {
+        final result = _publishCancellation(b, r.events.last);
+        _link(b);
+        return result;
+      });
+    } finally {
+      if (active == null) b.journal.close();
+    }
+  }
+
+  void _verifyTicket(_Branch b, Json ticket, AuthorRequest q) {
+    final c = q.data, r = b.replay;
+    final int index = ticket['cursor'];
+    _requireEvent(
+      q.op == 'cancelChild' &&
+          ticket['cancel'] == r.scope &&
+          AuthorRequest.fromJson(ticket['command']).fingerprint ==
+              q.fingerprint &&
+          c['work'] == b.ref.work &&
+          c['root'] == b.ref.goal &&
+          c['session'] == b.ref.session &&
+          c['control'] == b.context['checkpoint']['control'] &&
+          ticket['target'] == b.context['target'] &&
+          ticket['generation'] <= b.link['generation'] &&
+          index >= 1 &&
+          index <= b.link['cursor'] &&
+          ticket['hash'] ==
+              (index == r.cursor ? r.hash : r.events[index]['previous']),
+    );
+  }
+
+  // The trigger rejects dual ownership. Transfer by compare-and-delete
+  // followed by INSERT in one work transaction (including recovery).
+  Json _publishCancellation(_Branch b, Json event) {
+    final String id = event['data']['request'];
+    final row = _db.select('SELECT * FROM step_receipts WHERE id=?', [
+      id,
+    ]).firstOrNull;
+    if (row == null || row['receipt'] == '') throw _corrupt;
+    final claim = _json(row['receipt']);
+    final q = AuthorRequest.fromJson(claim['command']);
+    _verifyTicket(b, claim, q);
+    final fp = q.fingerprint;
+    _requireEvent(
+      q.id == id &&
+          row['fingerprint'] == fp &&
+          event['data']['fp'] == fp &&
+          event['kind'] == 'cancelChild' &&
+          event['run'] == q.data['run'] &&
+          event['seq'] == claim['cursor'] + 1 &&
+          event['previous'] == claim['hash'] &&
+          claim['cursor'] == b.link['cursor'] &&
+          claim['generation'] == b.link['generation'],
+    );
+    return _transferCancellation(q, row['receipt'], executed: true);
+  }
+
+  Json _transferCancellation(
+    AuthorRequest q,
+    String ticket, {
+    required bool executed,
+  }) {
+    final id = q.id, fp = q.fingerprint;
+    final result = <String, dynamic>{
+      'work': q.work,
+      'request': id,
+      'root': q.data['root'],
+      'op': q.op,
+      'session': q.data['session'],
+      'run': q.data['run'],
+      if (!executed) 'notExecuted': true,
+    };
+    _db.execute(
+      'DELETE FROM step_receipts WHERE id=? AND fingerprint=? AND receipt=?',
+      [id, fp, ticket],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+    _boundary?.call('intent/publish');
+    _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
+      id,
+      fp,
+      jsonEncode(result),
+    ]);
+    return result;
+  }
+
+  void _recoverCancellation(_Branch b) {
+    if (!b.behind) return;
+    final event = b.replay.events[b.link['cursor']];
+    if (event['kind'] == 'cancelChild') _publishCancellation(b, event);
+  }
+
+  // Changing the registration round also changes the control version.
+  // Do not strand a committed reply behind the old version. A stop or
+  // revocation never depends on this precondition.
+  void _prepareRound(String work, String goal, int control) {
+    for (final row in _db.select(
+      '''SELECT id FROM sessions WHERE work=? AND goal=? AND control=?
+         AND state IN ('running','waiting','retryable')''',
+      [work, goal, control],
+    )) {
+      final ref = CheckpointRef(work, goal, row['id']);
+      if (_claiming.contains(ref.session) ||
+          _stepping.containsKey(ref.session)) {
+        throw _busy;
+      }
+      final b = _branch(ref);
+      try {
+        if (b.behind || b.replay.hold?['sent'] == false) throw _busy;
+        _closeMissingEvent(b);
+        _closeUnusedCancellations(b, retired: true);
+      } finally {
+        b.journal.close();
+      }
+    }
+  }
+
+  // A different command can retire the child before an interrupted
+  // cancellation is retried. Never leave that old claim live indefinitely.
+  void _closeUnusedCancellations(_Branch b, {bool retired = false}) {
+    final r = b.replay;
+    for (final row in _db.select(
+      '''SELECT * FROM step_receipts WHERE receipt LIKE '{"cancel":%' ''',
+    )) {
+      final ticket = _json(row['receipt']);
+      if (ticket['cancel'] != r.scope) continue;
+      final q = AuthorRequest.fromJson(ticket['command']);
+      if (!retired &&
+          !r.terminal &&
+          r.jobs[q.data['run']]?['state'] == 'ready') {
+        continue;
+      }
+      _verifyTicket(b, ticket, q);
+      _requireEvent(
+        row['id'] == q.id &&
+            row['fingerprint'] == q.fingerprint &&
+            !r.events.any(
+              (e) => e['kind'] == 'cancelChild' && e['data']['request'] == q.id,
+            ),
+      );
+      _transferCancellation(q, row['receipt'], executed: false);
+    }
+  }
+
+  // Each sealed branch is independent. A broken journal must neither veto
+  // the author's control nor suppress valid history on another branch.
+  void _finishHistory(String work, String? root, String? session) {
+    for (final row in _db.select(
+      '''SELECT work,goal,id FROM sessions WHERE state IN ('cancelled','superseded')
+         AND (? IS NULL OR (work=? AND goal=?)) AND (? IS NULL OR id=?)''',
+      [root, work, root, session, session],
+    )) {
+      final ref = CheckpointRef(row['work'], row['goal'], row['id']);
+      _db.execute('SAVEPOINT retired_branch');
+      try {
+        final b = _branch(ref);
+        try {
+          final r = b.replay;
+          if (!b.behind) {
+            _closeMissingEvent(b);
+          } else if (r.events.last['kind'] == 'reply') {
+            _archiveReply(b);
+          } else if (r.events.last['kind'] == 'cancelChild') {
+            _publishCancellation(b, r.events.last);
+            _linkRetired(b);
+          }
+          _closeUnusedCancellations(b, retired: true);
+        } finally {
+          b.journal.close();
+        }
+      } on Object {
+        // Preserve the original claim and charges when proof is incomplete.
+        _db.execute('ROLLBACK TO retired_branch');
+      } finally {
+        _db.execute('RELEASE retired_branch');
+      }
+    }
+    _boundary?.call('terminal/commit');
+  }
+}

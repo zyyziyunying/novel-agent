@@ -1,0 +1,9 @@
+--- checkpoint_step.dart
++++ checkpoint_step.dart
+@@ -73 +73,5 @@
+-      kind == 'reserve' ? data['at'] : _now(),
++      switch (kind) {
++        'reserve' => data['at'],
++        'sent' => _dispatchPoint(b).at,
++        _ => _now(),
++      },

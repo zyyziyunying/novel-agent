@@ -1,0 +1,5 @@
+Recheck scope. The first probe planned to require a busy result for an absent intent. The revised host closes a proven absent command atomically instead, permitting reselect to complete while preserving notExecuted. The committed but unlinked event must still return busy, no receipt, unchanged control, then permit explicit restore, original-ID replay, reselect with its original ID, and add. A fresh answer can be linked only once.
+supplement.log uses [scenario,B response], then [jobs,linked,cursor,A response,A control result,B control result,leftover step IDs].
+after_reply.log gives [cut,first reselect,receipt,control] then [restore,original answer,reselect replay,add] and an on-disk summary.
+matrix.log gives [scenario,initial reselect,control on g,receipt,recover,cancel replay,late replay,reselect retry,jobs,phase,unknown cost].
+inflight.log adds an explicit session cancellation after a late reply, then retries the original round request. Unknown charges must not be released.

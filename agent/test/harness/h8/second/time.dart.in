@@ -1,0 +1,179 @@
+// Same controls and clock trace on the R1 and R2 synthetic hosts.
+// Observe the entry into the fixture, the installed timeout and the
+// durable journal separately. The thrown error alone cannot prove a stop.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+Future<String> _phase(Future<Json> Function() act) async {
+  try {
+    final result = await act();
+    return result['phase'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+Future<Json> _run(Rehearsal s, int n) async {
+  seed(s, 'R07', 'floor');
+  await s.start('g');
+  final stagger = n >= 6 && n <= 8;
+  if (stagger) s.now += 9 - n;
+  Future<void> add(String id) async {
+    await s.control(
+      'g',
+      'add',
+      id: id,
+      fields: {'session': 'g', 'text': '补充说明。'},
+    );
+  }
+
+  if (n != 1) await add('b');
+  if (n == 4 || n == 5 || n == 9) await add('c');
+  if (n == 9) {
+    await s.ask('b');
+    s.now++;
+    await s.start('h');
+  }
+  if (n == 5 || n == 9) {
+    await s.control('g', 'cancel', id: 'cancel-c', fields: {'session': 'c'});
+  }
+  final startTimes = <String, dynamic>{
+    for (final id in [
+      'g',
+      if (n != 1) 'b',
+      if (n == 4 || n == 5 || n == 9) 'c',
+      if (n == 9) 'h',
+    ])
+      id: s.status(id)['events'].first['at'],
+  };
+  s.db.close();
+  final at = switch (n) {
+    1 => 180998,
+    4 => 60999,
+    9 => 180997,
+    _ => stagger ? 91000 : 90999,
+  };
+  s.now = at;
+  final change = switch (n) {
+    4 => 2,
+    11 => 0,
+    12 => -1,
+    _ => 1,
+  };
+  final hook = n == 10 ? 'reserve' : 'sent';
+  var armed = false, reads = 0;
+  final entries = <Json>[], timers = <int>[];
+  s.db = s.site.open(
+    ticks: () {
+      if (armed && ++reads == (n == 2 ? 1 : 2)) s.now += change;
+      return s.now;
+    },
+    boot: () => s.boot,
+    onOpen: (d) => s.sql = d,
+    boundary: (key) {
+      if (key == hook) armed = true;
+    },
+    windowLimit: 16384,
+    fixture: (view) async {
+      entries.add({
+        'tick': s.now,
+        'activeMs': s.status('g')['totals']['activeMs'],
+      });
+      await Future<void>.value();
+      if (n == 11) s.now++;
+      return {'kind': 'ask', 'text': '如何写这句？'};
+    },
+  );
+  await s.recover();
+  final prior = s.status('g');
+  Future<Json> submit() => s.db.stepCheckpoint(
+    s.ref('g'),
+    token: prior['token'],
+    request: 'test-id',
+  );
+  final result = await runZoned(
+    () => _phase(submit),
+    zoneSpecification: ZoneSpecification(
+      createTimer: (self, parent, zone, duration, callback) {
+        if (entries.isNotEmpty) timers.add(duration.inMilliseconds);
+        return parent.createTimer(zone, duration, callback);
+      },
+    ),
+  );
+  require(armed && reads >= (n == 2 ? 1 : 2), 'clock condition missed');
+  final actual = s.now;
+  if (n == 12) s.now = at;
+  s.restart();
+  final st = s.status('g');
+  final replay = await _phase(submit);
+  final after = s.status('g');
+  final Json reservation = st['events'][1]['data'];
+  return {
+    'starts': startTimes,
+    'hook': hook,
+    'changedAtRead': n == 2 ? 1 : 2,
+    'beforeAt': at,
+    'before': prior['totals'],
+    'at': actual,
+    'entries': entries,
+    'timeoutMs': timers,
+    'outcome': result,
+    'replay': replay,
+    'events': [
+      for (final e in st['events']) [e['kind'], e['at']],
+    ],
+    'reservation': {
+      for (final k in ['inner', 'charge', 'at', 'until', 'remaining'])
+        k: reservation[k],
+    },
+    for (final k in [
+      'linked',
+      'generation',
+      'phase',
+      'attempts',
+      'owner',
+      'blocked',
+      'totals',
+    ])
+      k: st[k],
+    'afterReplay': after['totals'],
+    'replayedCursor': after['cursor'],
+    if (n == 9) 'other': s.status('h')['totals'],
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+    'drafts': s.sql.select('SELECT id FROM manuscripts').length,
+  };
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (int sample = 0; sample < 3; sample++) {
+      for (int n = 1; n <= 12; n++) {
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          final row = await _run(s, n);
+          stdout.writeln(
+            jsonEncode({
+              'id': 'T${n.toString().padLeft(2, '0')}',
+              'sample': sample,
+              ...row,
+            }),
+          );
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}

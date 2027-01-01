@@ -1,0 +1,44 @@
+--- continuation.dart
++++ continuation.dart
+@@ -236 +236,8 @@
+-  Json _totals(_Branch b, int? asOf, {bool strict = false}) {
++  Json _totals(_Branch b, int? asOf, {bool strict = false}) =>
++      _goalClock(b, asOf, strict: strict).totals;
++
++  ({Json totals, int running}) _goalClock(
++    _Branch b,
++    int? asOf, {
++    required bool strict,
++  }) {
+@@ -294,0 +302 @@
++    var running = 0;
+@@ -295,0 +304 @@
++      if (key == 'activeMs') running++;
+@@ -301 +310,26 @@
+-    return out;
++    return (totals: out, running: running);
++  }
++
++  // The wire and the reservation retain their original single-call ceiling.
++  // At both irreversible boundaries, also limit wall time by the number of
++  // sessions currently consuming the shared execution budget. The site lock
++  // and synchronous path keep the set stable through the final clock sample.
++  ({int at, int timeout}) _dispatchPoint(_Branch b) {
++    final anchor = _lastRead; // _validBranch just checked this sample.
++    final Json clock = b.context['checkpoint'];
++    if (clock['boot'] != _bootIdentity()) throw _expired;
++    _clockFloor(b.ref.work, b.ref.goal, clock['boot'], anchor);
++    final state = _goalClock(b, anchor, strict: true);
++    final left = _activeMs - (state.totals['activeMs'] as int);
++    final count = state.running;
++    if (left <= 0 || count == 0) throw _expired;
++    // The first forbidden tick is ceil(left / count) ticks away.
++    final cap = anchor + (left + count - 1) ~/ count;
++    final int until = min(
++      b.replay.hold!['until'] as int,
++      clock['until'] as int,
++    );
++    final at = _now();
++    final timeout = min(cap, until) - at;
++    if (timeout <= 0) throw _expired;
++    return (at: at, timeout: timeout);

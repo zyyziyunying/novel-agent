@@ -1,0 +1,102 @@
+// Cross-check registration changes before and after answering. Not scored.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import 'history.dart' as worker;
+
+Future<String> _result(Future<Json> Function() attempt) async {
+  try {
+    final result = await attempt();
+    if (result['notExecuted'] == true) return 'notExecuted';
+    return result['op'] ?? result['phase'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+Future<Json> _probe(Json plan, String hook) async {
+  final s = Rehearsal(plan, limit: 16384);
+  try {
+    seed(s, 'R07', 'floor');
+    await s.waitForAuthor();
+    s.db.close();
+    final cut = await Process.run(Platform.resolvedExecutable, [
+      '--disable-dart-dev',
+      Platform.script.toFilePath(),
+      s.site.ticket,
+      hook,
+    ]);
+    require(
+      cut.exitCode == -9 &&
+          File('cut').readAsStringSync() == hook &&
+          cut.stdout == '' &&
+          cut.stderr == '',
+      'missed reply cut',
+    );
+    final token = File('pending.token').readAsStringSync();
+    s.open();
+    final q = s.request('g', 'reselect', {}, id: 'choose');
+    final first = await _result(() => s.send(q));
+    final recorded = s.db.authorResult(book, q.id) != null;
+    final control = s.goal('g')['control'];
+    final restore = await _result(() => s.recover('g'));
+    final replay = await _result(
+      () => s.db.stepCheckpoint(
+        s.ref('g'),
+        token: token,
+        request: 'answer',
+        reply: '别写成亲见，明确说是听说。',
+      ),
+    );
+    final retry = await _result(() => s.send(q));
+    final add = await _result(
+      () => s.control('g', 'add', fields: {'session': 'g', 'text': '另拟。'}),
+    );
+    s.restart();
+    final status = s.status('g');
+    return {
+      'hook': hook,
+      'exit': cut.exitCode,
+      'first': first,
+      'recorded': recorded,
+      'control': control,
+      'restore': restore,
+      'answer': replay,
+      'retry': retry,
+      'add': add,
+      'cursor': status['cursor'],
+      'linked': status['linked'],
+      'round': s.goal('g')['round'],
+      'dialog': [
+        for (final item in jsonDecode(
+          s.sql
+              .select("SELECT dialog FROM sessions WHERE id='g'")
+              .single['dialog'],
+        ))
+          if (item['author'] != null) item['author'],
+      ],
+      'automatic': s.automatic,
+      'revision': s.db.revision,
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) return worker.main(args);
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final hook in ['event/reply', 'journal/reply', 'reply']) {
+    await isolated(() async {
+      stdout.writeln(jsonEncode(await _probe(plan, hook)));
+    });
+  }
+}

@@ -1,0 +1,167 @@
+// Additional operation order checks. Keep these outside the registered 276.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import 'cancel.dart' as worker;
+
+Future<Json> _run(Json plan, String op) async {
+  final s = Rehearsal(plan, limit: 16384);
+  try {
+    seed(s, 'R07', 'floor');
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    await s.step(
+      'g',
+      request: 'task-reader',
+      schedule: spawn('reader', blind: true)..['args']['until'] = 101,
+    );
+    const fields = {'session': 'g', 'run': 'r1'};
+    final q = s.request('g', 'cancelChild', fields, id: 'branch');
+    s.db.close();
+    final cuts = <String>[];
+    for (final point in [
+      if (op != 'alternateReplay') 'event/reserve',
+      'intent/after',
+      if (op == 'alternateReplay') 'journal/cancelChild',
+    ]) {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        '--disable-dart-dev',
+        Platform.script.toFilePath(),
+        s.site.ticket,
+        point,
+      ]);
+      require(
+        result.exitCode == -9 &&
+            File('edge.cut').readAsStringSync() == point &&
+            result.stderr == '' &&
+            result.stdout == '',
+        'cut $point',
+      );
+      cuts.add(point);
+    }
+    s.open();
+    require(s.db.authorResult(book, q.id) == null, 'intent published');
+    if (op == 'alternateReplay') {
+      final response = await s.control(
+        'g',
+        'cancelChild',
+        id: 'alternate',
+        fields: fields,
+      );
+      require(
+        response['request'] == 'alternate' && response['notExecuted'] == null,
+        'alternate misattributed',
+      );
+    } else if (op == 'other' || op == 'report') {
+      await s.recover('g', 'safe');
+      if (op == 'other') {
+        await s.control('g', 'cancelChild', id: 'alternate', fields: fields);
+      } else {
+        await s.step(
+          'g',
+          run: 'r1',
+          request: 'alternative',
+          actor: (_) async => {
+            'kind': 'report',
+            'text': '保留姓名，只写听说。',
+            'refs': <String>[],
+            'counterRefs': <String>[],
+            'gaps': <String>[],
+          },
+        );
+      }
+    } else {
+      await s.control(
+        'g',
+        op,
+        id: 'finish',
+        fields: switch (op) {
+          'correct' => {'text': plan['correction'], 'grants': <String>[]},
+          'cancel' || 'retry' => {'session': 'g'},
+          _ => <String, dynamic>{},
+        },
+      );
+    }
+    final receipt = s.db.authorResult(book, q.id);
+    s.restart();
+    final status = s.status('g');
+    Json? replay;
+    try {
+      replay = await s.send(q);
+    } on LibraryFailure catch (e) {
+      replay = {'blocked': e.code};
+    }
+    return {
+      'op': op,
+      'cuts': cuts,
+      'receipt': receipt,
+      'replay': replay,
+      'events': [
+        for (final e in status['events'])
+          if (e['kind'] == 'cancelChild') e['data'],
+      ],
+      'child': status['jobs']['r1'],
+      'revision': s.db.revision,
+      'automatic': s.automatic,
+      'calls': s.calls.length,
+      'intent': s.sql
+          .select("SELECT id FROM step_receipts WHERE id='branch'")
+          .length,
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2 && args.last == 'journal/cancelChild') {
+    final db = AuthorSite.fromTicket(args.first).open(
+      ticks: () => 1000,
+      boot: () => 'test-boot',
+      windowLimit: 16384,
+      fixture: (_) async => throw StateError('unexpected dispatch'),
+      boundary: (event) {
+        if (event != args.last) return;
+        File('edge.cut').writeAsStringSync(event, flush: true);
+        Process.killPid(pid, ProcessSignal.sigkill);
+      },
+    );
+    await db.author(
+      AuthorRequest.fromJson({
+        'work': book,
+        'id': 'alternate',
+        'root': 'g',
+        'control': 1,
+        'revision': 0,
+        'session': 'g',
+        'op': 'cancelChild',
+        'run': 'r1',
+      }),
+    );
+    throw StateError('missed cancellation');
+  }
+  if (args.isNotEmpty) return worker.main(args);
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final op in [
+      'other',
+      'report',
+      'stop',
+      'revoke',
+      'correct',
+      'cancel',
+      'retry',
+      'alternateReplay',
+    ]) {
+      stdout.writeln(jsonEncode(await _run(plan, op)));
+    }
+  });
+}

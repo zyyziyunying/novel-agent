@@ -1,0 +1,13 @@
+[single, cancelChild]
+[{r1: cancelled}, 5, 5, notExecuted, {work: ferry, request: first, root: g, op: cancelChild, session: g, run: r1, notExecuted: true}, {work: ferry, request: second, root: g, op: cancelChild, session: g, run: r1}, []]
+[second, cancelChild]
+[{r1: cancelled}, 5, 5, notExecuted, {work: ferry, request: first, root: g, op: cancelChild, session: g, run: r1, notExecuted: true}, {work: ferry, request: second, root: g, op: cancelChild, session: g, run: r1}, []]
+ready
+[restore, cancelChild]
+[{r1: cancelled}, 5, 5, notExecuted, {work: ferry, request: first, root: g, op: cancelChild, session: g, run: r1, notExecuted: true}, {work: ferry, request: second, root: g, op: cancelChild, session: g, run: r1}, []]
+stop
+[stop, cancelChild]
+[{r1: cancelled}, 5, 5, notExecuted, {work: ferry, request: first, root: g, op: cancelChild, session: g, run: r1, notExecuted: true}, {work: ferry, request: second, root: g, op: cancelChild, session: g, run: r1}, []]
+checkpoint_busy
+[reselect, cancelChild]
+[{r1: cancelled}, 5, 5, notExecuted, {work: ferry, request: first, root: g, op: cancelChild, session: g, run: r1, notExecuted: true}, {work: ferry, request: second, root: g, op: cancelChild, session: g, run: r1}, []]

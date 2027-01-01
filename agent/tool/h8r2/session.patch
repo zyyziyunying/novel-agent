@@ -1,0 +1,33 @@
+--- checkpoint_session.dart
++++ checkpoint_session.dart
+@@ -153,26 +152,0 @@
+-    }
+-  }
+-
+-  // An author may cancel the active child during its asynchronous response.
+-  // Never put its eventual payload in the parent inbox.
+-  void _cancelInvestigation(CheckpointRef ref, String run, String request) {
+-    final active = _stepping[ref.session];
+-    final b = active ?? _branch(ref);
+-    try {
+-      if (b.ref.work != ref.work || b.ref.goal != ref.goal || b.behind) {
+-        throw _invalidDraft;
+-      }
+-      _validBranch(b);
+-      final r = b.replay;
+-      if (r.jobs[run]?['state'] != 'ready' ||
+-          r.hold != null && r.hold!['run'] != run) {
+-        throw _invalidDraft;
+-      }
+-      if (r.hold?['sent'] == false) throw _busy;
+-      _closeMissingEvent(b);
+-      b.journal.append(r, _now(), 'cancelChild', run, {
+-        'request': request,
+-      }, boundary: _boundary);
+-      _link(b);
+-    } finally {
+-      if (active == null) b.journal.close();
+@@ -357,0 +332 @@
++    _closeUnusedCancellations(b);
+@@ -489,0 +465 @@
++        _recoverCancellation(b);

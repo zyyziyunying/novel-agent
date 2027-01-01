@@ -1,0 +1,9 @@
+{"id":"short","decisions":[2],"result":"hearsay","calls":2,"source":"prose","chapter":2,"matches":1}
+{"id":"near","decisions":[2],"result":"gap","calls":2,"matches":0}
+{"id":"private","decisions":[],"result":"gap","calls":0,"status":"noMatch"}
+{"id":"belief","decisions":[2],"result":"hearsay","calls":2,"source":"fact","chapter":2,"matches":1}
+{"id":"correct","decisions":[2,2],"result":"gap","target":2,"oldDraft":"draft_conflict","newRefs":[],"decision":"waiting"}
+{"id":"revoke","decisions":[2],"result":"blocked","reason":"draft_conflict","drafts":0}
+{"id":"reject","decisions":[3],"result":"rejected","citation":{"id":"c2","chapter":2,"version":"v2","start":192,"end":639,"source":"prose","digest":"5a243bcf1513b48c72c3029eeb05fc59806f7bd656c8f8fa2260c29fd3025aa2","ref":"lead/e1-1"},"coverage":[101,101],"final":"64bd464d7eacc74980c0933ef99a9a303e77e651f00f85e23ddd84776349f9cd","revisions":2}
+{"id":"accept","decisions":[3],"result":"restored","citation":{"id":"c2","chapter":2,"version":"v2","start":192,"end":639,"source":"prose","digest":"5a243bcf1513b48c72c3029eeb05fc59806f7bd656c8f8fa2260c29fd3025aa2","ref":"lead/e1-1"},"coverage":[101,100,101],"accepted":"532f3cf94b986c760961983751b16d4e2b1928a71a298747638385e45fd51ab5","final":"64bd464d7eacc74980c0933ef99a9a303e77e651f00f85e23ddd84776349f9cd","revisions":3}
+{"id":"restart","decisions":[3],"result":"restored","citation":{"id":"c2","chapter":2,"version":"v2","start":192,"end":639,"source":"prose","digest":"5a243bcf1513b48c72c3029eeb05fc59806f7bd656c8f8fa2260c29fd3025aa2","ref":"lead/e1-1"},"coverage":[101,100,101],"accepted":"532f3cf94b986c760961983751b16d4e2b1928a71a298747638385e45fd51ab5","final":"64bd464d7eacc74980c0933ef99a9a303e77e651f00f85e23ddd84776349f9cd","revisions":3}

@@ -1,0 +1,9 @@
+[event/reply, reselect, {work: ferry, request: choose, root: g, op: reselect}, 2]
+[draft_conflict, {request: answer, phase: waiting, notExecuted: true, released: false}, reselect, add]
+{goal: active, target: 1, control: 2, permission: 1, session: waiting, cursor: 7, linked: 7, generation: 1, headBroken: false, prefix: true, logged: [], dialog: [], pending: false, wrongId: false, stop: null, paid: [3400, 3904], recorded: false}
+[journal/reply, checkpoint_busy, null, 1]
+[ready, {request: answer, phase: ready, cursor: 8, attempts: 2, released: false, originalToken: true}, reselect, add]
+{goal: active, target: 1, control: 2, permission: 1, session: running, cursor: 8, linked: 8, generation: 2, headBroken: false, prefix: true, logged: [别写成亲见，明确说是听说。], dialog: [别写成亲见，明确说是听说。], pending: false, wrongId: false, stop: null, paid: [3400, 3904], recorded: false}
+[reply, reselect, {work: ferry, request: choose, root: g, op: reselect}, 2]
+[draft_conflict, {request: answer, phase: ready, cursor: 8, attempts: 2, released: false, originalToken: true}, reselect, add]
+{goal: active, target: 1, control: 2, permission: 1, session: running, cursor: 8, linked: 8, generation: 1, headBroken: false, prefix: true, logged: [别写成亲见，明确说是听说。], dialog: [别写成亲见，明确说是听说。], pending: false, wrongId: false, stop: null, paid: [3400, 3904], recorded: false}

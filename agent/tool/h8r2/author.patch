@@ -1,0 +1,39 @@
+--- author_run.dart
++++ author_run.dart
+@@ -107,0 +108,5 @@
++    if (_checkpoints && op == 'cancelChild') {
++      final result = _cancelChild(q);
++      checkpoint?.call('committed');
++      return result;
++    }
+@@ -200,0 +206 @@
++              if (_checkpoints) _prepareRound(w, root, g['control']);
+@@ -206,8 +212 @@
+-            if (op == 'cancelChild' && _checkpoints) {
+-              _cancelInvestigation(
+-                CheckpointRef(w, root, j['session']),
+-                j['run'],
+-                id,
+-              );
+-              result.addAll({'session': j['session'], 'run': j['run']});
+-            } else if (op == 'cancelChild') {
++            if (op == 'cancelChild') {
+@@ -387 +386,17 @@
+-        if (_checkpoints) _stopClocks(w);
++        if (_checkpoints) {
++          _stopClocks(w);
++          if (const [
++            'cancel',
++            'stop',
++            'revoke',
++            'disable',
++            'correct',
++            'retry',
++          ].contains(op)) {
++            _finishHistory(
++              w,
++              root,
++              op == 'cancel' || op == 'retry' ? j['session'] : null,
++            );
++          }
++        }

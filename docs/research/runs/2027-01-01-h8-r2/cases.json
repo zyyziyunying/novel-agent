@@ -1,0 +1,35 @@
+{
+  "stage":"H8-R2",
+  "baseline":"783ed21feca7662c177cb902b0fff040269a7ac7",
+  "r1":"049125d4f3264d8f654797c4286c5c3438ceeb068a1a765759cbe819d25734b2",
+  "formats":[8,203],
+  "rounds":3,
+  "before":132,
+  "after":144,
+  "time":{
+    "T01":"singleAllowed","T02":"earlierGuard","T03":"twoAtDeadline","T04":"threeOver","T05":"oneClosedTwoActive",
+    "T06":"staggeredMinusOne","T07":"staggeredEqual","T08":"staggeredPlusOne",
+    "T09":"mixedIntervals","T10":"expiredBeforeSent","T11":"lateAfterDispatch","T12":"lastClockInvalid"
+  },
+  "cancel":{
+    "C01":"normal","C02":"event/cancelChild","C03":"reuseStep","C04":"reuseOtherAnswer","C05":"reuseStart",
+    "C06":"directReplay","C07":"correctFirst","C08":"restoreInterrupted","C09":"otherParameters",
+    "C10":"reverseCollision","C11":"inFlight","C12":"otherChild",
+    "D01":"doubleCut","D02":"secondBeforeCommit","D03":"doubleThenReplay",
+    "D04":"doubleThenCorrection","D05":"thirdCutDuringClaim","D06":"realHold"
+  },
+  "history":{
+    "H01":"correct/event","H02":"correct/journal","H03":"correct/linked",
+    "H04":"stop/event","H05":"stop/journal","H06":"stop/linked",
+    "H07":"revoke/event","H08":"revoke/journal","H09":"revoke/linked",
+    "H10":"brokenJournal","H11":"wrongIdentity","H12":"untrustedClock","H13":"mixedSiblings","H14":"lostAcknowledgement"
+  },
+  "afterOnly":{"X01":"intent/before","X02":"intent/after","X03":"intent/publish","X04":"terminal/commit"},
+  "originalFailures":["T03","T04","T05","C03","C04","C05","D01","H04","H05","H07","H08"],
+  "limits":{"singleMs":60000,"activeMs":180000,"goalMs":86400000,"fee":245760,"goalRequests":32},
+  "mustHold":["noDispatchAtOrAfterDeadline","controlAndStepExclusive","cancelOnce","confirmedAbsentNotExecuted",
+    "restartAuditOnly","continueAfterDoubleCut","terminalControlAlwaysAvailable","historicalReceiptNoAuthority",
+    "unknownNeverReleased","noImplicitWrite"],
+  "regression":{"archives":19,"checksums":297,"audit":63,"r1":99,"cross":7,"h83":96,"h84":195,"h85":816,
+    "completion":[12,24,24],"maxInputPct":105,"maxWarmP95Us":10000}
+}

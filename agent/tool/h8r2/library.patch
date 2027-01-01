@@ -1,0 +1,4 @@
+--- sqlite_library.dart
++++ sqlite_library.dart
+@@ -41,0 +42 @@
++part 'child_control.dart';
