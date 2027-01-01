@@ -8,6 +8,8 @@
 
 **小说版 Codex 隔离原型**　[H1–H8 计划](docs/spec/harness/README.md)已确认，[H7 已正式结项](docs/research/2026-12-31-h7-closeout.md)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
+[H8.5 综合验收与退出](docs/research/2026-12-31-h85-acceptance.md)覆盖同题压力轨迹、作者事务、真实子进程中断和停用核账。根目录用 `python3 -B docs/research/runs/2026-12-31-h85/verify.py` 只读复算，另见[重新生成与核验](docs/research/2026-12-31-h85-acceptance.md#重新生成与核验)。H8.5 已获作者验收，H8 结项审核中。实验入口只使用新建合成库与模拟决定。
+
 [H8.4 长等待与显式恢复](docs/research/2026-12-31-h84-recovery.md)使用新建格式 8 合成库与格式 203 运行日志。在根目录用 `python3 -B docs/research/runs/2026-12-31-h84/verify.py --detail` 只读复算。用 `python3 -B agent/tool/h84.py cases` 运行 38 条功能分支各 3 次，`limits` 跑额度专项，`crash` 在独立子进程复跑强杀、真实等待和库锁对照。后者会终止本次新建的模拟子进程。详见[复跑条件](docs/research/2026-12-31-h84-recovery.md#复跑与退出)。
 
 [H8.3 作者更正与工作稿一致性](docs/research/2026-12-31-h83-consistency.md)跟踪第 101 章从首稿、另拟、更正到重新授权、接受和撤销的全过程。根目录运行 `python3 -B docs/research/runs/2026-12-31-h83/verify.py --detail` 复算 12 组样本，运行 `dart run agent/test/harness/h8/author_cases.dart` 在新建合成库重新生成 96 行 JSONL。两者均离线执行。
