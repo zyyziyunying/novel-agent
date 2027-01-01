@@ -1,0 +1,240 @@
+part of 'story.dart';
+
+extension _Review on Story {
+  // Authorize the new question only after both previous goals have closed.
+  // On the late branch, a request for the name and permission to omit it
+  // require different evidence. Neither may cite the old testimony.
+  Future<void> authorize() async {
+    require(
+      goal('g')['state'] == 'revoke' && goal('memory')['state'] == 'revoke',
+      'scope change without revocation',
+    );
+    final term = early || gap ? '陈默' : '封着';
+    await start(
+      'new',
+      query: term,
+      last: gap ? 3 : 2,
+      text: early
+          ? '如有提前的姓名证词，只写听说。'
+          : gap
+          ? '必须确认转述前已知姓名。'
+          : '只据新正文写当时的信封。',
+    );
+    require(
+      context('new')['parent'] == null &&
+          status('new')['attempts'] == 0 &&
+          status('new')['refs'].isEmpty,
+      'borrowed prior evidence',
+    );
+    await search('new', term);
+    await step(
+      'new',
+      actor: (v) async {
+        final hit = visible(v).single;
+        final String quote = hit['quote'];
+        require(
+          hit['version'] == (gap ? 'v3' : version) &&
+              hit['chapter'] == (gap ? 3 : 2) &&
+              quote == (gap ? plan['late'] : revised) &&
+              v['history'].length == 1 &&
+              !jsonEncode(v).contains('"v2"'),
+          'wrong version or inherited dialogue',
+        );
+        if (quote.contains(plan['first'])) return proposal(v, plan['earlyC']);
+        if (v['goal'].contains('必须确认')) {
+          require(
+            quote.contains('转告阿岚') &&
+                quote.indexOf('船夫') > quote.indexOf('转告阿岚'),
+            'late witness missing',
+          );
+          return {'kind': 'ask', 'text': '缺少转述前的姓名依据，请补充。'};
+        }
+        return proposal(v, plan['C']);
+      },
+    );
+    if (gap) {
+      require(
+        status('new')['phase'] == 'waiting' && goal('new')['drafts'].isEmpty,
+        'late witness promoted to prior knowledge',
+      );
+    } else {
+      final c = draft('new');
+      require(
+        c['valid'] &&
+            c['fragment'] == fragment &&
+            c['cited'].single['version'] == version &&
+            c['sources'].single['version'] == version,
+        'unsupported C',
+      );
+    }
+  }
+
+  Future<void> restoreOriginal() async {
+    final q = command(next(), db.revision, 'restoreVersion', {
+      'chapterId': 'c101',
+      'versionId': 'v101',
+    }, target: CommandTarget.work(book));
+    final before = db.revision;
+    for (final replay in [false, true]) {
+      if (replay) restart();
+      final result = await LibraryService(db).executeChange(q);
+      require(
+        result['reused'] == replay && db.revision == before + 1,
+        'undo repeated',
+      );
+      actions.add({
+        'op': q.operation,
+        'request': q.requestId,
+        'revision': db.revision,
+        'reused': result['reused'],
+      });
+    }
+  }
+
+  Future<void> review(Json outcome) async {
+    final q = registration('new');
+    final receipt = await send(q);
+    final id = draft('new')['id'];
+    final count = calls.length;
+    reopenAfter('review', _twoHours);
+    require(
+      digest(receipt) == digest(await send(q)) &&
+          calls.length == count &&
+          draft('new')['id'] == id &&
+          draft('new')['valid'] &&
+          goal('new')['drafts'].length == 1,
+      'C changed during review',
+    );
+    final decisionRequest = decision(receipt['proposal'], accept: undo);
+    final rev = db.revision;
+    await submit(decisionRequest);
+    restart();
+    final replay = await submit(decisionRequest);
+    require(
+      replay['reused'] && db.revision == rev + 1 && calls.length == count,
+      'decision repeated or re-drafted',
+    );
+    outcome.addAll({
+      'replayed': replay['reused'],
+      'status': draft('new')['status'],
+    });
+    coverage.add(db.covered(book));
+    if (!undo) {
+      require(
+        coverage.last == 102 && outcome['status'] == 'rejected',
+        'rejection changed coverage',
+      );
+      outcome['blocked'] = await refused(
+        () => decide(receipt['proposal'], accept: true),
+        'draft_conflict',
+      );
+      return;
+    }
+    final after = (await db.load()).work(book);
+    final actual = after.chapters[100].body;
+    final List range = plan['selection'];
+    final expected = (plan['original'] as String).replaceRange(
+      range.first,
+      range.last,
+      fragment,
+    );
+    require(
+      actual == expected &&
+          after.currentHeads['c101'] != 'v101' &&
+          after.currentHeads['c2'] == version &&
+          coverage.last == 100 &&
+          after.chapters.last.needsReview &&
+          after.chapters.last.body == _ending &&
+          outcome['status'] == 'accepted',
+      'acceptance changed wrong passage',
+    );
+    outcome['accepted'] = digest(actual);
+    await act('rebuildMemory');
+    coverage.add(db.covered(book));
+    condition('missing');
+    final issue = db.impacts(book)['reviews'].single;
+    final reviews = db.itemReviews(book);
+    require(
+      coverage.last == 102 &&
+          model.calls.length == 2 &&
+          model.calls.last.number == 101 &&
+          reviews.single == 102 &&
+          issue['target'] == evidence('放下船桨')['anchor'],
+      'downstream review missing',
+    );
+    outcome['reviews'] = reviews;
+    await restoreOriginal();
+    coverage.add(db.covered(book));
+    condition('met');
+    outcome['restoreReplayed'] = true;
+    outcome['afterUndo'] = db.itemReviews(book);
+    require(
+      coverage.last == 102 &&
+          outcome['afterUndo'].single == 102 &&
+          db.impacts(book)['reviews'].single['id'] == issue['id'] &&
+          !draft('new')['valid'],
+      'undo revived C or cleared review',
+    );
+    outcome['blocked'] = await refused(
+      () => act('proposeChapter', {'instruction': '继续'}),
+      'review_required',
+    );
+  }
+
+  Future<Json> run() async {
+    await prepare();
+    final initial = (await db.load()).work(book);
+    await retireOld();
+    final late = db.body(book, 'c3', 'v3');
+    final before = (await db.load()).work(book);
+    final memory = digest(db.stateAt(book, 102));
+    require(
+      digest({...before.currentHeads, 'c2': 'v2'}) ==
+              digest(initial.currentHeads) &&
+          before.chapters[1].body == revised &&
+          late.contains('转告阿岚') &&
+          late.indexOf('船夫') > late.indexOf('转告阿岚'),
+      'wrong corrected baseline',
+    );
+    final fact = await memoryOnly();
+    await authorize();
+    final outcome = <String, dynamic>{
+      'early': early,
+      'version': version,
+      'revised': digest(revised),
+      'retelling': late.indexOf('转告阿岚'),
+      'witness': late.indexOf('船夫'),
+      'reviewed': reviewed,
+      'old': old,
+      'memory': fact,
+      'waits': waits,
+      'phase': status('new')['phase'],
+      'coverage': coverage,
+      'condition': conditions,
+      'reviews': db.itemReviews(book),
+      'status': 'waiting',
+    };
+    if (!gap) await review(outcome);
+    final finalBook = (await db.load()).work(book);
+    require(
+      finalBook.currentHeads['c2'] == version &&
+          finalBook.chapters[1].body == revised &&
+          digest(finalBook.currentHeads) == digest(before.currentHeads) &&
+          digest(db.stateAt(book, 102)) == memory &&
+          finalBook.chapters[100].body == plan['original'] &&
+          finalBook.chapters.last.body == _ending &&
+          finalBook.chapters.last.needsReview == undo &&
+          !draft('g')['valid'] &&
+          !draft('b')['valid'] &&
+          calls.length == 17 &&
+          automatic == 0,
+      'lost correction, memory, reviews or authority',
+    );
+    outcome.addAll({
+      'final': digest(finalBook.chapters[100].body),
+      'next': digest(finalBook.chapters.last.body),
+      'reextracted': [for (final c in model.calls) c.number],
+    });
+    return outcome;
+  }
+}

@@ -1,0 +1,10 @@
+{"case":"closed","calls":0,"activeMs":180000,"waitMs":0,"paid":0,"reserved":0,"unknownCost":0,"requests":0,"feeLeft":245760}
+{"case":"floor","calls":2,"blocked":"expired"}
+{"case":"receipt","calls":1,"activeMs":0,"waitMs":0,"paid":3296,"reserved":0,"unknownCost":0,"requests":1,"feeLeft":242464}
+{"case":"inFlight","calls":1,"activeMs":0,"waitMs":0,"paid":0,"reserved":0,"unknownCost":11380,"requests":1,"feeLeft":234380}
+{"case":"session","calls":10,"activeMs":0,"waitMs":0,"paid":41506,"reserved":0,"unknownCost":0,"requests":10,"feeLeft":204254}
+{"case":"child","calls":9,"activeMs":0,"waitMs":0,"paid":67737,"reserved":0,"unknownCost":0,"requests":10,"feeLeft":178023}
+{"case":"goal","calls":32,"activeMs":0,"waitMs":0,"paid":106356,"reserved":0,"unknownCost":0,"requests":32,"feeLeft":139404}
+{"case":"fee","calls":22,"activeMs":0,"waitMs":0,"paid":230641,"reserved":0,"unknownCost":0,"requests":22,"feeLeft":15119}
+{"case":"overOutput","calls":1,"activeMs":0,"waitMs":0,"paid":0,"reserved":0,"unknownCost":11380,"requests":1,"feeLeft":234380}
+{"case":"scope","calls":1,"blocked":"draft_conflict"}

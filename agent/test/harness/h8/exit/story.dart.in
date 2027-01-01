@@ -1,0 +1,443 @@
+// G12. Each line comes from one fresh site. Only the process connection is
+// replaced during the story, never the work, its ledgers or the current heads.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../../../support/library_commands.dart' show command;
+import '../recovery/cases.dart' show Rehearsal, refused;
+import '../studio.dart' show visible;
+
+part 'story_review.dart';
+
+const _ending = '阿岚见林舟欲言，放下船桨。';
+const _read = [2, 4, 5, 6, 7];
+const _twoHours = 7200000;
+
+class Story extends Rehearsal {
+  Story(super.plan, this.name) : super(limit: 8192);
+  final String name;
+  bool get early => name.startsWith('early');
+  bool get gap => name == 'lateAsk';
+  bool get undo => name.endsWith('Undo');
+  String get revised => early ? '${plan['first']}那时信还封着。' : plan['sealed'];
+  String get fragment => plan[early ? 'earlyC' : 'C'];
+  final waits = <Json>[];
+  final coverage = <int>[];
+  final conditions = <String>[];
+  final old = <String>[];
+  final reviewed = <int>[];
+  late final String version;
+
+  // Host identities and boot markers stay out of the archive. The task scope
+  // is required to independently compute the exact inner projection.
+  @override
+  Json sessionProof(String session) {
+    final Json scope = context(session)['history'];
+    final s = super.sessionProof(session);
+    require(
+      s['attempts'] <= 10 &&
+          s['totals']['requests'] <= 32 &&
+          s['budget']['unknown'] == 0 &&
+          s['budget']['held'] == 0 &&
+          s['totals']['paid'] + s['totals']['feeLeft'] == 245760 &&
+          s['frames'].every(
+            (f) =>
+                f['inner'] > 0 &&
+                f['inner'] <= 8192 &&
+                f['units'] <= 16384 &&
+                f['output'] <= 2048 &&
+                f['status'] == 'settle',
+          ),
+      'unsettled or over-budget session',
+    );
+    return {
+      ...s,
+      'scope': {
+        for (final k in ['kind', 'first', 'last', 'until']) k: scope[k],
+      },
+    };
+  }
+
+  void reopenAfter(String stage, int ms) {
+    final calls = views.length;
+    final before = db.revision;
+    final at = now;
+    db.close();
+    now += ms;
+    open();
+    db.authorView(book);
+    require(
+      db.revision == before && calls == views.length,
+      'reopen changed state',
+    );
+    waits.add({'stage': stage, 'at': at, 'ms': ms, 'calls': calls});
+  }
+
+  Future<void> prepare() async {
+    seedBook(sql, 102);
+    setBody(sql, 101, plan['original']);
+    setBody(sql, 102, _ending);
+    setBody(sql, 3, plan['late']);
+    setBody(sql, 11, '船夫的私信暗号是水鸟。');
+    for (final n in _read) {
+      final text = n == 2 ? plan['first'] : '陈默这个名字也出现在第$n幅画中。';
+      setBody(sql, n, ('${'潮' * 256}$text').padRight(900, '雨'));
+    }
+    model.run = (chapter) {
+      final body = chapter.body;
+      if (chapter.number == 2) {
+        final String first = plan['first'];
+        if (body.contains(first)) {
+          return [
+            event(
+              first,
+              start: body.indexOf(first),
+              subject: '陈默',
+              property: '姓名',
+              observer: '林舟',
+              value: '只听说过名字',
+            ),
+          ];
+        }
+        return [
+          event(
+            '封着',
+            start: body.indexOf('封着'),
+            subject: '信封',
+            property: '开合',
+            observer: '林舟',
+          ),
+        ];
+      }
+      if (chapter.number == 11) {
+        return [event(body, subject: '陈默', property: '暗号', observer: '船夫')];
+      }
+      final e = switch (chapter.number) {
+        101 when body.contains('正要开口') => ('林舟', '动作', '正要开口'),
+        101 => ('林舟', '陈述', early ? '只听船夫提过陈默的名字' : '那时信还封着'),
+        102 => ('阿岚', '动作', '放下船桨'),
+        _ => null,
+      };
+      if (e == null) return [];
+      return [
+        event(e.$3, subject: e.$1, property: e.$2, start: body.indexOf(e.$3)),
+      ];
+    };
+    await act('rebuildMemory');
+    await act('addCondition', {
+      'target': evidence('放下船桨')['anchor'],
+      'source': evidence('正要开口')['proof'],
+      'type': 'cause',
+      'mode': 'via',
+    });
+    for (final c in db.impacts(book)['chapters']) {
+      await act('verifyDependencies', {'node': c['node']});
+    }
+    condition('met');
+    coverage.add(db.covered(book));
+    require(
+      coverage.single == 102 && db.itemReviews(book).isEmpty,
+      'initial coverage',
+    );
+    model.calls.clear();
+  }
+
+  Json evidence(String text) =>
+      db.impacts(book)['events'].singleWhere((e) => e['text'] == text);
+  void condition(String expected) {
+    final e = evidence('放下船桨')['checks'].single;
+    require(
+      e['status'] == expected && e['mode'] == 'via',
+      'broken downstream condition',
+    );
+    conditions.add(e['status']);
+  }
+
+  void folded(Json view) {
+    final nav = view['history'].singleWhere(
+      (e) => e['navigationOnly'] != null,
+    )['navigationOnly'];
+    require(
+      nav['first'] == 2 &&
+          nav['last'] == 2 &&
+          digest([for (final h in visible(view)) h['chapter']]) ==
+              digest([2, 5, 6, 7]) &&
+          !jsonEncode(view).contains('第4幅画'),
+      'hidden quote leaked',
+    );
+  }
+
+  Future<void> compose(String session) async {
+    final second = session == 'b';
+    for (final (i, n) in _read.indexed) {
+      await step(
+        session,
+        actor: (v) async {
+          final Json loc = v['catalog'][i];
+          require(
+            loc['chapter'] == n && v['history'].length == i,
+            'wrong source or prefix',
+          );
+          return {'kind': 'tool', 'name': 'read', 'args': loc};
+        },
+      );
+    }
+    if (second) {
+      await step(
+        'b',
+        actor: (v) async {
+          folded(v);
+          return {'kind': 'ask', 'text': '保留姓名吗？'};
+        },
+      );
+      reopenAfter('fold', 30000);
+      require(!status('b')['owner'], 'reopen granted owner');
+      final receipt = await recover('b');
+      require(
+        receipt['phase'] == 'waiting' &&
+            receipt['verifiedUnits'] == 2235 &&
+            receipt['verifiedFrames'] == 6,
+        'incomplete reconstruction',
+      );
+      await db.stepCheckpoint(
+        ref('b'),
+        token: status('b')['token'],
+        request: next(),
+        reply: '保留姓名。',
+      );
+    }
+    await step(
+      session,
+      actor: (v) async {
+        folded(v);
+        if (second) {
+          require(
+            v['history'].last['author'] == '保留姓名。' &&
+                v['goal'].contains(plan['correction']),
+            'lost author direction',
+          );
+        }
+        return proposal(v, plan[second ? 'B' : 'A']);
+      },
+    );
+    final d = draft(session);
+    require(
+      d['valid'] &&
+          d['cited'].single['version'] == 'v2' &&
+          digest([for (final p in d['sources']) p['chapter']]) == digest(_read),
+      'A/B lost evidence',
+    );
+  }
+
+  Future<void> retireOld() async {
+    final rev = db.revision;
+    await start('g', query: '陈默这', last: 7);
+    await compose('g');
+    await control(
+      'g',
+      'add',
+      id: 'b',
+      fields: {'session': 'g', 'text': plan['correction']},
+    );
+    await compose('b');
+    require(
+      draft('g')['valid'] &&
+          draft('b')['valid'] &&
+          draft('g')['id'] != draft('b')['id'] &&
+          db.revision == rev,
+      'draft affected manuscript',
+    );
+    final pending = await register('b');
+    await act('saveChapter', {'chapterId': 'c2', 'body': revised});
+    version = (await db.load()).work(book).currentHeads['c2']!;
+    coverage.add(db.covered(book));
+    require(
+      version != 'v2' && coverage.last == 1,
+      'edit failed to invalidate memory',
+    );
+    reopenAfter('edit', _twoHours);
+    require(!draft('g')['valid'] && !draft('b')['valid'], 'old work revived');
+    old.add(
+      await refused(
+        () => decide(pending['proposal'], accept: true),
+        'draft_conflict',
+      ),
+    );
+    old.add(
+      await refused(
+        () => control('g', 'retry', fields: {'session': 'b'}),
+        'draft_conflict',
+      ),
+    );
+    old.add(await refused(() => recover('b'), 'draft_conflict'));
+    await control('g', 'revoke');
+    await decide(pending['proposal'], accept: false);
+    require(draft('b')['status'] == 'rejected', 'old registration pending');
+    await act('rebuildMemory');
+    coverage.add(db.covered(book));
+    require(
+      coverage.last == 102 && model.calls.single.number == 2,
+      'wrong rebuild',
+    );
+    if (early) {
+      final review = db.impacts(book)['reviews'].single;
+      final denied = db.locateHistory(
+        startRequest('pending'),
+        HistoryQuery('陈默'),
+        scope: historical(first: 2, last: 2),
+      );
+      try {
+        require(
+          review['number'] == 2 &&
+              review['current'] == version &&
+              !review['pending'] &&
+              denied.locations.isEmpty &&
+              db.body(book, 'c2', version) == revised,
+          'unverified early testimony',
+        );
+      } finally {
+        denied.close();
+      }
+      await act('resolveImpact', {
+        'id': review['id'],
+        'reason': '核对新版第 2 章首句，姓名仍为转述之前听说。',
+      });
+      reviewed.add(review['number']);
+    }
+    require(
+      db.itemReviews(book).isEmpty && !draft('b')['valid'],
+      'review revived B',
+    );
+  }
+
+  Future<Json> memoryOnly() async {
+    const grants = ['memory'];
+    const text = '仅核对林舟知道什么。';
+    final request = startRequest(
+      'probe',
+      observer: '林舟',
+      grants: grants,
+      text: text,
+    );
+    final private = db.locateHistory(
+      request,
+      HistoryQuery('私信暗号'),
+      scope: historical(kind: HistoryKind.memory),
+    );
+    final prose = db.locateHistory(
+      request,
+      HistoryQuery('船夫'),
+      scope: historical(),
+    );
+    try {
+      require(
+        private.locations.isEmpty && prose.status == HistoryStatus.denied,
+        'memory exposed prose',
+      );
+    } finally {
+      private.close();
+      prose.close();
+    }
+    final term = early ? '陈默' : '信封';
+    await start(
+      'memory',
+      observer: '林舟',
+      grants: grants,
+      text: text,
+      query: term,
+      last: 100,
+    );
+    await search('memory', term, memory: true);
+    late Json hit;
+    await step(
+      'memory',
+      actor: (v) async {
+        hit = visible(v).single;
+        final Json fact = jsonDecode(hit['quote']);
+        final all = jsonEncode(v);
+        require(
+          !v['canEdit'] &&
+              !v.containsKey('catalog') &&
+              v['tools'].single['name'] == 'knowledge' &&
+              v['observer'] == '林舟' &&
+              hit['source'] == 'fact' &&
+              hit['observer'] == '林舟' &&
+              fact['observer'] == '林舟' &&
+              fact['value'] == (early ? '只听说过名字' : '封着') &&
+              !all.contains('船夫') &&
+              !all.contains('私信') &&
+              !all.contains('水鸟'),
+          'perspective leak',
+        );
+        return {'kind': 'ask', 'text': '可见记忆没有说明消息来源，请补充依据。'};
+      },
+    );
+    require(
+      goal('memory')['drafts'].isEmpty &&
+          status('memory')['phase'] == 'waiting',
+      'read-only memory drafted',
+    );
+    await control('memory', 'revoke');
+    old.add(
+      await refused(
+        () => control(
+          'memory',
+          'add',
+          fields: {
+            'session': 'memory',
+            'text': '开放正文',
+            'grants': ['read', 'edit'],
+          },
+        ),
+        'draft_conflict',
+      ),
+    );
+    return {
+      'fact': digest(hit['quote']),
+      'observer': hit['observer'],
+      'privateHits': private.locations.length,
+      'prose': prose.status.name,
+    };
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('仅允许固定合成题面');
+  Json load(String stage) => jsonDecode(
+    File('docs/research/runs/2026-12-31-$stage/cases.json').readAsStringSync(),
+  );
+  final plan = load('h83'), study = load('h85');
+  await isolated(() async {
+    for (var sample = 0; sample < study['samples']; sample++) {
+      for (final String name in study['groups']['G12']) {
+        final s = Story(plan, name);
+        try {
+          final outcome = await s.run();
+          stdout.writeln(
+            jsonEncode({
+              'id': 'G12',
+              'case': name,
+              'sample': sample,
+              'outcome': outcome,
+              ...s.audit(),
+            }),
+          );
+        } catch (_) {
+          stderr.writeln('failed G12/$name/$sample');
+          rethrow;
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}

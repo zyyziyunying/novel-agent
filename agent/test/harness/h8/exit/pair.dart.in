@@ -1,0 +1,322 @@
+// H8.5. One executable per arm, built against the pinned runtime in a
+// disposable workspace. No user-authored book or model endpoint is accepted.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/context_wire.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied, RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, setBody;
+import '../../../story_test.dart' show RecordingModel, event;
+import '../../../support/library_commands.dart' show command;
+import '../../h2/scenario.dart' show spawn, waitFor;
+
+part 'pair_host.dart';
+part 'pair_session.dart';
+part 'pair_audit.dart';
+
+late final Json _plan, _old, _matrix;
+late final String _program;
+
+void _check(bool ok, String message) {
+  if (!ok) throw StateError('$_arm: $message');
+}
+
+Future<void> _interrupt(AuthorSite site, String point) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    _program,
+    site.ticket,
+    point,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final output = child.stdout.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw StateError('timeout $point');
+    },
+  );
+  final diagnostics = '${await errors}${await output}';
+  _check(code == -9 && diagnostics.isEmpty, '$point exit $code $diagnostics');
+}
+
+Future<String> _refused(String expected, Future<Json> Function() call) async {
+  try {
+    await call();
+  } on LibraryFailure catch (e) {
+    _check(e.code == expected, '${e.code} instead of $expected');
+    return e.code;
+  }
+  throw StateError('unexpected success instead of $expected');
+}
+
+class _Run {
+  _Run(this.group, this.sample, String name)
+    : s = _Session(AuthorSite.create(checkpoints: true), name);
+  final _Session s;
+  final String group;
+  final int sample;
+  String get name => s.name;
+  bool get crash => group == 'G11';
+  bool get unknown => name == 'inFlight' || name == 'event/settle';
+  bool get corrected => name == 'correct' || name == 'correctAfter';
+  final receipts = <String, dynamic>{
+    'restore': false,
+    'registered': false,
+    'accepted': false,
+    'rejected': false,
+    'reused': false,
+  };
+  Json? first, restored;
+  int reopenUs = 0;
+
+  Future<void> _reopen() async {
+    final prior = s.trace.length;
+    final watch = Stopwatch()..start();
+    s.open();
+    final opened = s.status;
+    final a = first = _snapshot(s, opened);
+    _check(
+      !a['owner'] && a['generation'] == 0 && a['calls'] == prior,
+      'auto wake',
+    );
+    Future<Json> claim() async => s.db.restoreCheckpoint(
+      _ref,
+      request: 'recover',
+      token: opened['token'],
+    );
+    if (unknown || corrected || name == 'revoke') {
+      final reason = unknown ? 'unknown' : 'draft_conflict';
+      receipts['denied'] = await _refused(reason, claim);
+      _check(a['blocked'] == reason, 'lost block: $a');
+      if (unknown) {
+        _check(
+          a['budget']['unknown'] == 1 && a['budget']['held'] > 2048,
+          'lost reserve',
+        );
+      }
+    } else if (a['phase'] != 'done' || a['cursor'] != a['linked']) {
+      final r = await claim();
+      _check(digest(await claim()) == digest(r), 'recovery not idempotent');
+      receipts['restore'] = true;
+      if (_arm == 'h8') {
+        receipts['verifiedUnits'] = r['verifiedUnits'];
+        receipts['verifiedFrames'] = r['verifiedFrames'];
+      }
+    }
+    final b = restored = _snapshot(s, s.status);
+    watch.stop();
+    reopenUs = watch.elapsedMicroseconds;
+    _check(
+      b['owner'] == receipts['restore'] &&
+          b['generation'] == (b['owner'] ? 1 : 0) &&
+          b['revision'] == a['revision'] &&
+          b['calls'] == prior,
+      'unrequested effect',
+    );
+  }
+
+  Future<void> _registerAndDecide() async {
+    final reg = await s.register();
+    _check(digest(await s.register()) == digest(reg), 'registration replay');
+    receipts['registered'] = true;
+    final String proposal = reg['proposal'];
+    final reject = name == 'reject';
+    if (name == 'correct') {
+      await s.control('correct');
+      s.db.close();
+      await _reopen();
+      await _refused('draft_conflict', () => s.decideProposal(proposal));
+      _check(
+        !s.goal['drafts'].single['valid'] && s.db.receipt('accept') == null,
+        'accepted stale',
+      );
+      return;
+    }
+    await s.decideProposal(proposal, reject: reject);
+    final again = await s.decideProposal(proposal, reject: reject);
+    final id = reject ? 'reject' : 'accept';
+    _check(
+      s.db.authorResult(book, id)?['proposal'] == proposal &&
+          again['reused'] &&
+          s.db.revision == 2,
+      'duplicate decision',
+    );
+    receipts[reject ? 'rejected' : 'accepted'] = true;
+    receipts['reused'] = again['reused'];
+  }
+
+  Future<Json> run() async {
+    if (crash) {
+      await _interrupt(s.site, name);
+      await _reopen();
+    } else {
+      await s.start();
+    }
+    try {
+      final String result;
+      if (unknown) {
+        result = 'blocked';
+      } else if (name == 'correctAfter') {
+        result = 'superseded';
+        _check(!s.goal['drafts'].single['valid'], 'restored stale draft');
+      } else if (s.simple || s.memory) {
+        await s.progress(s.memory ? 'knowledge' : 'search');
+        final direct = name == 'direct';
+        await s.progress(direct ? 'draft' : 'gap');
+        result = direct ? 'draft' : 'gap';
+      } else {
+        await s.finish();
+        if (name == 'revoke') {
+          await s.control('revoke');
+          s.db.close();
+          await _reopen();
+          await _refused(
+            'draft_conflict',
+            () => _advance(s, s.status['token'], s.answer),
+          );
+          result = 'revoked';
+        } else {
+          await _registerAndDecide();
+          result = name == 'correct'
+              ? 'superseded'
+              : name == 'reject'
+              ? 'rejected'
+              : 'done';
+        }
+      }
+      return await _record(this, result);
+    } finally {
+      s.db.close();
+    }
+  }
+}
+
+// The original H7.5 team case deliberately repeats an identical search.
+// Run it unchanged as a compatibility probe outside the paired denominator.
+Future<Json> _repeat() async {
+  _check(
+    _old['original'] == _plan['original'] &&
+        _old['testimony'] == _plan['first'] &&
+        _old['replacement'] == _plan['B'] &&
+        digest(_old['selection']) == digest(_plan['selection']),
+    'incompatible repeat fixture',
+  );
+  final s = _Session(AuthorSite.create(checkpoints: true), 'repeat');
+  await s.start();
+  try {
+    String? reason;
+    try {
+      await s.finish();
+    } on Denied catch (e) {
+      reason = e.reason;
+    }
+    final before = s.status;
+    final Json? draft = (s.goal['drafts'] as List).singleOrNull;
+    if (reason == null) {
+      _check(
+        draft?['valid'] == true &&
+            draft!['cited'].single['chapter'] == 2 &&
+            draft['cited'].single['version'] == 'v2',
+        'invalid original draft',
+      );
+      final reg = await s.register();
+      await s.decideProposal(reg['proposal']);
+      await s.decideProposal(reg['proposal']);
+    }
+    final body = (await s.db.load()).work(book).chapters.last.body;
+    final rev = s.db.revision;
+    if (reason == null) {
+      await LibraryService(s.db).executeChange(
+        command('undo', rev, 'restoreVersion', {
+          'chapterId': 'c101',
+          'versionId': 'v101',
+        }, target: CommandTarget.work(book)),
+      );
+    }
+    final events = _events(s, before);
+    final undo =
+        reason == null &&
+        (await s.db.load()).work(book).chapters.last.body == _old['original'] &&
+        s.goal['drafts'].single['valid'] == false;
+    if (reason == null) _check(undo, 'undo revived the original draft');
+    final wire = s.trace;
+    return {
+      'arm': _arm,
+      'case': 'repeat',
+      'result': reason == null ? 'done' : 'stopped',
+      'reason': reason,
+      'responses': s.responses,
+      'trace': [for (final j in wire) j['stage']],
+      'phase': before['phase'],
+      'ranges': s.repeatRanges ?? [],
+      'wire': wire,
+      'events': events,
+      for (final k in ['attempts', 'refs', 'budget', 'consumed', 'jobs'])
+        k: before[k],
+      'cited': draft?['cited'] ?? [],
+      'body': body,
+      'revision': rev,
+      'undo': undo,
+      'decisions': [
+        for (final e in events)
+          if (e['kind'] == 'settle') e['data']['decision'],
+      ],
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  Json read(String path) => jsonDecode(File(path).readAsStringSync());
+  if (args.length == 2) {
+    final [ticket, point] = args;
+    _plan = read('book.json');
+    _matrix = read('pair.json');
+    _check(_matrix['pair']['points'].contains(point), 'unknown cutoff');
+    await _Session(AuthorSite.fromTicket(ticket), point, worker: true).crash();
+    return;
+  }
+  _check(args.isEmpty || args.single == 'repeat', 'fixed scenarios only');
+  _program = Platform.script.toFilePath();
+  const base = 'docs/research/runs/2026-12-31-';
+  _plan = read('${base}h83/cases.json');
+  _old = read('${base}h75/cases.json');
+  _matrix = read('${base}h85/cases.json');
+  final cwd = Directory.current;
+  final scratch = (Directory(
+    '.local',
+  )..createSync()).createTempSync('h85-$_arm-').absolute;
+  try {
+    Directory.current = scratch;
+    File('book.json').writeAsStringSync(jsonEncode(_plan));
+    File('pair.json').writeAsStringSync(jsonEncode(_matrix));
+    if (args.isNotEmpty) {
+      stdout.writeln(jsonEncode(await _repeat()));
+      return;
+    }
+    for (var i = 0; i < _matrix['samples']; i++) {
+      for (final group in ['G05', 'G06', 'G07', 'G08', 'G11']) {
+        final List names = group == 'G11'
+            ? _matrix['pair']['points']
+            : _matrix['groups'][group];
+        for (final String name in names) {
+          stdout.writeln(jsonEncode(await _Run(group, i, name).run()));
+        }
+      }
+    }
+  } finally {
+    Directory.current = cwd;
+    scratch.deleteSync(recursive: true);
+  }
+}

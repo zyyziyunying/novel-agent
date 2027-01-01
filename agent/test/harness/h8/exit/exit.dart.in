@@ -1,0 +1,149 @@
+// Disable the lab through the author API. Never open a user-supplied site.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart';
+
+Json auditFile(String path) {
+  final journal = sqlite3.open(path, mode: OpenMode.readOnly);
+  try {
+    final Json snapshot = jsonDecode(
+      journal.select('SELECT body FROM snapshot').single['body'],
+    );
+    final events = journal.select('SELECT body FROM events ORDER BY seq');
+    final Json hold = snapshot['hold'];
+    return {
+      'format': journal.userVersion,
+      'events': [for (final e in events) jsonDecode(e['body'])['kind']],
+      'sent': hold['sent'],
+      'input': hold['inner'],
+      'charge': hold['charge'],
+      'balance': snapshot['remaining'],
+    };
+  } finally {
+    journal.dispose();
+  }
+}
+
+Future<Json> legacy(String script, String ticket) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    script,
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final errors = child.stderr.transform(utf8.decoder).join();
+  child.stdin.writeln(ticket);
+  await child.stdin.close();
+  require(await child.exitCode == 0, await errors);
+  return jsonDecode(await out);
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  final Json policy = jsonDecode(
+    File('docs/research/runs/2026-12-31-h84/cases.json').readAsStringSync(),
+  );
+  final script = File('agent/test/harness/h8/exit/legacy.dart').absolute.path;
+  await isolated(() async {
+    final s = Rehearsal(plan, limit: 16384);
+    late final String journal, waiting;
+    late final Json report;
+    try {
+      seed(s, 'R07', 'transport');
+      final lost = await clocks(s, 'R07', 'transport', policy['limits']);
+      await s.start('waiting');
+      await s.ask('waiting');
+      final before = s.status('g');
+      final token = s.sql
+          .select("SELECT ticket FROM sessions WHERE id='g'")
+          .single['ticket'];
+      journal = '.local/${RunFile.fromTicket(token).token}/events.sqlite';
+      final other = s.sql
+          .select("SELECT ticket FROM sessions WHERE id='waiting'")
+          .single['ticket'];
+      waiting = '.local/${RunFile.fromTicket(other).token}/events.sqlite';
+      final q = AuthorRequest.fromJson({
+        'id': 'exit',
+        'op': 'disable',
+        'revision': s.db.revision,
+        'work': book,
+        'epoch': s.db.authorView(book)['epoch'],
+      });
+      final receipt = await s.db.author(q);
+      s.restart();
+      require(
+        digest(await s.db.author(q)) == digest(receipt),
+        'disable receipt',
+      );
+      final errors = {
+        'start': await refused(
+          () => s.db.author(s.startRequest('new')),
+          'draft_conflict',
+        ),
+        'recover': await refused(() => s.recover('waiting'), 'draft_conflict'),
+        'unknown': await refused(s.recover, 'unknown'),
+        'reply': await refused(() => s.reply('waiting'), 'draft_conflict'),
+        'step': await refused(() => s.ask('waiting'), 'draft_conflict'),
+      };
+      final after = s.status('g');
+      final view = s.db.authorView(book);
+      require(
+        view['enabled'] == false &&
+            view['epoch'] == 1 &&
+            digest(before['budget']) == digest(after['budget']) &&
+            s.views.length == 2 &&
+            s.automatic == 0,
+        'disable changed balance',
+      );
+      report = {
+        'format': s.sql.userVersion,
+        'lost': lost,
+        'blocked': errors,
+        'enabled': view['enabled'],
+        'epoch': view['epoch'],
+        'calls': s.views.length,
+        'automatic': s.automatic,
+        'before': before['budget'],
+        'after': after['budget'],
+        'drafts': s.sql.select('SELECT id FROM manuscripts').length,
+        'revision': s.db.revision,
+      };
+    } finally {
+      s.db.close();
+    }
+    final library = '.local/${s.site.token}/store-v3/library.sqlite';
+    List<String> fingerprints() => [
+      for (final f in [journal, waiting, library])
+        sha256.convert(File(f).readAsBytesSync()).toString(),
+    ];
+    final original = fingerprints();
+    final first = auditFile(journal);
+    final separate = await legacy(script, s.site.ticket);
+    final second = auditFile(journal);
+    require(
+      digest(first) == digest(second) &&
+          digest(fingerprints()) == digest(original),
+      'audit or format 7 changed the disabled store',
+    );
+    stdout.writeln(
+      jsonEncode({
+        ...report,
+        'audit': second,
+        'legacy': separate,
+        'unchanged': true,
+      }),
+    );
+  });
+}

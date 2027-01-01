@@ -1,0 +1,15 @@
+part of 'pair.dart';
+
+const _arm = 'h8';
+
+// In the derived format 8 host, fixed commands bypass the actor callback.
+// They still consume decisions, input, output and budget.
+Future<Json> _advance(_Session s, String token, String? reply) =>
+    s.db.stepCheckpoint(
+      _ref,
+      token: token,
+      request: 'cmd-$token',
+      run: s.run,
+      reply: reply,
+      schedule: s.schedule,
+    );

@@ -1,0 +1,8 @@
+part of 'pair.dart';
+
+const _arm = 'h7';
+
+// Format 7 obtains both the actor's response and a fixed scheduler command
+// through the same callback. Keep those two categories separate in the trace.
+Future<Json> _advance(_Session s, String token, String? reply) =>
+    s.db.stepCheckpoint(_ref, token: token, run: s.run, reply: reply);

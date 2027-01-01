@@ -1,0 +1,224 @@
+part of 'pair.dart';
+
+Json _context(_Session s) => jsonDecode(
+  s.sql.select("SELECT context FROM sessions WHERE id='g'").single['context'],
+);
+
+Json _snapshot(_Session s, Json status) {
+  final g = s.goal;
+  return {
+    for (final k in [
+      'phase',
+      'cursor',
+      'linked',
+      'owner',
+      'attempts',
+      'budget',
+      'totals',
+      'consumed',
+      'refs',
+      'jobs',
+      'blocked',
+    ])
+      if (status.containsKey(k)) k: status[k],
+    if (status.containsKey('asOf'))
+      'asOf': status['asOf'] - _context(s)['checkpoint']['start'],
+    'generation': s.sql
+        .select("SELECT generation FROM checkpoint_links WHERE session='g'")
+        .single['generation'],
+    'revision': s.db.revision,
+    'target': g['target'],
+    'calls': s.trace.length,
+  };
+}
+
+List<Json> _legacyEvents(_Session s) {
+  final file = RunFile.fromTicket(
+    s.sql.select("SELECT ticket FROM sessions WHERE id='g'").single['ticket'],
+  );
+  final journal = sqlite3.open(
+    '.local/${file.token}/events.sqlite',
+    mode: OpenMode.readOnly,
+  );
+  try {
+    _check(journal.userVersion == 202, 'legacy journal format');
+    return [
+      for (final row in journal.select('SELECT body FROM events ORDER BY seq'))
+        jsonDecode(row['body']),
+    ];
+  } finally {
+    journal.dispose();
+  }
+}
+
+// Export relative monotonic time only. Preserve exact input units even when
+// the time field adds a digit. No credentials, site tickets or branch tokens.
+List<Json> _events(_Session s, Json status) {
+  final rows = _arm == 'h7'
+      ? _legacyEvents(s)
+      : List<Json>.from(status['events']);
+  final int start = rows.first['data']['start'];
+  final events = <Json>[];
+  for (final e in rows) {
+    final data = Map<String, dynamic>.of(e['data']);
+    if (e['kind'] == 'start') {
+      data.removeWhere(
+        (k, _) => !['start', 'until', 'limit', 'windowLimit'].contains(k),
+      );
+      data['start'] = 0;
+      data['until'] -= start;
+      _check(data['until'] == 10000, 'deadline differs');
+    }
+    if (e['kind'] == 'reserve') {
+      if (_arm == 'h7') {
+        data.removeWhere((k, _) => !['action', 'units'].contains(k));
+      } else {
+        data['at'] -= start;
+        data['until'] -= start;
+      }
+    }
+    events.add({
+      for (final k in ['seq', 'run', 'kind']) k: e[k],
+      'at': e['at'] - start,
+      'data': data,
+    });
+  }
+  _check(events.length == status['cursor'], 'missing event');
+  return events;
+}
+
+Json _clock(_Session s, int start) {
+  final old = s.sql
+      .select("SELECT at FROM clock_stops WHERE session='g'")
+      .firstOrNull;
+  final fix = s.sql.select("SELECT id FROM sessions WHERE id='fix'");
+  final state = fix.isEmpty
+      ? null
+      : s.db.checkpointStatus(const CheckpointRef(book, 'g', 'fix'));
+  if (state != null) {
+    _check(
+      state['attempts'] == 0 && state['refs'].isEmpty,
+      'new goal inherited state',
+    );
+  }
+  return {
+    'closedAt': old == null ? null : old['at'] - start,
+    'newAt': state == null ? null : state['events'].first['at'] - start,
+  };
+}
+
+Json _cost(List<Json> events, List<Json> trace) {
+  int actors = 0,
+      schedules = 0,
+      callbacks = 0,
+      units = 0,
+      normalized = 0,
+      output = 0;
+  Json? held;
+  for (final e in events) {
+    final Json data = e['data'];
+    switch (e['kind']) {
+      case 'reserve':
+        _check(held == null && data['units'] <= 16384, 'bad reservation');
+        held = data;
+      case 'release':
+        held = null;
+      case 'sent':
+        final frame = held!;
+        if (_arm == 'h8' && frame['inner'] == 0) {
+          schedules++;
+          final int size = frame['units'];
+          units += size;
+          normalized += size - frame['remaining']['time'].toString().length + 1;
+        } else {
+          final row = trace[callbacks++];
+          final String stage = row['stage'];
+          if (stage.startsWith('spawn') || stage.startsWith('wait')) {
+            schedules++;
+          } else {
+            actors++;
+          }
+          _check(
+            row['units'] == (frame['inner'] ?? frame['units']),
+            'wire disagrees with journal',
+          );
+          units += row['units'] as int;
+          normalized += row['normalized'] as int;
+        }
+      case 'settle':
+        _check(data['output'] <= 2048, 'oversized output');
+        output += data['output'] as int;
+        held = null;
+    }
+  }
+  _check(
+    callbacks == trace.length && actors + schedules <= 10,
+    'unmatched fixture',
+  );
+  return {
+    'actors': actors,
+    'schedules': schedules,
+    'callbacks': callbacks,
+    'units': units,
+    'normalized': normalized,
+    'output': output,
+  };
+}
+
+Future<Json> _record(_Run test, String result) async {
+  final s = test.s;
+  final status = s.status;
+  final events = _events(s, status);
+  final c = _context(s);
+  final h = c['history'];
+  final trace = s.trace;
+  final Json? draft = (s.goal['drafts'] as List).singleOrNull;
+  final work = (await s.db.load()).work(book);
+  final body = work.chapters.last.body;
+  final String original = _plan['original'];
+  final List range = _plan['selection'];
+  final String expected = result == 'done'
+      ? original.replaceRange(range[0], range[1], _plan['B'])
+      : original;
+  _check(
+    body == expected &&
+        work.proposals.length == (test.receipts['registered'] ? 1 : 0),
+    'extra change',
+  );
+  return {
+    'arm': _arm,
+    'sample': test.sample,
+    'id': test.group,
+    'case': s.name,
+    'exit': test.crash ? -9 : 0,
+    'cut': test.crash ? jsonDecode(s.file('cut').readAsStringSync()) : null,
+    'reopenUs': test.reopenUs,
+    'result': result,
+    'first': test.first,
+    'restored': test.restored,
+    'final': _snapshot(s, status),
+    'receipts': test.receipts,
+    'source': {
+      for (final k in ['instruction', 'grants', 'observer']) k: c[k],
+      for (final k in ['kind', 'first', 'last', 'until', 'pins']) k: h[k],
+    },
+    if (_arm == 'h8') 'clock': _clock(s, c['checkpoint']['start']),
+    'trace': trace,
+    'events': events,
+    'used': _cost(events, trace),
+    'draft': draft == null
+        ? null
+        : {
+            for (final k in [
+              'fragment',
+              'cited',
+              'sources',
+              'reports',
+              'status',
+              'valid',
+            ])
+              k: draft[k],
+          },
+    'body': body,
+  };
+}

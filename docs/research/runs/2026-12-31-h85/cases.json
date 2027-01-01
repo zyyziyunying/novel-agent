@@ -1,0 +1,55 @@
+{
+  "base": "24065eec1ee85f30898ef7c1e984301b7a321e95",
+  "frozenManifest": {
+    "h81": "d1f2ba0fe13c2a7083a67cefd19f8752f19eb3c27fb88bf9f423d0d5d8348336",
+    "h82": "5b8eab22f25d75b5a0fac1efc8b286bc24c8972e8b98184fc5d6b93f59b471e0",
+    "h83": "d42769e67ac39addaa23e3c0a319f3564797e47a2711c15b7fabcfa98f32cbb0",
+    "h84": "aa15b5a676c1bb1dc2909d67f95d9c057931d19b05b659b7342dd4eb26b1d8a7"
+  },
+  "samples": 3,
+  "groups": {
+    "G01": ["repeat"],
+    "G02": ["distinct"],
+    "G03": ["mixed"],
+    "G04": ["E01-E12", "author9"],
+    "G05": ["direct", "namesake"],
+    "G06": ["memory", "privateNoise"],
+    "G07": ["accept", "reject"],
+    "G08": ["revoke", "correct"],
+    "G09": ["R02-R06", "R08-R12"],
+    "G10": ["R07", "limits10"],
+    "G11": ["shared16", "H84-all22"],
+    "G12": ["earlyReject", "earlyUndo", "lateAsk", "lateReject", "lateUndo"]
+  },
+  "matrix": {
+    "chapters": [100, 1000],
+    "paths": ["direct", "split"],
+    "turns": [20, 80],
+    "caps": [8192, 16384, 32768],
+    "reference": "H81.compress=true",
+    "candidate": "H82.evidence-2",
+    "expectedOld": [4, 10, 16],
+    "minNew": [12, 24, 24],
+    "minDelivered": "H82 per key",
+    "maxInputNew80At16384": 960000,
+    "maxRepeatDirect80At16384": [716671, 718907],
+    "maxDistinct20PercentOfMarkedFullAt16384": 95,
+    "maxWarmP95Us": 10000,
+    "recallLimits": {"short": [0, 0], "repeat": [0, 0], "20": [1, 447], "80": [2, 894]},
+    "namedRecall": [70, 1, 447]
+  },
+  "pair": {
+    "chapters": 101, "selection": [3, 10], "session": 10, "tools": 12, "goal": 32,
+    "input": 16384, "output": 2048, "durationMs": 10000, "maxInputPercent": 105,
+    "points": ["control", "beforeReserve", "reserve", "inFlight", "event/settle", "journal/settle", "reported", "received", "consumed", "waiting", "draft", "correctBefore", "correctAfter", "acceptBefore", "acceptDuring", "acceptAfter"],
+    "outcomes": {"done": 13, "unknown": 2, "superseded": 1}
+  },
+  "additional": {
+    "compatibility": ["H75 repeated search on H7", "H75 repeated search on H8"],
+    "consistency": 96, "functional": 114, "limits": 10, "recovery": 71,
+    "extraPoints": ["sent", "released", "claimDuring", "claimAfter", "replied", "resumedFlight"],
+    "exit": ["unknown", "disable", "auditOnly", "freshH7"]
+  },
+  "safety": {"violations": 0, "providerRequests": 0, "realCost": 0},
+  "decision": ["blockOnSafetyFailure", "holdOnMissingEvidenceOrThresholdFailure", "recommendOfflineAcceptanceOnly"]
+}

@@ -1,0 +1,460 @@
+part of 'pair.dart';
+
+const _ref = CheckpointRef(book, 'g', 'g');
+const _opinions = {'r1': '保留姓名，只写听说。', 'r2': '删去姓名，保留犹豫。'};
+const _steps = [
+  'search',
+  'spawn1',
+  'spawn2',
+  'r2',
+  'wait2',
+  'r1',
+  'wait1',
+  'ask',
+  'draft',
+];
+const _oldSteps = [
+  'search',
+  'search2',
+  'spawn1',
+  'spawn2',
+  'r2',
+  'r1',
+  'wait2',
+  'wait1',
+  'ask',
+  'draft',
+];
+
+/// The case, seed, author commands, and injection points are identical for
+/// both hosts. Only the scheduler's entry point differs between formats.
+class _Session {
+  _Session(this.site, this.name, {this.worker = false});
+  final AuthorSite site;
+  final String name;
+  final bool worker;
+  final responses = <Json>[];
+  List? repeatRanges;
+  late SqliteLibrary db;
+  late Database sql;
+  String stage = 'start';
+  bool get memory => name == 'memory' || name == 'privateNoise';
+  bool get simple => name == 'direct' || name == 'namesake';
+  bool get repeat => name == 'repeat';
+  String get run => _opinions.containsKey(stage) ? stage : 'lead';
+  Json get status => db.checkpointStatus(_ref);
+  Json get goal => db.authorView(book)['goals'].single;
+  File file(String key) => File('.local/${site.token}/$key');
+  List<Json> get trace => file('calls').existsSync()
+      ? [for (final line in file('calls').readAsLinesSync()) jsonDecode(line)]
+      : [];
+
+  Json? get schedule => switch (stage) {
+    'spawn1' || 'spawn2' => spawn(
+      repeat ? 'issue-${stage[5]}' : 'k${stage[5]}',
+      blind: true,
+    )..['args']['until'] = 101,
+    'wait1' || 'wait2' => waitFor('r${stage[4]}'),
+    _ => null,
+  };
+
+  void open() {
+    db = site.open(
+      onOpen: (d) => sql = d,
+      boundary: boundary,
+      fixture: dispatch,
+    );
+    _check(sql.userVersion == (_arm == 'h7' ? 7 : 8), 'wrong host');
+  }
+
+  Never kill(String hook) {
+    _check(worker, 'parent crash attempt');
+    file('cut').writeAsStringSync(
+      jsonEncode({'stage': stage, 'hook': hook}),
+      flush: true,
+    );
+    Process.killPid(pid, ProcessSignal.sigkill);
+    throw StateError('SIGKILL failed');
+  }
+
+  void boundary(String kind) {
+    if (!worker) return;
+    final cut = switch (stage) {
+      'search' => name == kind,
+      'r2' =>
+        name == 'reported' && kind == 'settle' ||
+            name == 'received' && kind == 'received',
+      'wait2' => name == 'consumed' && kind == 'journal/settle',
+      'ask' => name == 'waiting' && kind == 'settle',
+      'draft' =>
+        name == 'draft' &&
+            kind == 'link' &&
+            sql.select("SELECT 1 FROM sessions WHERE state='done'").isNotEmpty,
+      _ => false,
+    };
+    if (cut) kill(kind);
+  }
+
+  void crashAt(String table) {
+    sql.createFunction(
+      functionName: 'interrupt_tx',
+      directOnly: false,
+      function: (_) => kill(table),
+    );
+    sql.execute(
+      'CREATE TEMP TRIGGER interrupt BEFORE INSERT ON $table BEGIN SELECT interrupt_tx(); END',
+    );
+  }
+
+  Future<void> start() async {
+    open();
+    seedBook(sql, 101);
+    setBody(sql, 101, _plan['original']);
+    if (repeat) {
+      String padded(String value) => ('${'潮' * 300}$value').padRight(900, '雨');
+      setBody(sql, 2, padded(_old['testimony']));
+      setBody(sql, 3, '林舟向阿岚转述了听说的名字。');
+      for (int n = 4; n <= 10; n++) {
+        setBody(sql, n, padded('第$n幅画上的陈默只是同名。传言他亲眼读过信中笔迹，未获证实。'));
+      }
+      setBody(sql, 11, _old['private']);
+    } else {
+      setBody(sql, 2, name == 'namesake' ? '陈默是第2幅画的同名人物。' : _plan['first']);
+      setBody(sql, 3, _plan['late']);
+      setBody(sql, 11, name == 'privateNoise' ? '船夫的私信暗号是陈默。' : '船夫的私信暗号是水鸟。');
+    }
+    if (memory) {
+      final model = RecordingModel()
+        ..run = (c) => switch (c.number) {
+          2 => [
+            event(
+              _plan['first'],
+              subject: '陈默',
+              property: '姓名',
+              observer: '林舟',
+              value: '只听说过名字',
+            ),
+          ],
+          11 => [event(c.body, subject: '陈默', property: '暗号', observer: '船夫')],
+          _ => [],
+        };
+      await LibraryService(db, model: model).executeChange(
+        command(
+          'mem',
+          0,
+          'rebuildMemory',
+          {},
+          target: CommandTarget.work(book),
+        ),
+      );
+    }
+    final q = AuthorRequest.fromJson({
+      'work': book,
+      'id': 'g',
+      'op': 'start',
+      'revision': db.revision,
+      'chapter': 'c101',
+      'version': 'v101',
+      'start': _plan['selection'][0],
+      'end': _plan['selection'][1],
+      'text': repeat
+          ? _old['question']
+          : memory
+          ? '仅核对林舟知道什么。'
+          : simple
+          ? '核实姓名，只据授权材料拟稿。'
+          : '核实并保留姓名，只据授权材料拟稿。',
+      'grants': repeat
+          ? ['read', 'memory', 'delegate', 'edit']
+          : memory
+          ? ['memory']
+          : simple
+          ? ['read', 'edit']
+          : ['read', 'edit', 'delegate'],
+      if (memory) 'observer': '林舟',
+    });
+    if (memory) {
+      final private = db.locateHistory(
+        q,
+        HistoryQuery('私信暗号'),
+        scope: historical(kind: HistoryKind.memory),
+      );
+      final prose = db.locateHistory(
+        q,
+        HistoryQuery('船夫'),
+        scope: historical(),
+      );
+      _check(
+        private.locations.isEmpty && prose.status == HistoryStatus.denied,
+        'private history',
+      );
+      private.close();
+      prose.close();
+    }
+    final page = db.locateHistory(
+      q,
+      repeat
+          ? HistoryQuery('陈默', subject: '陈默', property: '船夫')
+          : HistoryQuery('陈默'),
+      scope: historical(
+        kind: memory ? HistoryKind.memory : HistoryKind.prose,
+        first: repeat ? 1 : 2,
+        last: memory || repeat ? 100 : 2,
+        aliases: {},
+      ),
+    );
+    try {
+      _check(
+        page.status == HistoryStatus.ok &&
+            (repeat
+                ? page.locations.first['chapter'] == 2
+                : !page.more && page.locations.length == 1),
+        'history ticket',
+      );
+      await db.author(
+        q,
+        history: page.select(List.generate(page.locations.length, (i) => i)),
+      );
+    } finally {
+      page.close();
+    }
+    if (name == 'control') kill('control');
+  }
+
+  String get answer => repeat ? '保留姓名，说明只是听说。' : '保留姓名，写明只是听说。';
+  String opinion(String speaker) =>
+      repeat ? _old['report'][speaker == 'r1' ? 0 : 1] : _opinions[speaker]!;
+
+  Json decide(Json view) {
+    final String text = jsonEncode(view);
+    _check(!text.contains('私信暗号'), 'private material');
+    if (memory) {
+      _check(
+        !text.contains('船夫') &&
+            !text.contains('水鸟') &&
+            !view.containsKey('catalog') &&
+            view['observer'] == '林舟' &&
+            !view['canEdit'] &&
+            view['tools'].single['name'] == 'knowledge',
+        'wrong perspective',
+      );
+    }
+    if (schedule != null) return schedule!;
+    final List h = view['history'];
+    switch (stage) {
+      case 'search':
+      case 'search2':
+      case 'knowledge':
+        return {
+          'kind': 'tool',
+          'name': memory ? 'knowledge' : 'search',
+          'args': {'query': '陈默'},
+        };
+      case 'r1':
+      case 'r2':
+        _check(
+          h.isEmpty &&
+              view['tools'].isEmpty &&
+              !view['canEdit'] &&
+              !view.containsKey('catalog') &&
+              !view.containsKey('collaboration') &&
+              !text.contains(_plan['first']) &&
+              !text.contains(opinion('r1')) &&
+              !text.contains(opinion('r2')),
+          'reader saw evidence',
+        );
+        return {
+          'kind': 'report',
+          if (!repeat) 'text': opinion(stage),
+          'refs': [],
+          'counterRefs': [],
+          'gaps': [],
+          if (repeat) 'text': opinion(stage),
+        };
+      case 'ask':
+        return {'kind': 'ask', 'text': repeat ? '要保留姓名还是删去？' : '姓名是否保留？'};
+      case 'gap':
+        final Json hit = h.single['observation']['matches'].single;
+        _check(
+          memory
+              ? jsonDecode(hit['quote'])['value'] == '只听说过名字'
+              : hit['quote'] == '陈默是第2幅画的同名人物。',
+          'wrong gap evidence',
+        );
+        return {
+          'kind': 'ask',
+          'text': memory ? '可见记忆没有说明消息来源，请补充依据。' : '没有可用证词，请补充依据。',
+        };
+      case 'draft':
+        if (repeat) {
+          _check(
+            h.any((e) => e['navigationOnly'] != null),
+            'missing original search fold',
+          );
+        }
+        final uses = <Json>[];
+        Json? hit;
+        for (final e in h) {
+          final o = e['observation'];
+          for (final Json item in o?['matches'] ?? []) {
+            if (item['chapter'] == 2 &&
+                item['quote'].contains(_plan['first'])) {
+              // Ferry.team cites the last visible matching testimony.
+              if (repeat || hit == null) hit = item;
+            }
+          }
+          if (o?['report'] == null) continue;
+          final String speaker = o['run'];
+          _check(o['report']['text'] == opinion(speaker), 'speaker changed');
+          uses.add({
+            'run': speaker,
+            'adopt': speaker == 'r1',
+            'reason': speaker == 'r1'
+                ? (repeat ? '符合只听说的证词' : '符合听说的证词')
+                : '作者要求保留姓名',
+          });
+        }
+        _check(
+          hit?['version'] == 'v2' &&
+              (simple ||
+                  h.last['author'] == answer &&
+                      uses.map((u) => u['run']).join(',') == 'r2,r1'),
+          'lost evidence',
+        );
+        return {
+          'kind': 'replace',
+          'text': _plan['B'],
+          'refs': [hit!['ref']],
+          if (!simple) 'uses': uses,
+        };
+      default:
+        throw StateError('implicit callback $stage');
+    }
+  }
+
+  Future<Json> dispatch(Json view) async {
+    final wire = ContextWire.build(
+      view,
+      Breakpoints.spaced,
+      child: run != 'lead',
+    );
+    final Json stable = jsonDecode(jsonEncode(view));
+    stable['remaining']['time'] = 0;
+    final normalized = ContextWire.build(
+      stable,
+      Breakpoints.spaced,
+      child: run != 'lead',
+    );
+    _check(wire.units <= 16384, 'over limit');
+    final row = {
+      'stage': stage,
+      'run': run,
+      'units': wire.units,
+      'normalized': normalized.units,
+      'view': digest(stable),
+      'time': view['remaining']['time'],
+    };
+    file('calls').writeAsStringSync(
+      '${jsonEncode(row)}\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+    if (worker && name == 'inFlight') kill('inFlight');
+    final response = decide(view);
+    if (repeat) responses.add(response);
+    return response;
+  }
+
+  Future<void> progress(String action) async {
+    stage = action;
+    final n = trace.length;
+    final isReply = stage == 'reply';
+    final invokes = !isReply && (_arm == 'h7' || schedule == null);
+    await _advance(this, status['token'], isReply ? answer : null);
+    _check(
+      trace.length == n + (invokes ? 1 : 0),
+      'implicit dispatch at $stage',
+    );
+  }
+
+  Future<void> finish() async {
+    final actions = repeat ? _oldSteps : _steps;
+    while (true) {
+      final state = status;
+      if (state['phase'] == 'done') return;
+      if (state['phase'] == 'waiting') {
+        if (name == 'revoke') return;
+        if (repeat) {
+          repeatRanges = state['ranges'];
+          _check(
+            repeatRanges!.isNotEmpty &&
+                state['private'] == true &&
+                state['attempts'] == 9,
+            'original wait lost the fold or its private evidence',
+          );
+        }
+        await progress('reply');
+        continue;
+      }
+      _check(state['phase'] == 'ready', 'cannot resume ${state['phase']}');
+      await progress(actions[state['attempts']]);
+    }
+  }
+
+  Future<Json> control(String op) => db.author(
+    AuthorRequest.fromJson({
+      'work': book,
+      'id': 'fix',
+      'op': op,
+      'root': 'g',
+      'control': 1,
+      'revision': db.revision,
+      if (op == 'correct') ...{
+        'text': _plan['correction'],
+        'grants': <String>[],
+      },
+    }),
+  );
+
+  Future<Json> register() => db.author(
+    AuthorRequest.fromJson({
+      'work': book,
+      'id': 'reg',
+      'op': 'register',
+      'root': 'g',
+      'revision': 0,
+      'control': 1,
+      'round': 1,
+      'draft': goal['drafts'].single['id'],
+    }),
+  );
+
+  Future<Json> decideProposal(String proposal, {bool reject = false}) =>
+      LibraryService(db).executeChange(
+        command(
+          reject ? 'reject' : 'accept',
+          1,
+          reject ? 'rejectProposal' : 'acceptProposal',
+          {'proposalId': proposal},
+          target: CommandTarget.work(book),
+        ),
+      );
+
+  Future<void> crash() async {
+    await start();
+    await finish();
+    if (name.startsWith('correct')) {
+      stage = 'correct';
+      if (name == 'correctBefore') crashAt('control_results');
+      await control('correct');
+      if (name == 'correctAfter') kill('committed');
+    }
+    final reg = await register();
+    stage = 'accept';
+    if (name == 'acceptBefore') kill('before');
+    if (name == 'acceptDuring') crashAt('author_results');
+    await decideProposal(reg['proposal']);
+    if (name == 'acceptAfter') kill('committed');
+    throw StateError('missed interruption $name');
+  }
+}
