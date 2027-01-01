@@ -1,0 +1,17 @@
+--- author_run.dart
++++ author_run.dart
+@@ -122,2 +122 @@
+-        if (_pendingIds.contains(id)) throw _busy;
+-        if (_hasStep(id)) throw _requestConflict;
++        _excludeStep(id);
+@@ -175,0 +175,8 @@
++            if (_checkpoints && (op == 'add' || op == 'retry')) {
++              final String parent = j['session'] ??
++                  _one(
++                    'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
++                    [w, root],
++                  )['id'];
++              _requireLinkedParent(CheckpointRef(w, root, parent));
++            }
+@@ -271,0 +279 @@
++            if (_checkpoints && op == 'correct') _settleRetired(w, root);

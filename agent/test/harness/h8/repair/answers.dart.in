@@ -1,0 +1,372 @@
+// H8-R1. Use the same actions on both hosts. A worker can open only the
+// ephemeral fixture for this case and is never given a transport.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../support/library_commands.dart' show command;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _ref = CheckpointRef(book, 'g', 'g');
+const _answer = '别写成亲见，明确说是听说。';
+const _request = 'answer';
+const _cuts = {'event/reply', 'journal/reply', 'reply', 'link'};
+late final String _program;
+
+Future<void> _worker(String ticket, String hook) async {
+  require(_cuts.contains(hook), 'unknown hook');
+  // 'link' kills the second worker *inside* the transaction that would
+  // reconcile a previously committed but unlinked reply.
+  var armed = hook == 'link';
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    boundary: (name) {
+      if (armed && name == hook) {
+        File('cut').writeAsStringSync(name, flush: true);
+        Process.killPid(pid, ProcessSignal.sigkill);
+        throw StateError('SIGKILL failed');
+      }
+    },
+  );
+  await db.restoreCheckpoint(
+    _ref,
+    request: armed ? 'interrupted' : 'claim',
+    token: db.checkpointStatus(_ref)['token'],
+  );
+  require(!armed, 'claim cut missed');
+  final String token = db.checkpointStatus(_ref)['token'];
+  File('pending.token').writeAsStringSync(token, flush: true);
+  armed = true;
+  await db.stepCheckpoint(
+    _ref,
+    token: token,
+    request: _request,
+    reply: _answer,
+  );
+  throw StateError('reply cut missed');
+}
+
+Future<Json> _cut(Rehearsal s, String hook) async {
+  File('cut').writeAsStringSync('');
+  final worker = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    _program,
+    s.site.ticket,
+    hook,
+  ]);
+  final out = worker.stdout.transform(utf8.decoder).join();
+  final errors = worker.stderr.transform(utf8.decoder).join();
+  final exit = await worker.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      worker.kill(ProcessSignal.sigkill);
+      throw TimeoutException('reply worker timeout');
+    },
+  );
+  final diagnostics = '${await errors}${await out}';
+  final point = File('cut').readAsStringSync();
+  require(
+    exit == -9 && point == hook && diagnostics.isEmpty,
+    'wrong termination at $hook/$point ($exit) $diagnostics',
+  );
+  return {'hook': point, 'exit': exit};
+}
+
+Future<String> _try(Future<Json> Function() action) async {
+  try {
+    final result = await action();
+    return result['phase'] ?? result['op'] ?? 'ok';
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+List<String> _authors(Rehearsal s, String session) {
+  final List entries = jsonDecode(
+    s.sql.select('SELECT dialog FROM sessions WHERE work=? AND id=?', [
+      book,
+      session,
+    ]).single['dialog'],
+  );
+  return [
+    for (final item in entries)
+      if (item['author'] != null) item['author'],
+  ];
+}
+
+Json _status(Rehearsal s) {
+  final st = s.status('g');
+  final sql = s.sql;
+  return {
+    for (final k in [
+      'phase',
+      'cursor',
+      'linked',
+      'generation',
+      'owner',
+      'attempts',
+    ])
+      k: st[k],
+    'events': [for (final e in st['events']) e['kind']],
+    'answers': [
+      for (final e in st['events'])
+        if (e['kind'] == 'reply') e['data']['author'],
+    ],
+    'dialog': _authors(s, 'g'),
+    'state': sql
+        .select("SELECT state FROM sessions WHERE id='g'")
+        .single['state'],
+    'stepIds': sql.select('SELECT id FROM step_receipts WHERE id=?', [
+      _request,
+    ]).length,
+    'controlIds': sql.select(
+      'SELECT request FROM control_results WHERE request=?',
+      [_request],
+    ).length,
+    'businessIds': sql.select('SELECT id FROM receipts WHERE id=?', [
+      _request,
+    ]).length,
+    'paid': st['budget']['paid'],
+    'unknown': st['budget']['unknown'],
+  };
+}
+
+// Check the full result against a second read as well as the persisted
+// receipt. Do not emit the raw token or the non-deterministic fingerprint.
+Future<Json> _replay(Rehearsal s, String token) async {
+  Future<Json> read() => s.db.stepCheckpoint(
+    _ref,
+    token: token,
+    request: _request,
+    reply: _answer,
+  );
+  try {
+    final result = await read();
+    final again = await read();
+    final stored = s.sql.select(
+      'SELECT receipt FROM step_receipts WHERE id=?',
+      [_request],
+    ).single;
+    require(
+      digest(result) == digest(again) &&
+          digest(result) == digest(jsonDecode(stored['receipt'])),
+      'replay differs from committed result',
+    );
+    return {
+      for (final k in [
+        'request',
+        'phase',
+        'cursor',
+        'attempts',
+        'released',
+        'notExecuted',
+      ])
+        if (result.containsKey(k)) k: result[k],
+      'hasToken': result.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'blocked': e.code};
+  }
+}
+
+Future<Json> _derive(Rehearsal s, String op) async {
+  final q = s.request('g', op, {
+    'session': 'g',
+    if (op == 'add') 'text': '句子短一些。',
+  }, id: 'again');
+  final initial = await _try(() => s.send(q));
+  final record = <String, dynamic>{
+    'initial': initial,
+    'stateAfterAttempt': s.sql
+        .select("SELECT state FROM sessions WHERE id='g'")
+        .single['state'],
+    'created': s.sql.select("SELECT 1 FROM sessions WHERE id='again'").length,
+    'control': s.sql
+        .select("SELECT 1 FROM control_results WHERE request='again'")
+        .length,
+  };
+  if (initial == 'checkpoint_busy') {
+    record['recovered'] = await _try(() => s.recover('g', 'safe'));
+    record['reattempt'] = await _try(() => s.send(q));
+  }
+  final c = s.context('again');
+  final step = await s.ask('again');
+  final v = s.views.last;
+  return {
+    ...record,
+    'parent': c['parent'],
+    'grants': c['grants'],
+    'instruction': c['instruction'],
+    'goal': v['goal'],
+    'occurrences': _answer.allMatches(jsonEncode(v)).length,
+    'history': v['history'].length,
+    'step': step['phase'],
+    'attempts': s.status('again')['attempts'],
+  };
+}
+
+Future<Json> _collision(Rehearsal s, String token) async {
+  final other = s.ref('other');
+  final reg = s.request('other', 'register', {
+    'round': 1,
+    'draft': s.draft('other')['id'],
+  }, id: _request);
+  final steps = <String, dynamic>{
+    'different': await _try(
+      () => s.db.stepCheckpoint(
+        _ref,
+        token: token,
+        request: _request,
+        reply: '只写信封。',
+      ),
+    ),
+    'other': await _try(
+      () => s.db.stepCheckpoint(
+        other,
+        token: s.status('other')['token'],
+        request: _request,
+        reply: _answer,
+      ),
+    ),
+    'register': await _try(() => s.db.author(reg)),
+    'restore': await _try(
+      () => s.db.restoreCheckpoint(
+        _ref,
+        token: s.status('g')['token'],
+        request: _request,
+      ),
+    ),
+    'start': await _try(() => s.db.author(s.startRequest(_request))),
+    'save': await _try(
+      () => LibraryService(s.db).executeChange(
+        command(_request, s.db.revision, 'saveChapter', {
+          'chapterId': 'c101',
+          'body': '不应生效。',
+        }, target: CommandTarget.work(book)),
+      ),
+    ),
+    'registrations': s.sql.select('SELECT id FROM registration').length,
+  };
+  return steps;
+}
+
+Future<Json> _run(Json plan, int index) async {
+  final s = Rehearsal(plan, limit: 16384);
+  final row = <String, dynamic>{};
+  final hook = switch (index) {
+    3 || 6 || 9 => 'reply',
+    10 => 'event/reply',
+    _ => 'journal/reply',
+  };
+  seed(s, 'R07', 'floor');
+  final originalHeads = digest((await s.db.load()).work(book).currentHeads);
+  final covered = s.db.covered(book);
+  await s.waitForAuthor();
+  if (index == 13) {
+    await s.control(
+      'g',
+      'add',
+      id: 'alternate',
+      fields: {'session': 'g', 'text': '只看封条。'},
+    );
+    await s.ask('alternate');
+    await s.reply('alternate');
+    row['otherAnswer'] = _authors(s, 'alternate');
+    row['latest'] = s.sql
+        .select('SELECT id FROM sessions ORDER BY rowid DESC LIMIT 1')
+        .single['id'];
+  } else if (index == 14) {
+    await s.start('other');
+    await s.search('other', '陈默');
+    await s.step('other', actor: (v) async => s.proposal(v, plan['B']));
+    require(s.draft('other')['valid'], 'missing registration control');
+  }
+  s.db.close();
+  row['cuts'] = [await _cut(s, hook), if (index == 11) await _cut(s, 'link')];
+  final token = File('pending.token').readAsStringSync();
+  s.open();
+  try {
+    row['before'] = _status(s);
+    if (index == 11) {
+      row['interruptedReceipt'] =
+          s.db.authorResult(book, 'interrupted') != null;
+    }
+    if ([2, 5, 8, 12, 13].contains(index)) {
+      row['restore'] = await _try(() => s.recover('g', 'safe'));
+    }
+    if (index <= 6 || index == 12 || index == 13) {
+      row['branch'] = await _derive(
+        s,
+        index <= 3 || index == 13 ? 'add' : 'retry',
+      );
+    } else if (index <= 9) {
+      row['reuse'] = await _try(() => s.db.author(s.startRequest(_request)));
+      if (index != 8) row['restore'] = await _try(() => s.recover('g', 'safe'));
+    } else if (index == 10 || index == 11) {
+      row['pending'] = await _replay(s, token);
+      row['restore'] = await _try(() => s.recover('g', 'safe'));
+      row['resolved'] = await _replay(s, token);
+      if (index == 10) row['fresh'] = await _try(s.reply);
+    } else if (index == 14) {
+      row['conflicts'] = await _collision(s, token);
+      row['restore'] = await _try(() => s.recover('g', 'safe'));
+    }
+    s.restart();
+    if (index >= 7) {
+      row['replay'] = await _replay(s, token);
+      if (index == 12) {
+        row['retired'] = await _try(() => s.recover('g', 'retired'));
+      }
+    }
+    final work = (await s.db.load()).work(book);
+    final finalStatus = _status(s);
+    return {
+      ...row,
+      'final': finalStatus,
+      'automatic': s.automatic,
+      'revision': s.db.revision,
+      'calls': [for (final call in s.calls) call['session']],
+      'proposals': work.proposals.length,
+      'sameHeads': digest(work.currentHeads) == originalHeads,
+      'sameCoverage': s.db.covered(book) == covered,
+      'goals': s.db.authorView(book)['goals'].length,
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) {
+    final [ticket, hook] = args;
+    await _worker(ticket, hook);
+    return;
+  }
+  _program = Platform.script.toFilePath();
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  require(plan['correction'] == _answer, 'changed answer fixture');
+  await isolated(() async {
+    for (var sample = 0; sample < 3; sample++) {
+      for (var n = 1; n <= 14; n++) {
+        final id = 'A${n.toString().padLeft(2, '0')}';
+        try {
+          stdout.writeln(
+            jsonEncode({'id': id, 'sample': sample, ...await _run(plan, n)}),
+          );
+        } catch (_) {
+          stderr.writeln('failed $id/$sample');
+          rethrow;
+        }
+      }
+    }
+  });
+}

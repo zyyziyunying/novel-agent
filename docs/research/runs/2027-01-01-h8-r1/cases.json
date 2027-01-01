@@ -1,0 +1,34 @@
+{
+  "stage": "H8-R1",
+  "baseline": "2d787427d1b5fdaf6fce1c468b015a0d6d54878e",
+  "frozenH85": "1f899fe2037b370ea8d60093b6c9d6687c5bcf9b33affc1f1ac72a782aa0423f",
+  "formats": [8, 203],
+  "arms": ["before", "after"],
+  "samples": 3,
+  "clocks": {
+    "C01": "normal", "C02": "minusOne", "C03": "rollback",
+    "C04": "rollbackWithoutCancel", "C05": "boot", "C06": "unavailable",
+    "C07": "rollbackRevoke", "C08": "unreadableStop", "C09": "multiGoalDisable"
+  },
+  "answers": {
+    "A01": "add/unlinked", "A02": "add/restoreFirst", "A03": "add/linked",
+    "A04": "retry/unlinked", "A05": "retry/restoreFirst", "A06": "retry/linked",
+    "A07": "sameID/unlinked", "A08": "sameID/restoreFirst", "A09": "sameID/linked",
+    "A10": "beforeReplyCommit", "A11": "duringLink", "A12": "retryReplay",
+    "A13": "selectedParent", "A14": "requestConflicts"
+  },
+  "reserves": {
+    "R01": "beforeReserve/correctFirst", "R02": "beforeReserve/restoreFirst",
+    "R03": "reserve/correctFirst", "R04": "reserve/restoreFirst",
+    "R05": "sent/correctFirst", "R06": "sent/restoreFirst",
+    "R07": "releaseBeforeLink", "R08": "lastDecision", "R09": "requestConflict",
+    "R10": "damagedJournal"
+  },
+  "auditPrefixes": {"C": 6, "A": 9, "R": 6},
+  "auditFailures": ["C02","C03","C05","A01","A04","A07","R03"],
+  "required": ["monotoneExecution","noDispatchAtDeadline","controlAlwaysAvailable",
+    "oneReply","oneRequestOwner","restoreBeforeInheritance","releaseUnsentOnce",
+    "retainUnknown","noImplicitDispatch","noImplicitWrite","noRegrant"],
+  "regression": {"priorArchives":18,"priorChecksums":241,"h83":96,"h84":195,
+    "h85":816,"longComplete":[12,24,24],"inputMaxPct":105,"buildP95Us":10000}
+}

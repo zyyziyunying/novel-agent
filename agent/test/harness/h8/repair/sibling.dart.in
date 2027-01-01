@@ -1,0 +1,108 @@
+// Additional clock/answer interaction outside C01-C09. The interruption is
+// injected after a committed journal write. This is not a SIGKILL sample.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+class _Cut implements Exception {}
+
+Future<String> _attempt(Future<Json> Function() act) async {
+  try {
+    final result = await act();
+    return result['phase'] ?? result['op'];
+  } on LibraryFailure catch (error) {
+    return error.code;
+  }
+}
+
+Future<Json> probe(Rehearsal s) async {
+  seed(s, 'R07', 'floor');
+  await s.start('g');
+  await s.ask('g');
+  await s.control(
+    'g',
+    'add',
+    id: 'b',
+    fields: {'session': 'g', 'text': '补充说明。'},
+  );
+  s.db.close();
+  s.db = s.site.open(
+    ticks: s.ticks,
+    boot: () => s.boot,
+    onOpen: (d) => s.sql = d,
+    boundary: (k) {
+      if (k == 'journal/reply') throw _Cut();
+    },
+  );
+  await s.recover();
+  s.now = 180999;
+  try {
+    await s.reply('g');
+    throw StateError('missed reply cut');
+  } on _Cut {
+    final Json state = s.status('g');
+    require(
+      state['events'].last['kind'] == 'reply' &&
+          state['cursor'] == state['linked'] + 1,
+      'reply not committed ahead of pointer',
+    );
+  }
+  final prior = s.status('g');
+  s.now = 1001;
+  s.restart();
+  final audit = s.status('b');
+  final control = await _attempt(
+    () => s.control('g', 'cancel', fields: {'session': 'b'}),
+  );
+  final stop = s.sql
+      .select("SELECT at FROM clock_stops WHERE session='b'")
+      .single['at'];
+  final floor = s.sql
+      .select("SELECT at FROM goal_clocks WHERE goal='g'")
+      .single['at'];
+  s.now = 181000;
+  s.restart();
+  final recheck = s.status('g');
+  final recover = await _attempt(s.recover);
+  final step = recover == 'ready' ? await _attempt(() => s.ask('g')) : null;
+  return {
+    'cut': 'journal/reply',
+    'method': 'exception',
+    'cursor': prior['cursor'],
+    'linked': prior['linked'],
+    'replyAt': prior['events'].last['at'],
+    'before': prior['totals'],
+    'auditAt': audit['asOf'],
+    'audit': audit['totals'],
+    'control': control,
+    'stop': stop,
+    'floor': floor,
+    'afterAt': recheck['asOf'],
+    'after': recheck['totals'],
+    'recover': recover,
+    'step': step,
+    'calls': s.views.length,
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+  };
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    final s = Rehearsal(plan, limit: 16384);
+    try {
+      stdout.writeln(jsonEncode(await probe(s)));
+    } finally {
+      s.db.close();
+    }
+  });
+}

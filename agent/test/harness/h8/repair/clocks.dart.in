@@ -1,0 +1,160 @@
+// Run the same author controls on the original and repaired format-8 host.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+Future<String> attempt(Future<Json> Function() act) async {
+  try {
+    final result = await act();
+    return result['phase'] ?? result['op'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+int floor(Rehearsal s, String root) => s.sql.select(
+  'SELECT at FROM goal_clocks WHERE work=? AND goal=?',
+  [book, root],
+).single['at'];
+
+Json closure(Rehearsal s, String root) {
+  final row = s.sql
+      .select(
+        '''SELECT s.state,t.at FROM sessions s LEFT JOIN clock_stops t
+        ON t.work=s.work AND t.goal=s.goal AND t.session=s.id
+        WHERE s.work=? AND s.goal=? AND s.id=?''',
+        [book, root, root],
+      )
+      .single;
+  return {'state': row['state'], 'stop': row['at'], 'floor': floor(s, root)};
+}
+
+Future<Json> measure(Rehearsal s, String mode) async {
+  seed(s, 'R07', 'floor');
+  await s.start('g');
+  // On the second goal the final event is at 1000, with no later claim.
+  // This separates boot identity from regression, and per-goal from lab time.
+  final companion = mode == 'multiGoalDisable' || mode == 'boot';
+  if (companion) await s.start('h');
+  s.now += 179999;
+  s.restart();
+  await s.recover();
+  final prior = s.status('g');
+  final record = <String, dynamic>{
+    'mode': mode,
+    'initial': prior['events'].last['at'],
+    'claimedAt': prior['asOf'],
+    'clockFloor': floor(s, 'g'),
+    'prior': prior['totals'],
+    'generation': prior['generation'],
+  };
+  if (['minusOne', 'rollbackRevoke', 'multiGoalDisable'].contains(mode)) {
+    s.now--;
+  }
+  if (['rollback', 'rollbackWithoutCancel', 'boot'].contains(mode)) {
+    s.now = 1000;
+  }
+  if (mode == 'boot') s.boot = 'different';
+  if (mode == 'unavailable' || mode == 'unreadableStop') s.readable = false;
+  s.restart();
+  final current = s.status('g');
+  record.addAll({
+    'sameBoot': s.boot == 'test-boot',
+    'asOf': current['asOf'],
+    'audit': current['totals'],
+    'owner': current['owner'],
+    'blocked': current['blocked'],
+  });
+  Future<String> correct() => attempt(
+    () => s.control(
+      'g',
+      'correct',
+      id: 'new',
+      fields: {'text': '仅核实，缺证追问。', 'grants': <String>[]},
+    ),
+  );
+  Future<String> cancel(String root) =>
+      attempt(() => s.control(root, 'cancel', fields: {'session': root}));
+  switch (mode) {
+    case 'rollbackWithoutCancel':
+      record['control'] = await correct();
+    case 'rollbackRevoke':
+      record['control'] = await attempt(() => s.control('g', 'revoke'));
+    case 'unreadableStop':
+      record['control'] = await attempt(() => s.control('g', 'stop'));
+    case 'multiGoalDisable':
+      final q = AuthorRequest.fromJson({
+        'id': 'disable',
+        'op': 'disable',
+        'epoch': 0,
+        'revision': s.db.revision,
+        'work': book,
+      });
+      record['control'] = await attempt(() => s.db.author(q));
+    default:
+      record['control'] = await cancel('g');
+      if (mode == 'boot') record['secondControl'] = await cancel('h');
+  }
+  record['closure'] = closure(s, 'g');
+  if (companion) record['secondClosure'] = closure(s, 'h');
+  s.now = 180999;
+  s.boot = 'test-boot';
+  s.readable = true;
+  s.restart();
+  record['restoredClock'] = s.status('g')['totals'];
+  final correction = await correct();
+  record['correction'] = correction;
+  s.now++;
+  if (correction == 'correct') {
+    record['step'] = await attempt(() => s.ask('new'));
+    record['frames'] = s.status('new')['frames'];
+  }
+  s.restart();
+  final finalStatus = s.status('g');
+  final view = s.db.authorView(book);
+  record.addAll({
+    'after': finalStatus['totals'],
+    'finalClosure': closure(s, 'g'),
+    'goal': s.goal('g')['state'],
+    'enabled': view['enabled'],
+    'epoch': view['epoch'],
+    'newReceipt': s.db.authorResult(book, 'new') != null,
+    'calls': s.views.length,
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+    'drafts': s.sql.select('SELECT id FROM manuscripts').length,
+  });
+  return record;
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) throw const FormatException('offline only');
+  Json load(String name) => jsonDecode(
+    File('docs/research/runs/$name/cases.json').readAsStringSync(),
+  );
+  final plan = load('2026-12-31-h83'), policy = load('2027-01-01-h8-r1');
+  final Json tests = policy['clocks'];
+  await isolated(() async {
+    for (int sample = 0; sample < policy['samples']; sample++) {
+      for (final c in tests.entries) {
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          final row = await measure(s, c.value);
+          require(
+            s.automatic == 0 && s.calls.length == s.views.length,
+            'unexpected dispatch',
+          );
+          stdout.writeln(jsonEncode({'id': c.key, 'sample': sample, ...row}));
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}

@@ -1,0 +1,7 @@
+--- checkpoint_session.dart
++++ checkpoint_session.dart
+@@ -170,0 +171,2 @@
++      if (r.hold?['sent'] == false) throw _busy;
++      _closeMissingEvent(b);
+@@ -486,0 +489 @@
++        _closeMissingEvent(b);

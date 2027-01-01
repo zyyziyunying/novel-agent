@@ -1,0 +1,20 @@
+--- continuation.dart
++++ continuation.dart
+@@ -291 +291,3 @@
+-    return _json(row['receipt']);
++    final result = _json(row['receipt']);
++    if (result.containsKey('pending')) throw _busy;
++    return result;
+@@ -304,11 +306 @@
+-      _db.execute('INSERT OR IGNORE INTO step_receipts VALUES(?,?,?)', [
+-        data['request'],
+-        data['fp'],
+-        '',
+-      ]);
+-      if (_db.select(
+-        'SELECT 1 FROM step_receipts WHERE id=? AND fingerprint=?',
+-        [data['request'], data['fp']],
+-      ).isEmpty) {
+-        throw _requestConflict;
+-      }
++      _bindStep(b, data);

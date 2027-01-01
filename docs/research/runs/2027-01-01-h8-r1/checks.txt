@@ -1,0 +1,39 @@
+2027-01-01 H8-R1 结项前补充修复。仅离线技术验证，待作者确认。
+起点 2d787427d1b5fdaf6fce1c468b015a0d6d54878e。macOS arm64，Dart 3.13.7，Python 3.14.6。
+题面先登记，cases.json SHA-256 为 11a855a4942007b93cf80f0c978a49abe3e9ecda4797bf2d220267885af236ec。
+上轮 H8.5 清单 SHA-256 为 1f899fe2037b370ea8d60093b6c9d6687c5bcf9b33affc1f1ac72a782aa0423f。
+仅运行临时新库和模拟决定。无真实模型请求、计数、预热、重投或费用。未迁移、升版、提交或重新开展结项审核。
+
+对照
+audit-clock、audit-reply、audit-order 来自原结项审核的 18、27、18 行 JSON 观察，逐行相同。
+before 与 after 使用同题、同断点。12 份对照与旁证、14 份回归输出与运行结果逐字节相同。
+原审核子集 63 次在修复前逐字段匹配。每侧含 45 次 SIGKILL。原失败 C02、C03、C05、A01、A04、A07、R03 各三次，修复后为零。
+C01–C09  每侧 27 次，越限模拟派发 9 → 0。多目标停用独立封账。
+A01–A14  每侧 42 次，45 次 SIGKILL。丢回答 6 → 0，双占 6 → 0，错误登记 3 → 0。
+R01–R10  每侧 30 次，33 次 SIGKILL。释放回执 3 → 15，已发未知 6 → 6。最后名额核回 31 后显式用至 32，再请求被拒。
+修复后 99/99 符合预期。自动派发 0，正文修订变化 0。应拒绝、未知和已过期按相应断言核验。
+单列每侧 7 条旁证。sibling 在提交后注入异常。history 和 edges 共 6 次 SIGKILL。旧回答仅历史回执，不获新权。子任务未发遗留 3 → 0。
+R1 同步异常 23 + 39 + 37，前后互换、缺失、重复、退出码和旁证异常 26，共 125 组均拒绝。
+
+原范围回归
+H7.1–H7.5、H7 fixed-01/free-01/free-02 计划与结果、cache-free-02 计划与结果、H8.1–H8.5 共 18 份清单 241 个摘要、18 个原核验入口全部通过。
+H8.2 异常 32，H8.3 异常 61，H8.4 异常 114，H8.5 异常 64 + 144，均被拒绝。
+独立重跑 G01–G12 共 816 条，按原 H8.5 完整报文及原门槛复算。含 H8.3 的 96 条及 H8.4 的 195 条。
+H7、H8 三档完成分别为 4/10/16 和 12/24/24，每档 24 题。热构造最大组 P95 分别为 7347 和 1090 微秒。12 条停止保留。80 轮新增最高 853093。
+同题事务与中断 72 对，63 对可比，最大输入增幅 2.553%。两侧各 48 次共同强杀，39 完成、6 未知、3 更正失效。
+两侧重开 P95 分别为 114.226、98.128 ms。H8.4 的 22 个强杀点各三次为 51 完成、12 未知、3 更正失效，重开 P95 为 108.441 ms。
+真实进程等待 10202672 微秒，双进程独占通过。重开耗时受同机并行测试影响，仅报告观察。
+同库贯穿 15 条，42 稿，255 次模拟决定，无自动派发。重复搜索仍以 noProgress 终止。停用检查保留 11380 个未知单位。
+
+执行记录
+python3 -B docs/research/runs/2027-01-01-h8-r1/verify.py --detail   PASS  前后对照、原审核、旁证和 816 条完整复算
+python3 -B docs/research/runs/2027-01-01-h8-r1/check_tampering.py   PASS  125 组异常
+python3 -B agent/tool/h8r1.py analyze                               PASS  15 个临时装配包
+dart format --output=none --set-exit-if-changed                     PASS  本次 8 个 Dart 源文件或模板
+dart analyze                                                        PASS  全仓无问题
+dart run tool/version.dart --check                                  PASS  0.3.0，4 个 pubspec
+python3 -B -m unittest discover -s tool/s5                          PASS  43 项。首次 SDK 缓存受限，获准后重跑通过
+dart test agent/test/harness/h8/repair_test.dart -j 1 -r expanded    PASS  5 项，00:19
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  PASS  1119 项，10:45，含新增 5 项
+git diff --check                                                    PASS  未跟踪源码与工件另核对行尾、行数与本地路径
+8 份变更文档，749 个本地链接、153 个锚点均通过。H8-R1 清单覆盖题面、记录、复算、检查、隔离入口与测试共 56 项。

@@ -1,0 +1,409 @@
+// R01–R10. Both versions run the same process cuts, commands and observations.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart' show book, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+
+const _old = CheckpointRef(book, 'g', 'g');
+const _new = CheckpointRef(book, 'g', 'fix');
+const _correction = '请只核对已授权材料。';
+const _boot = 'test-boot';
+const _tail = CheckpointRef(book, 'g', 'group30');
+const _prefix = '请补充。';
+
+AuthorRequest _change(String id, int control) => AuthorRequest.fromJson({
+  'id': id,
+  'root': 'g',
+  'work': book,
+  'op': 'correct',
+  'control': control,
+  'revision': 0,
+  'text': _correction,
+  'grants': <String>[],
+});
+
+Future<String> _try(Future<Json> Function() f) async {
+  try {
+    final value = await f();
+    return value['phase'] ?? value['op'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+// R07 dies a second time after the release commit. R08 consumes 31 real
+// synthetic decisions before the last reservation. R09 interrupts the
+// unlinked reserve to test the cross-command request namespace.
+Future<void> _worker(String ticket, String point) async {
+  final site = AuthorSite.fromTicket(ticket);
+  final root = '.local/${site.token}';
+  final Json plan = jsonDecode(File('book.json').readAsStringSync());
+  int now = 1000;
+  late Database sql;
+  final String hook = switch (point) {
+    'second' => 'journal/release',
+    'last' => 'reserve',
+    'collision' => 'journal/reserve',
+    _ => throw const FormatException('unexpected worker'),
+  };
+  int count = 0;
+  final db = site.open(
+    ticks: () => now,
+    boot: () => _boot,
+    onOpen: (d) => sql = d,
+    fixture: (v) async {
+      File(
+        '$root/dispatch.log',
+      ).writeAsStringSync('ask\n', mode: FileMode.append, flush: true);
+      now += 5;
+      count++;
+      return {'kind': 'ask', 'text': _prefix};
+    },
+    boundary: (event) {
+      if (event != hook || point == 'last' && count != 31) return;
+      File('$root/cut').writeAsStringSync(
+        jsonEncode({'stage': point, 'hook': hook}),
+        flush: true,
+      );
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('SIGKILL failed');
+    },
+  );
+  try {
+    if (point == 'second') {
+      await db.restoreCheckpoint(
+        _old,
+        token: db.checkpointStatus(_old)['token'],
+        request: 'interrupted',
+      );
+      throw StateError('release commit not observed');
+    }
+    seedBook(sql, 101);
+    setBody(sql, 101, plan['original']);
+    await db.author(
+      AuthorRequest.fromJson({
+        'work': book,
+        'op': 'start',
+        'id': 'g',
+        'revision': 0,
+        'chapter': 'c101',
+        'version': 'v101',
+        'start': plan['selection'][0],
+        'end': plan['selection'][1],
+        'text': _correction,
+        'grants': <String>[],
+      }),
+    );
+    var ref = _old;
+    for (var i = 0; i < 32; i++) {
+      if (i > 0 && i % 10 == 0) {
+        final id = 'group$i';
+        await db.author(_change(id, i ~/ 10));
+        ref = CheckpointRef(book, 'g', id);
+      }
+      await db.stepCheckpoint(
+        ref,
+        token: db.checkpointStatus(ref)['token'],
+        request: point == 'collision' ? 'slot' : 'ask$i',
+      );
+      await db.stepCheckpoint(
+        ref,
+        token: db.checkpointStatus(ref)['token'],
+        reply: '继续。',
+        request: 'reply$i',
+      );
+    }
+    throw StateError('missing interruption');
+  } finally {
+    db.close();
+  }
+}
+
+Future<Json> _interrupt(AuthorSite site, String program, String point) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    program,
+    site.ticket,
+    point,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final output = child.stdout.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 90),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('worker timeout $point');
+    },
+  );
+  final message = '${await errors}${await output}';
+  require(code == -9 && message.isEmpty, 'worker $point failed $code $message');
+  final Json cut = jsonDecode(
+    File('.local/${site.token}/cut').readAsStringSync(),
+  );
+  return {'exit': code, ...cut};
+}
+
+Json _summary(Json state) => {
+  for (final k in [
+    'cursor',
+    'linked',
+    'generation',
+    'attempts',
+    'phase',
+    'owner',
+    'blocked',
+    'totals',
+  ])
+    if (state.containsKey(k)) k: state[k],
+  'events': [for (final e in state['events']) e['kind']],
+  'charges': [
+    for (final e in state['events'])
+      if (e['kind'] == 'reserve') e['data']['charge'],
+  ],
+};
+
+Database _journal(Database sql, CheckpointRef ref) {
+  final ticket = sql.select('SELECT ticket FROM sessions WHERE id=?', [
+    ref.session,
+  ]).single['ticket'];
+  final run = RunFile.fromTicket(ticket);
+  final db = sqlite3.open(
+    '.local/${run.token}/events.sqlite',
+    mode: OpenMode.readWrite,
+  );
+  require(db.userVersion == 203, 'journal format');
+  return db;
+}
+
+Future<Json> _probe(int n, String script, String original) async {
+  final site = AuthorSite.create(checkpoints: true);
+  final ref = n == 8 ? _tail : _old;
+  final bool first = n == 2 || n == 4 || n == 6;
+  final point = switch (n) {
+    1 || 2 => 'beforeReserve',
+    5 || 6 => 'sent',
+    8 => 'last',
+    9 => 'collision',
+    _ => 'reserve',
+  };
+  final cuts = [
+    await _interrupt(site, n == 8 || n == 9 ? script : original, point),
+    if (n == 7) await _interrupt(site, script, 'second'),
+  ];
+  final traces = File('.local/${site.token}/dispatch.log');
+  final record = <String, dynamic>{
+    'cuts': cuts,
+    'recoverFirst': first,
+    'priorCalls': traces.existsSync() ? traces.readAsLinesSync() : <String>[],
+  };
+  int calls = 0, automatic = 0;
+  var allowed = false;
+  late Database sql;
+  SqliteLibrary open() => site.open(
+    ticks: () => n == 8 ? 1155 : 1000,
+    boot: () => _boot,
+    onOpen: (d) => sql = d,
+    fixture: (v) async {
+      if (!allowed) {
+        automatic++;
+        throw StateError('unsolicited dispatch');
+      }
+      allowed = false;
+      require(
+        v['goal'] == _correction && v['history'].isEmpty && !v['canEdit'],
+        'stale branch dispatched',
+      );
+      calls++;
+      return {'kind': 'ask', 'text': '请确认新版。'};
+    },
+  );
+  var db = open();
+  Json state(CheckpointRef key) => db.checkpointStatus(key);
+  Future<String> claim(CheckpointRef key, String id) => _try(
+    () => db.restoreCheckpoint(key, token: state(key)['token'], request: id),
+  );
+  Future<String> step(String id) async {
+    final String token = state(_new)['token'];
+    allowed = true;
+    try {
+      return await _try(
+        () => db.stepCheckpoint(_new, token: token, request: id),
+      );
+    } finally {
+      allowed = false;
+    }
+  }
+
+  String receipt(String id) {
+    final row = sql.select('SELECT receipt FROM step_receipts WHERE id=?', [
+      id,
+    ]).firstOrNull;
+    if (row == null) return 'absent';
+    if (row['receipt'] == '') return 'pending';
+    final Json value = jsonDecode(row['receipt']);
+    if (value.containsKey('pending')) return 'claimed';
+    require(value['request'] == id, 'receipt mismatched');
+    return value['released'] ? 'released' : 'settled';
+  }
+
+  void reopen() {
+    db.close();
+    db = open();
+  }
+
+  try {
+    require(sql.userVersion == 8, 'fixture version');
+    final start = state(ref);
+    record['before'] = _summary(start);
+    if (n == 8) {
+      record['settled'] = [
+        for (final id in ['g', 'group10', 'group20', 'group30'])
+          for (final frame in state(CheckpointRef(book, 'g', id))['frames'])
+            [frame['inner'], frame['output'], frame['status']],
+      ];
+    }
+    String? request;
+    late final String priorToken;
+    if (n > 2) {
+      final journal = _journal(sql, ref);
+      try {
+        final row = journal
+            .select('SELECT body FROM events ORDER BY seq DESC')
+            .firstWhere((r) => jsonDecode(r['body'])['kind'] == 'reserve');
+        final Json event = jsonDecode(row['body']);
+        request = event['data']['request'] as String;
+        // Each worker starts at generation zero. Only this already committed
+        // step can be replayed with its original token after the correction.
+        priorToken = digest([
+          [book, 'g', ref.session],
+          0,
+          event['seq'] - 1,
+          event['previous'],
+        ]);
+        record['receiptBefore'] = receipt(request);
+        if (n == 10) {
+          journal.execute("UPDATE head SET hash='broken' WHERE id=1");
+          require(journal.updatedRows == 1, 'missing damaged head');
+        }
+      } finally {
+        journal.dispose();
+      }
+    }
+    final control = n == 8 ? 4 : 1;
+    if (n == 10) {
+      reopen();
+      record['restore'] = await _try(
+        () => db.restoreCheckpoint(ref, token: start['token'], request: 'old'),
+      );
+      record['change'] = await _try(() => db.author(_change('fix', control)));
+      final journal = _journal(sql, ref);
+      try {
+        record['damaged'] =
+            journal.select('SELECT hash FROM head').single['hash'] == 'broken';
+        record['rawAfter'] = [
+          for (final r in journal.select(
+            'SELECT body FROM events ORDER BY seq',
+          ))
+            jsonDecode(r['body'])['kind'],
+        ];
+        final Json snapshot = jsonDecode(
+          journal.select('SELECT body FROM snapshot').single['body'],
+        );
+        record['holdAfter'] = snapshot['hold']['charge'];
+      } finally {
+        journal.dispose();
+      }
+    } else {
+      if (first) record['priorRestore'] = await claim(ref, 'prior');
+      if (n == 9) {
+        require(request == 'slot', 'unexpected command id');
+        record['collision'] = await _try(
+          () => db.author(_change('slot', control)),
+        );
+        record['targetAfterCollision'] = db
+            .authorView(book)['goals']
+            .single['target'];
+      }
+      final q = _change('fix', control);
+      record['change'] = await _try(() => db.author(q));
+      if (record['change'] == 'correct') {
+        record['afterCorrect'] = state(_new)['totals'];
+        record['freshOwner'] = state(_new)['owner'];
+        if (!first) record['oldRestore'] = await claim(ref, 'old');
+        record['step'] = await step('test1');
+        reopen();
+        record['repeat'] = await _try(() => db.author(q));
+        record['oldReopen'] = await claim(ref, 'old2');
+        record['freshRestore'] = await claim(_new, 'new');
+        if (record['step'] != 'waiting') record['retry'] = await step('test2');
+        record['new'] = _summary(state(_new));
+        if (n == 8) {
+          record['overflow'] = await _try(() => db.author(_change('more', 5)));
+        }
+      }
+      record['old'] = _summary(state(ref));
+    }
+    if (request != null) {
+      record['receiptAfter'] = receipt(request);
+      if (record['receiptAfter'] == 'released') {
+        final replay = await db.stepCheckpoint(
+          ref,
+          token: priorToken,
+          request: request,
+        );
+        record['replay'] = {
+          'released': replay['released'],
+          'owner': state(ref)['owner'],
+          'cursor': state(ref)['cursor'],
+          'reserved': state(ref)['totals']['reserved'],
+        };
+      }
+    }
+    record['oldState'] = sql.select('SELECT state FROM sessions WHERE id=?', [
+      ref.session,
+    ]).single['state'];
+    record['steps'] = sql.select('SELECT id FROM step_receipts').length;
+    record['target'] = db.authorView(book)['goals'].single['target'];
+    record['calls'] = calls;
+    record['automatic'] = automatic;
+    record['revision'] = db.revision;
+    record['drafts'] = sql.select('SELECT id FROM manuscripts').length;
+    return record;
+  } finally {
+    db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2) return _worker(args.first, args.last);
+  final worker = args.single;
+  final script = Platform.script.toFilePath();
+  const base = 'docs/research/runs/2026-12-31-';
+  final plan = File('${base}h83/cases.json').readAsStringSync();
+  final matrix = File('${base}h84/cases.json').readAsStringSync();
+  await isolated(() async {
+    File('book.json').writeAsStringSync(plan);
+    File('matrix.json').writeAsStringSync(matrix);
+    for (var sample = 0; sample < 3; sample++) {
+      for (var n = 1; n <= 10; n++) {
+        final id = 'R${n.toString().padLeft(2, '0')}';
+        try {
+          final trace = await _probe(n, script, worker);
+          stdout.writeln(jsonEncode({'id': id, 'sample': sample, ...trace}));
+        } catch (_) {
+          stderr.writeln('$id sample $sample');
+          rethrow;
+        }
+      }
+    }
+  });
+}

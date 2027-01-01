@@ -1,0 +1,175 @@
+// Extra cross-command checks, outside the 33 x 3 comparison. The child
+// process dies on the reader's reserve, before its transport can run.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _ref = CheckpointRef(book, 'g', 'g');
+
+Future<void> _worker(String ticket, String hook) async {
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    windowLimit: 16384,
+    boundary: (event) {
+      if (event != hook) return;
+      File('edge.cut').writeAsStringSync(event, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('SIGKILL failed');
+    },
+    fixture: (_) async => throw StateError('reader dispatched'),
+  );
+  await db.restoreCheckpoint(
+    _ref,
+    token: db.checkpointStatus(_ref)['token'],
+    request: 'claim',
+  );
+  final String token = db.checkpointStatus(_ref)['token'];
+  File('edge.token').writeAsStringSync(token, flush: true);
+  await db.stepCheckpoint(_ref, run: 'r1', token: token, request: 'reader');
+  throw StateError('missed reader cut');
+}
+
+Future<Json> _cut(Rehearsal s, String hook) async {
+  File('edge.cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    s.site.ticket,
+    hook,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final output = child.stdout.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('reader cut timeout');
+    },
+  );
+  final message = '${await errors}${await output}';
+  final point = File('edge.cut').readAsStringSync();
+  require(
+    code == -9 && point == hook && message.isEmpty,
+    'reader cut $hook/$point $code $message',
+  );
+  return {'hook': point, 'exit': code};
+}
+
+Future<String> _try(Future<Json> Function() action) async {
+  try {
+    final value = await action();
+    if (value['notExecuted'] == true) return 'notExecuted';
+    if (value['released'] == true) return 'released';
+    return value['phase'] ?? value['op'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+Json _status(Rehearsal s) {
+  final st = s.status('g');
+  return {
+    'events': [for (final e in st['events']) e['kind']],
+    'linked': st['linked'],
+    'generation': st['generation'],
+    'owner': st['owner'],
+    'child': st['jobs']['r1'],
+    'reserved': st['totals']['reserved'],
+    'requests': st['totals']['requests'],
+    'state': s.sql
+        .select("SELECT state FROM sessions WHERE id='g'")
+        .single['state'],
+    'recorded': s.db.authorResult(book, 'branch') != null,
+  };
+}
+
+Future<Json> _probe(Json plan, int n) async {
+  final s = Rehearsal(plan, limit: 16384);
+  final op = n == 1
+      ? 'retry'
+      : n == 2
+      ? 'add'
+      : 'cancelChild';
+  final hook = switch (n) {
+    3 => 'event/reserve',
+    4 => 'journal/reserve',
+    _ => 'reserve',
+  };
+  seed(s, 'R07', 'floor');
+  await s.start('g', grants: ['read', 'edit', 'delegate']);
+  await s.step(
+    'g',
+    schedule: spawn('reader', blind: true)..['args']['until'] = 101,
+  );
+  require(s.status('g')['jobs']['r1'] == 'ready', 'no reader');
+  final q = s.request('g', op, {
+    'session': 'g',
+    if (op == 'add') 'text': '句子短一些。',
+    if (op == 'cancelChild') 'run': 'r1',
+  }, id: 'branch');
+  s.db.close();
+  final cut = await _cut(s, hook);
+  final token = File('edge.token').readAsStringSync();
+  s.open();
+  try {
+    final row = <String, dynamic>{
+      'id': 'E0$n',
+      'op': op,
+      'cut': cut,
+      'before': _status(s),
+      'attempt': await _try(() => s.send(q)),
+      'after': _status(s),
+    };
+    if (row['attempt'] != op) {
+      row['restore'] = await _try(() => s.recover('g', 'safe'));
+      row['retry'] = await _try(() => s.send(q));
+    }
+    if (op == 'cancelChild') {
+      row['correct'] = await _try(
+        () => s.control(
+          'g',
+          'correct',
+          id: 'fix',
+          fields: {'text': plan['correction'], 'grants': <String>[]},
+        ),
+      );
+    }
+    row['step'] = await _try(
+      () => s.ask(op == 'cancelChild' ? 'fix' : 'branch'),
+    );
+    s.restart();
+    row['replay'] = await _try(
+      () =>
+          s.db.stepCheckpoint(_ref, token: token, request: 'reader', run: 'r1'),
+    );
+    row['final'] = _status(s);
+    row['calls'] = s.calls;
+    row['automatic'] = s.automatic;
+    row['revision'] = s.db.revision;
+    row['target'] = s.goal('g')['target'];
+    return row;
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) return _worker(args.first, args.last);
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (var i = 1; i <= 5; i++) {
+      stdout.writeln(jsonEncode(await _probe(plan, i)));
+    }
+  });
+}

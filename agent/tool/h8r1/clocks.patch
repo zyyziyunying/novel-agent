@@ -1,0 +1,114 @@
+--- continuation.dart
++++ continuation.dart
+@@ -157,4 +157,9 @@
+-    final floor = _db.select(
+-      'SELECT boot,at FROM goal_clocks WHERE work=? AND goal=?',
+-      [work, goal],
+-    ).firstOrNull;
++    final floor = _db
++        .select(
++          '''SELECT c.boot,c.at FROM goal_clocks c
++      WHERE c.work=? AND c.goal=? AND NOT EXISTS(
++        SELECT 1 FROM clock_stops t
++        WHERE t.work=c.work AND t.goal=c.goal AND t.at<0)''',
++          [work, goal],
++        )
++        .firstOrNull;
+@@ -166,2 +171,4 @@
+-  void _advanceClock(String work, String goal) {
+-    final now = _now();
++  void _advanceClock(String work, String goal) =>
++      _recordClock(work, goal, _bootIdentity(), _now());
++
++  void _recordClock(String work, String goal, String boot, int now) {
+@@ -172 +179 @@
+-      [work, goal, _bootIdentity(), now],
++      [work, goal, boot, now],
+@@ -177,2 +184,32 @@
+-  // Freeze the final unjournalled interval in the author's own transaction.
+-  // Losing the clock must not prevent revocation or refund elapsed time.
++  // Cancellation must succeed even when a reboot, an unreadable clock or
++  // a damaged event chain prevents us from proving the end of the interval.
++  // A negative stop seals this goal across reopen, without touching others.
++  int _closingTick(String work, String goal) {
++    try {
++      final boot = _bootIdentity();
++      final now = _now();
++      _clockFloor(work, goal, boot, now);
++      // A sibling may have an event committed ahead of the work cursor.
++      for (final row in _db.select(
++        'SELECT id FROM sessions WHERE work=? AND goal=?',
++        [work, goal],
++      )) {
++        final b = _branch(CheckpointRef(work, goal, row['id']));
++        try {
++          if (b.replay.state['binding']['boot'] != boot ||
++              b.replay.time > now) {
++            throw _expired;
++          }
++        } finally {
++          b.journal.close();
++        }
++      }
++      _recordClock(work, goal, boot, now);
++      return now;
++    } on LibraryFailure {
++      return -1;
++    }
++  }
++
++  // Disabling the lab may end sessions across multiple works. Freeze each
++  // interval inside the same transaction as the author control.
+@@ -183 +220,2 @@
+-      WHERE s.work=? AND s.state IN ('cancelled','superseded') AND t.at IS NULL''',
++      WHERE (s.work=? OR (SELECT enabled FROM lab)=0)
++      AND s.state IN ('cancelled','superseded') AND t.at IS NULL''',
+@@ -186,7 +224 @@
+-    if (ended.isEmpty) return;
+-    int now;
+-    try {
+-      now = _now();
+-    } on LibraryFailure {
+-      now = -1;
+-    }
++    final stops = <(String, String), int>{};
+@@ -193,0 +226 @@
++      final ref = CheckpointRef(row['work'], row['goal'], row['id']);
+@@ -195,2 +228,2 @@
+-        ...row.values,
+-        now,
++        ...ref._args,
++        stops[(ref.work, ref.goal)] ??= _closingTick(ref.work, ref.goal),
+@@ -211,0 +245,12 @@
++    // The journal's last event can precede an explicit recovery claim.
++    // A status read on a regressed clock must not display refunded time.
++    if (!strict) {
++      final int? floor = _db.select(
++        'SELECT at FROM goal_clocks WHERE work=? AND goal=?',
++        [b.ref.work, b.ref.goal],
++      ).firstOrNull?['at'];
++      if (floor != null && (asOf == null || asOf < floor)) asOf = floor;
++    }
++    // Calculate open intervals only after all sibling event times are known.
++    int known = asOf ?? 0;
++    final open = <(String, int)>[];
+@@ -228,0 +274 @@
++        known = max(known, r.time);
+@@ -234,4 +280,9 @@
+-          final int end = row['at'] ?? asOf ?? r.time;
+-          final elapsed = end < 0 ? _activeMs : max(0, end - r.time);
+-          out[r.phase == 'waiting' && r.hold == null ? 'waitMs' : 'activeMs'] +=
+-              elapsed;
++          final key = r.phase == 'waiting' && r.hold == null
++              ? 'waitMs'
++              : 'activeMs';
++          final int? end = row['at'];
++          if (end == null) {
++            open.add((key, r.time));
++          } else {
++            out[key] += end < 0 ? _activeMs : max(0, end - r.time);
++          }
+@@ -243,0 +295,3 @@
++    for (final (key, at) in open) {
++      out[key] += known - at;
++    }

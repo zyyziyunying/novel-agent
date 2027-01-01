@@ -1,0 +1,6 @@
+--- checkpoint_step.dart
++++ checkpoint_step.dart
+@@ -67,0 +68,3 @@
++    if (kind == 'reply' || kind == 'reserve') {
++      _reserveStepId(b, kind, data);
++    }

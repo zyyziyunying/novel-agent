@@ -1,0 +1,11 @@
+--- sqlite_changes.dart
++++ sqlite_changes.dart
+@@ -69,4 +69,4 @@
+-  void _receipt(String id, BoundReceipt r) => _db.execute(
+-    'INSERT INTO receipts VALUES(?,?)',
+-    [id, jsonEncode(r.toJson())],
+-  );
++  void _receipt(String id, BoundReceipt r) {
++    _excludeStep(id);
++    _db.execute('INSERT INTO receipts VALUES(?,?)', [id, jsonEncode(r.toJson())]);
++  }

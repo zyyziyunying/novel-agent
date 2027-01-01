@@ -1,0 +1,222 @@
+part of 'sqlite_library.dart';
+
+// Only installed in the isolated R1 variant of the synthetic library.
+// A nonempty provisional receipt owns the ID, not a decision or a token.
+extension _Reconciliation on SqliteLibrary {
+  void _excludeStep(String id) {
+    if (_checkpoints && (_hasStep(id) || _pendingIds.contains(id))) {
+      throw _requestConflict;
+    }
+  }
+
+  void _reserveStepId(_Branch b, String kind, Json data) {
+    final String id = data['request'], fp = data['fp'];
+    _transaction(() {
+      if (_stepReceipt(id, fp) != null) throw _requestConflict;
+      _requireEvent(!b.behind && b.link['hash'] == b.replay.hash);
+      _closeMissingEvent(b);
+      final pending = {
+        'pending': b.replay.scope,
+        'kind': kind,
+        'cursor': b.replay.cursor,
+        'hash': b.replay.hash,
+        'generation': b.link['generation'],
+      };
+      _db.execute('INSERT INTO step_receipts VALUES(?,?,?)', [
+        id,
+        fp,
+        jsonEncode(pending),
+      ]);
+    });
+  }
+
+  // Verify the exact transition from the preclaimed position, even if
+  // recovery has already appended a release after the original reserve.
+  void _bindStep(_Branch b, Json command) {
+    final id = command['request'], fp = command['fp'];
+    final row = _db.select(
+      'SELECT fingerprint,receipt FROM step_receipts WHERE id=?',
+      [id],
+    ).firstOrNull;
+    if (row == null || row['fingerprint'] != fp) throw _corrupt;
+    final String value = row['receipt'];
+    if (value.isEmpty) return;
+    final stored = _json(value);
+    if (!stored.containsKey('pending')) return; // Already published.
+    final r = b.replay;
+    final int index = stored['cursor'];
+    _requireEvent(index >= 1 && index < r.events.length);
+    final event = r.events[index];
+    // _link has already advanced the generation inside a claim transaction.
+    final advanced = _claiming.contains(b.ref.session) ? 1 : 0;
+    _requireEvent(
+      stored['pending'] == r.scope &&
+          stored['generation'] == b.link['generation'] - advanced &&
+          stored['hash'] == event['previous'] &&
+          stored['kind'] == event['kind'] &&
+          event['data']['request'] == id &&
+          event['data']['fp'] == fp,
+    );
+    _replaceIntent(id, fp, value, '');
+  }
+
+  void _replaceIntent(String id, String fp, String pending, String result) {
+    _db.execute(
+      'UPDATE step_receipts SET receipt=? WHERE id=? AND fingerprint=? AND receipt=?',
+      [result, id, fp, pending],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+  }
+
+  // A kill between claiming the ID and committing the event must not be
+  // mistaken for a successful reply. Finalize the negative receipt on
+  // explicit recovery or before an author operation retires the branch.
+  // A committed but unlinked event is never an absent event.
+  void _closeMissingEvent(_Branch b) {
+    if (b.behind) return;
+    final r = b.replay;
+    for (final row in _db.select(
+      '''SELECT * FROM step_receipts WHERE receipt LIKE '{"pending":%' ''',
+    )) {
+      final claim = _json(row['receipt']);
+      if (claim['pending'] != r.scope) continue;
+      _requireEvent(
+        claim['cursor'] == r.cursor &&
+            claim['hash'] == r.hash &&
+            claim['generation'] == b.link['generation'] &&
+            const ['reply', 'reserve'].contains(claim['kind']),
+      );
+      _replaceIntent(
+        row['id'],
+        row['fingerprint'],
+        row['receipt'],
+        jsonEncode({
+          'request': row['id'],
+          'phase': r.phase,
+          'notExecuted': true,
+          'released': false,
+        }),
+      );
+    }
+  }
+
+  void _requireLinkedParent(CheckpointRef parent) {
+    final b = _branch(parent);
+    try {
+      if (b.behind ||
+          b.replay.hold?['sent'] == false ||
+          _claiming.contains(parent.session) ||
+          _stepping.containsKey(parent.session)) {
+        throw _busy;
+      }
+      final row = _authorSession(parent.work, parent.goal, parent.session);
+      _requireEvent(
+        digest(jsonDecode(row['dialog'])) == digest(b.replay.state['dialog']),
+      );
+      _closeMissingEvent(b);
+    } finally {
+      b.journal.close();
+    }
+  }
+
+  // Advance only the historical pointer. No owner, token or live state change.
+  void _linkRetired(_Branch b) {
+    final l = b.link;
+    _db.execute(
+      '''UPDATE checkpoint_links SET cursor=?,hash=?
+         WHERE work=? AND goal=? AND session=? AND cursor=? AND hash=? AND generation=?''',
+      [
+        b.replay.cursor,
+        b.replay.hash,
+        ...b.ref._args,
+        l['cursor'],
+        l['hash'],
+        l['generation'],
+      ],
+    );
+    if (_db.updatedRows != 1) throw _busy;
+  }
+
+  void _archiveReply(_Branch b) {
+    final r = b.replay;
+    _requireEvent(r.cursor == b.link['cursor'] + 1 && r.hold == null);
+    final Json data = r.events.last['data'];
+    _bindStep(b, data);
+    _linkRetired(b);
+    _db.execute(
+      '''UPDATE sessions SET dialog=? WHERE work=? AND goal=? AND id=?
+         AND state IN ('cancelled','superseded')''',
+      [jsonEncode(r.state['dialog']), ...b.ref._args],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+    _replaceIntent(
+      data['request'],
+      data['fp'],
+      '',
+      jsonEncode({
+        'request': data['request'],
+        'historical': true,
+        'cursor': r.cursor,
+        'released': false,
+        'phase': r.phase,
+      }),
+    );
+  }
+
+  // Called only by an explicit correction, inside its work transaction.
+  // _branch validates the complete hash chain, scope and committed cursor.
+  // Never use the regular delivery/claim path to reconcile a retired run.
+  void _settleRetired(String work, String root) {
+    for (final row in _db.select(
+      '''SELECT s.id,t.at FROM sessions s LEFT JOIN clock_stops t
+         ON t.work=s.work AND t.goal=s.goal AND t.session=s.id
+         WHERE s.work=? AND s.goal=? AND s.state IN ('cancelled','superseded')''',
+      [work, root],
+    )) {
+      final ref = CheckpointRef(work, root, row['id']);
+      final b = _branch(ref);
+      try {
+        final r = b.replay;
+        if (!b.behind && r.hold == null) _closeMissingEvent(b);
+        final releaseAhead = b.behind && r.events.last['kind'] == 'release';
+        final replyAhead = b.behind && r.events.last['kind'] == 'reply';
+        if (!replyAhead && !releaseAhead && r.hold?['sent'] != false) continue;
+        if (_stepping.containsKey(ref.session) ||
+            _claiming.contains(ref.session)) {
+          throw _busy;
+        }
+        if (replyAhead) {
+          _archiveReply(b);
+          continue;
+        }
+        final now = _now(), boot = _bootIdentity();
+        _clockFloor(work, root, boot, now);
+        if (boot != r.state['binding']['boot'] || now < r.time) throw _expired;
+        _totals(b, now, strict: true);
+        // Use only the final reserve with no intervening sent marker.
+        final lastReserve = r.events.length - (releaseAhead ? 2 : 1);
+        _requireEvent(lastReserve >= 1);
+        final e = r.events[lastReserve];
+        _requireEvent(
+          e['kind'] == 'reserve' &&
+              e['run'] == r.events.last['run'] &&
+              b.link['cursor'] >= lastReserve &&
+              b.link['cursor'] <= lastReserve + 1,
+        );
+        _bindStep(b, e['data']);
+        if (!releaseAhead) {
+          // A release carries no decision. Already-closed execution stops
+          // at the trusted close time, not when accounting is retried.
+          final int at = row['at'] ?? now;
+          if (at < r.time || at > now) throw _expired;
+          b.journal.append(r, at, 'release', e['run'], {}, boundary: _boundary);
+        }
+        _linkRetired(b);
+        _publishStep(b);
+        _advanceClock(work, root);
+      } finally {
+        b.journal.close();
+      }
+    }
+  }
+}

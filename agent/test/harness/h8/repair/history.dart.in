@@ -1,0 +1,172 @@
+// Supplementary control: an explicit correction can retire a branch while
+// its durable author reply still has no work-side acknowledgement.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import 'answers.dart' as answers;
+
+Json _snapshot(Rehearsal s) {
+  final st = s.status('g');
+  final old = s.sql
+      .select("SELECT state,dialog FROM sessions WHERE id='g'")
+      .single;
+  final List entries = jsonDecode(old['dialog']);
+  return {
+    for (final k in [
+      'phase',
+      'cursor',
+      'linked',
+      'generation',
+      'owner',
+      'attempts',
+    ])
+      k: st[k],
+    'logged': [
+      for (final e in st['events'])
+        if (e['kind'] == 'reply') e['data']['author'],
+    ],
+    'dialog': [
+      for (final e in entries)
+        if (e['author'] != null) e['author'],
+    ],
+    'state': old['state'],
+    'stepIds': s.sql
+        .select("SELECT id FROM step_receipts WHERE id='answer'")
+        .length,
+    'paid': st['budget']['paid'],
+    'unknown': st['budget']['unknown'],
+  };
+}
+
+Future<Json> _read(Rehearsal s, String token, String text) async {
+  try {
+    final r = await s.db.stepCheckpoint(
+      s.ref('g'),
+      token: token,
+      request: 'answer',
+      reply: text,
+    );
+    final stored = s.sql
+        .select("SELECT receipt FROM step_receipts WHERE id='answer'")
+        .single;
+    require(
+      digest(r) == digest(jsonDecode(stored['receipt'])),
+      'receipt mismatch',
+    );
+    require(!r.containsKey('token'), 'a retired reply exposed a token');
+    return r;
+  } on LibraryFailure catch (e) {
+    return {'blocked': e.code};
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty) {
+    await answers.main(args);
+    return;
+  }
+  final script = Platform.script.toFilePath();
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    final s = Rehearsal(plan, limit: 16384);
+    seed(s, 'R07', 'floor');
+    final heads = digest((await s.db.load()).work(book).currentHeads);
+    final coverage = s.db.covered(book);
+    await s.waitForAuthor();
+    s.db.close();
+    final child = await Process.start(Platform.resolvedExecutable, [
+      '--disable-dart-dev',
+      script,
+      s.site.ticket,
+      'journal/reply',
+    ]);
+    final out = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    final exit = await child.exitCode.timeout(
+      const Duration(seconds: 45),
+      onTimeout: () {
+        child.kill(ProcessSignal.sigkill);
+        throw TimeoutException('reply worker timeout');
+      },
+    );
+    final diagnostics = '${await errors}${await out}';
+    final point = File('cut').readAsStringSync();
+    require(
+      exit == -9 && point == 'journal/reply' && diagnostics.isEmpty,
+      'missing reply cut',
+    );
+    final token = File('pending.token').readAsStringSync();
+    s.open();
+    try {
+      final before = _snapshot(s);
+      const text = '只核对当时的信封。';
+      final q = s.request('g', 'correct', {
+        'text': text,
+        'grants': <String>[],
+      }, id: 'new');
+      final control = await s.send(q);
+      final retired = _snapshot(s);
+      final receipt = await _read(s, token, plan['correction']);
+      s.restart();
+      final replay = await _read(s, token, plan['correction']);
+      final mismatch = await _read(s, token, '只写信封。');
+      final again = await s.send(q);
+      String? blocked;
+      try {
+        await s.recover('g', 'retired');
+      } on LibraryFailure catch (e) {
+        blocked = e.code;
+      }
+      await s.recover('new');
+      final fresh = await s.ask('new');
+      final v = s.views.last;
+      final c = s.context('new');
+      final work = (await s.db.load()).work(book);
+      stdout.writeln(
+        jsonEncode({
+          'id': 'history',
+          'sample': 0,
+          'cut': {'hook': point, 'exit': exit},
+          'before': before,
+          'retired': retired,
+          'final': _snapshot(s),
+          'correct': control['op'],
+          'sameControl': digest(control) == digest(again),
+          'receipt': receipt,
+          'replay': replay,
+          'mismatch': mismatch,
+          'restore': blocked,
+          'fresh': {
+            'target': v['target'],
+            'goal': v['goal'],
+            'instruction': c['instruction'],
+            'grants': c['grants'],
+            'history': v['history'].length,
+            'tools': v['tools'].length,
+            'canEdit': v['canEdit'],
+            'inherited': jsonEncode(v).contains(plan['correction']),
+            'phase': fresh['phase'],
+          },
+          'automatic': s.automatic,
+          'calls': [for (final call in s.calls) call['session']],
+          'revision': s.db.revision,
+          'proposals': work.proposals.length,
+          'sameHeads': digest(work.currentHeads) == heads,
+          'sameCoverage': s.db.covered(book) == coverage,
+        }),
+      );
+    } finally {
+      s.db.close();
+    }
+  });
+}
