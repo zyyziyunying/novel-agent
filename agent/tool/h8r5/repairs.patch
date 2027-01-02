@@ -1,0 +1,172 @@
+--- a/author_run.dart
++++ b/author_run.dart
+@@ -128,6 +128,7 @@
+         return _json(old['data']);
+       }
+       _excludeStep(id);
++      if (actionBinding(id) != null) throw _requestConflict;
+       if (op == 'register') {
+         final result = _register(q);
+         checkpoint?.call('registering');
+@@ -313,6 +314,13 @@
+               (op == 'add' || op == 'retry') && inheritedHistory != null;
+           final context = <String, dynamic>{
+             'history': ?(history?._ticket ?? (reuse ? inheritedHistory : null)),
++            if (history != null)
++              'grantSerials': {
++                for (final n in _selectedChapters(history._ticket))
++                  n.toString(): _sourceChange(w, n),
++              }
++            else if (reuse)
++              'grantSerials': prev!['grantSerials'],
+             if (_checkpoints) ..._checkpointBinding(w, root, g),
+             'root': root,
+             'session': id,
+@@ -327,6 +335,9 @@
+             'instruction': instruction,
+           };
+
++          if (reuse && _changedGrants(w, context).isNotEmpty) {
++            throw _invalidDraft;
++          }
+           result['session'] = id;
+           _db.execute(
+             "INSERT INTO sessions VALUES(?,?,?,?,'running',?,'[]',NULL)",
+--- a/evidence.dart
++++ b/evidence.dart
+@@ -60,9 +60,27 @@
+         Map<String, dynamic>.of(v['pin'])..remove('ref'),
+   ];
+
++  // A selected passage is an authorization constraint, never a tool hit.
++  Set<int> _selectedChapters(Json history) => {
++    for (final Json pin in history['pins']) pin['chapter'] as int,
++  };
++
++  Set<int> _changedGrants(String w, Json context) {
++    final Json? history = context['history'];
++    if (history == null ||
++        !context['grants'].contains(_requiredRight(history))) {
++      return {};
++    }
++    final Json? serials = context['grantSerials'];
++    return {
++      for (final n in _selectedChapters(history))
++        if (serials?[n.toString()] != _sourceChange(w, n)) n,
++    };
++  }
++
+   Set<int> _changedReads(_Branch b) {
+     final w = b.ref.work;
+-    final changed = <int>{};
++    final changed = _changedGrants(w, b.context);
+     final Json reads = b.progress.state['reads'];
+     for (final e in reads.entries) {
+       final Json p = e.value['pin'];
+--- a/resume.dart
++++ b/resume.dart
+@@ -154,7 +154,8 @@
+       if (row['receipt'] == '') throw _busy;
+       return _completion(id);
+     }
+-    if (receipt(id) != null ||
++    if (actionBinding(id) != null ||
++        receipt(id) != null ||
+         _db.select(
+           'SELECT 1 FROM memory_runs WHERE request=? UNION ALL SELECT 1 FROM control_results WHERE request=?',
+           [id, id],
+@@ -184,6 +185,7 @@
+       'consumed': r.state['consumed'],
+       'refs': r.refs.keys.toList(),
+       if (unsent) 'notExecuted': true,
++      if (outcome['status'] == 'cancelled') 'cancelled': true,
+       if (r.state['reason'] != null) 'reason': r.state['reason'],
+     };
+     final fp = _one('SELECT fingerprint FROM step_receipts WHERE id=?', [
+@@ -393,6 +395,22 @@
+     };
+   }
+
++  // Inside the transaction that removed this pending step. A local query
++  // already has a recorded decision. Never infer an outcome for an unknown call.
++  void _finishInterrupted(_Branch b, Json pending) {
++    final String id = pending['request'];
++    final a = _call(b.ref, id);
++    final unsent = pending['status'] == 'prepared';
++    _requireEvent(
++      unsent
++          ? a['sent'] == false
++          : pending['status'] == 'local' && a['sent'] == true,
++    );
++    a['status'] = unsent ? 'unsent' : 'cancelled';
++    _updateCall(b, a);
++    _finishStep(b, id, {'status': a['status']}, unsent: unsent);
++  }
++
+   Future<Json> restoreCheckpoint(
+     CheckpointRef ref, {
+     required String request,
+@@ -412,17 +430,9 @@
+       _reserveId(request, fp);
+       final pending = r.pending;
+       final unsent = pending?['status'] == 'prepared';
+-      if (unsent) {
+-        final a = _call(ref, pending!['request']);
+-        _requireEvent(a['sent'] == false);
+-        a['status'] = 'unsent';
+-        _updateCall(b, a);
+-        r.state.remove('pending');
+-      }
++      if (unsent) r.state.remove('pending');
+       if (!readOnly) _save(b, 'resume', request, claim: true);
+-      if (unsent) {
+-        _finishStep(b, pending!['request'], {'status': 'unsent'}, unsent: true);
+-      }
++      if (unsent) _finishInterrupted(b, pending!);
+       final response = _finishStep(b, request, {'status': r.phase});
+       _boundary?.call('resume/before');
+       return response;
+@@ -445,7 +455,8 @@
+     }
+     final result = _transaction(() {
+       _excludeStep(id);
+-      if (receipt(id) != null ||
++      if (actionBinding(id) != null ||
++          receipt(id) != null ||
+           _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
+             id,
+           ]).isNotEmpty) {
+@@ -459,10 +470,13 @@
+           r.pending != null && r.pending!['run'] != run) {
+         throw _invalidDraft;
+       }
+-      if (r.pending != null) r.state.remove('pending');
++      final Json? pending = r.state.remove('pending');
+       r.jobs[run]['state'] = 'cancelled';
+       if (r.next == run) r.state['next'] = 'lead';
+       _save(b, 'cancelChild', id, claim: b.owned);
++      if (pending != null && pending['status'] != 'unknown') {
++        _finishInterrupted(b, pending);
++      }
+       final value = <String, dynamic>{
+         'work': q.work,
+         'root': ref.goal,
+--- a/story_nodes.dart
++++ b/story_nodes.dart
+@@ -228,6 +228,16 @@
+
+   void checkRunId(LibraryCommand c) {
+     _excludeStep(c.requestId);
++    // Also called in _beginRun, before any previously active node is removed.
++    if (_checkpoints) {
++      final binding = _binding(_bindingId('command', c.requestId));
++      if (binding != null && binding['signature'] != _requestDigest(c.toV3()) ||
++          _db.select('SELECT 1 FROM control_results WHERE request=?', [
++            c.requestId,
++          ]).isNotEmpty) {
++        throw _requestConflict;
++      }
++    }
+     final run = _db.select(
+       'SELECT fingerprint FROM memory_runs WHERE request=?',
+       [c.requestId],

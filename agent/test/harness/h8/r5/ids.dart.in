@@ -1,0 +1,121 @@
+part of 'cases.dart';
+
+Future<Json> r5Ids() async {
+  final collisions = <Json>[];
+  for (final force in [false, true]) {
+    await sample((s) async {
+      if (force) await s.act('rebuildMemory');
+      s.model.calls.clear();
+      await s.begin();
+      await s.step('g', request: 'read', actor: (v) async => read(v, 100));
+      final service = LibraryService(s.db, model: s.model);
+      await service.initialize();
+      int writes() => s.sql.select('SELECT total_changes() AS n').single['n'];
+      final before = writes(), state = s.status('g');
+      final op = force ? 'reextractMemory' : 'rebuildMemory';
+      for (final id in ['g', 'read']) {
+        final cmd = LibraryCommand(
+          requestId: id,
+          expectedRevision: s.db.revision,
+          operation: op,
+          target: CommandTarget.work(book),
+          payload: force ? {'number': 101} : {},
+        );
+        final code = await denied(
+          'request_conflict',
+          () => service.executeChange(cmd),
+        );
+        require(
+          writes() == before &&
+              s.db.actionBinding(id) == null &&
+              s.model.calls.isEmpty &&
+              digest(state) == digest(s.status('g')),
+          'conflicting memory request changed the site',
+        );
+        collisions.add({
+          'op': op,
+          'id': id,
+          'code': code,
+          'writes': writes() - before,
+        });
+      }
+      await s.reopen();
+      await s.sendAction(answer);
+      require(s.status('g')['phase'] == 'answered', 'owner could not resume');
+    });
+  }
+
+  final reverse = await sample((s) async {
+    await s.begin();
+    await _read(s, 100);
+    await _draft(s);
+    final proposal = await s.register('g');
+    await s.send(s.startRequest('active'));
+    final count = s.wires.length;
+    const id = 'memory';
+    final q = LibraryCommand(
+      requestId: id,
+      expectedRevision: s.db.revision,
+      operation: 'rebuildMemory',
+      target: CommandTarget.work(book),
+      payload: {},
+    );
+    final service = LibraryService(s.db, model: s.model);
+    await service.initialize();
+    s.model.run = (c) =>
+        c.number == 2 ? throw StateError('fixture interruption') : [];
+    // executeChange first awaits initialize(), then binds and queues _beginRun.
+    // Assert this exact boundary before sending both competing requests.
+    final first = denied('model_failed', () => service.executeChange(q));
+    await Future<void>.value();
+    bool boundOnly() =>
+        s.db.actionBinding(id) != null &&
+        s.sql.select('SELECT 1 FROM memory_runs WHERE request=?', [id]).isEmpty;
+    require(boundOnly(), 'missed the pre-run binding');
+    final control = denied(
+      'request_conflict',
+      () => s.send(s.startRequest(id)),
+    );
+    final step = denied(
+      'request_conflict',
+      () => s.step('active', request: id, actor: (_) async => answer),
+    );
+    final decision = denied(
+      'request_conflict',
+      () => s.db.authorDecision(
+        s.decision(proposal['proposal'], accept: true, id: id),
+      ),
+    );
+    require(boundOnly(), 'missed competing requests');
+    final codes = await Future.wait([control, step, decision, first]);
+    require(
+      s.db.authorResult(book, id) == null &&
+          s.wires.length == count &&
+          s.db.covered(book) == 1 &&
+          s.db.receipt(id) == null,
+      'partial run or stolen id',
+    );
+    s.restart();
+    s.model.run = (_) => [];
+    final next = LibraryService(s.db, model: s.model);
+    final resumed = await next.executeChange(q);
+    final repeated = await next.executeChange(q);
+    final calls = s.model.calls.map((c) => c.number).toList();
+    require(
+      resumed['reused'] == false &&
+          repeated['reused'] == true &&
+          s.db.covered(book) == 101 &&
+          s.db.revision == q.expectedRevision + 1 &&
+          digest(calls) == digest([1, 2, for (var i = 2; i <= 101; i++) i]),
+      'resumed outside the gap or republished memory',
+    );
+    return {
+      'codes': codes,
+      'first': calls.take(3).toList(),
+      'calls': calls.length,
+      'covered': s.db.covered(book),
+      'replay': repeated['reused'],
+    };
+  });
+  return {'collisions': collisions, 'reverse': reverse};
+}

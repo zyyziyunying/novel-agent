@@ -1,0 +1,143 @@
+part of 'cases.dart';
+
+Future<Json> r5Cancel() async {
+  final rows = <Json>[];
+  for (final stage in ['prepare', 'selected', 'lost', 'late', 'received']) {
+    final interrupted = stage == 'prepare' || stage == 'selected';
+    for (final edge in interrupted ? ['before', 'after'] : ['live']) {
+      rows.add(
+        await sample((s) async {
+          await s.begin();
+          if (stage == 'selected') {
+            await _read(s, 100);
+            await s.step(
+              'g',
+              actor: (v) async => spawn(refs: [visible(v).single['ref']]),
+            );
+          } else {
+            await s.sendAction(spawn());
+          }
+          final q = s.request('g', 'cancelChild', {
+            'session': 'g',
+            'run': 'r1',
+          });
+          Json lookup() => s.db.lookupAttempt(mainRef, 'call');
+          String token = s.status('g')['token'];
+          final cuts = <Json>[];
+          Json? completed;
+          if (interrupted) {
+            cuts.add(await _kill(s, stage, 'after', {}));
+            token = File('original-token').readAsStringSync();
+            final usage = s.db.creationUsage(book);
+            cuts.add(await _kill(s, 'cancelChild', edge, q.data));
+            final committed = edge == 'after';
+            require(
+              cuts.first['callbacks'] == (stage == 'selected' ? 1 : 0) &&
+                  cuts.last['callbacks'] == 0 &&
+                  (s.db.authorResult(book, q.id) != null) == committed &&
+                  (lookup()['receipt'] != null) == committed &&
+                  (s.status('g')['jobs']['r1'] == 'cancelled') == committed &&
+                  (s.status('g')['pending'] == null) == committed &&
+                  digest(usage) == digest(s.db.creationUsage(book)),
+              'cancel atomicity $stage/$edge',
+            );
+            // Reclaim the interrupted local step, but cancel before running it.
+            if (!committed && stage == 'selected') await s.resume();
+          } else if (stage == 'lost') {
+            await _lost(s, 'call');
+            s.restart();
+            require(lookup()['warning'] != null, 'missing original warning');
+          } else if (stage == 'late') {
+            s.usage = () => const CallUsage(receipt: {'usdMicros': 17});
+            await denied(
+              'checkpoint_busy',
+              () => s.step(
+                'g',
+                request: 'call',
+                actor: (_) async {
+                  await s.send(q);
+                  return report;
+                },
+              ),
+            );
+            require(
+              s.db.creationUsage(book)['usdMicros']['receipt'] == 17,
+              'lost late usage',
+            );
+          } else {
+            completed = await s.step(
+              'g',
+              request: 'call',
+              actor: (_) async => report,
+            );
+          }
+          final prior = s.db.creationUsage(book);
+          final cancellation = await s.send(q);
+          s.restart();
+          require(
+            digest(cancellation) == digest(await s.send(q)) &&
+                digest(prior) == digest(s.db.creationUsage(book)),
+            'changed cancel receipt or usage',
+          );
+          await s.resume();
+          final found = lookup();
+          final expected = switch (stage) {
+            'prepare' => 'unsent',
+            'selected' => 'cancelled',
+            'received' => 'settle',
+            _ => 'unknown',
+          };
+          final unknown = expected == 'unknown';
+          require(
+            found['status'] == expected &&
+                (found['receipt'] == null) == unknown &&
+                (found['receipt']?['notExecuted'] == true) ==
+                    (stage == 'prepare') &&
+                (found['receipt']?['cancelled'] == true) ==
+                    (stage == 'selected') &&
+                found['confirmation'] == null &&
+                s.status('g')['jobs']['r1'] == 'cancelled' &&
+                s.status('g')['next'] == 'lead' &&
+                (completed != null || s.status('g')['reports'].isEmpty),
+            'incorrect cancellation $stage',
+          );
+          Future<Json> replay(String t) =>
+              s.db.stepCheckpoint(mainRef, token: t, request: 'call');
+          await denied('request_conflict', () => replay('different'));
+          if (unknown) {
+            await denied('checkpoint_busy', () => replay(token));
+          } else {
+            require(
+              digest(await replay(token)) == digest(found['receipt']) &&
+                  (completed == null ||
+                      digest(completed) == digest(found['receipt'])),
+              'receipt changed on replay',
+            );
+          }
+          await s.sendAction(answer);
+          s.restart();
+          final usage = s.db.creationUsage(book);
+          require(
+            s.status('g')['phase'] == 'answered' &&
+                usage['attempts'] == prior['attempts'] + 1 &&
+                usage['unknownResults'] == (unknown ? 1 : 0) &&
+                digest(found) == digest(lookup()),
+            'cancel changed later work',
+          );
+          return {
+            'stage': stage,
+            'edge': edge,
+            'cuts': cuts,
+            'status': found['status'],
+            'receipt': found['receipt'] != null,
+            'cancelled': found['receipt']?['cancelled'] == true,
+            'sent': usage['attempts'],
+            'unknown': usage['unknownResults'],
+            'phase': s.status('g')['phase'],
+          };
+        }),
+      );
+    }
+  }
+  return {'rows': rows};
+}

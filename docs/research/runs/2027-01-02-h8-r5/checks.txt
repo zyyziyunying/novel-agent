@@ -1,0 +1,39 @@
+2027-01-02  H8-R5 隔离宿主复验，待作者确认
+基线 c0fc080，S3 证据 89b005d。本机 macOS arm64，Dart SDK 3.13.7，Python 3.14.6。
+所有测试用新建合成库、脚本、模拟响应和本机服务。没有供应商网络请求或已有作品输入。
+
+第六次审核与修复
+S3 65 个运行时源文件按原摘要重建。先从原审核工作区复现 11 条观察，和两份复验记录逐字节相同。
+再用纳入 R5 的同一测试装配对照和候选。仅修改四个运行时文件，补丁新增 67 行、删除 14 行。
+python3 -B agent/tool/h8r5.py analyze  通过 --fatal-infos
+python3 -B agent/tool/h8r5.py format  4 份修改后的运行时文件及 4 份场景文件通过
+python3 -B agent/tool/h8r5.py run  原反例在修复前按原结果复现。构建一次修复候选，执行 9 批，另建独立 S1 内核用于计时对照。
+主记录 7c5c134aa471ce596b56ad5f49d68dc6ffbc089aae6429b1a245abd32a3453f7
+extra 11 条 x 3，每轮 4 次强杀。r5 3 组 x 3，每轮 8 次强杀，均核对提交边界、回调和退出码。两批合计 36 次实际强杀。
+s1 72、review 8、run 48、supplement 7、cross 3、story 27 均与原始资料逐字节一致，另由 S3 的交叉和创作检查器复算。
+paired 2、40、112 次各 6 对，全部 36 个新库，先后交替，未混用编译时间。候选单次查证四次提交。112 次档中位数 1018070 → 68009 微秒，6/6 更快，下降 93.3198%。本机同时有其他离线回归运行。
+复核过程补充了取消回执自身的标记检查，原号重放直接返回取消结果。另确认记忆已绑定时同号的接受提案被拒。补测定稿后重跑全部候选批次，未混入开发试跑。
+另用临时探针检查 7 种组合，包括未执行查询先恢复后取消、授权收窄、反向占号、未读的历史正文与记忆、交稿在途争议。独立复核未发现范围内待修复的 P0、P1 或未裁决 P2。
+在内存中将三轮记录同时恢复为原来 5 条问题路径、改写 14 种补测值、删除 2 种末行，复算器均拒绝。未覆盖原档。
+
+单独计分的历史检查
+python3 -B docs/research/runs/2027-01-02-h8-s3/verify.py  复算及 S3、S2、S1、D1 清单通过
+python3 -B docs/research/runs/2027-01-02-h8-s3/check_tampering.py  73 种错误记录均被拒绝
+python3 -B docs/research/runs/2027-01-02-h8-d1/replay.py  原 7 批逐字节复现，36 条 R4 对照和 576 条 D1 候选，独立复审另列
+python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py  22 份历史清单 525 项摘要与原判据通过
+python3 -B docs/research/runs/2027-01-02-h8-d1/regress.py  本次按原 run 分组，最后用原 verify 合并复算 2112 条
+首次 H8.5 的 _bootKey 受沙箱限制。fixed 532 与 candidate 284 使用可读开机标识的环境完整重跑，结果只采用重跑批次。其余 after 612、review 80、R1 106、R2 155、R3 343 各按原规则计一次。
+
+工程检查
+dart analyze  无问题
+dart run tool/version.dart --check  0.3.0 与 4 个包及 CHANGELOG 一致
+python3 -B -m unittest discover -s tool/s5  43 项通过
+dart test agent/test/harness/h8/r5_test.dart -j 1 -r expanded  R5 新增 3 项通过，含拒绝外部参数、归档复算和新库重跑
+首次工程检查在沙箱内启动测试服务失败并停止。重新使用禁用真实模型密钥、本机回环服务可用的环境，从头执行原工程检查。
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  1152 项通过。上列新增 3 项独立运行，合计 1155 项。
+git diff --check  通过。另检查新文件的末尾空行、行尾空白与本机绝对路径。
+D1、S1、S2、S3 清单文件同本地基线一致，各自 92、44、32、18 项摘要通过。
+python3 -B docs/research/runs/2027-01-02-h8-r5/verify.py  首个完整批次复算通过。旧行为未改，核对实际输出摘要后复用六批冻结字节。
+python3 -B docs/research/runs/2027-01-02-h8-r5/verify.py --rerun  重新装配后复跑通过。全部候选源码相同，八批非计时输出逐字节相同。计时期间其他项目测试均已结束。
+独立复跑内核 ee01aa18fa5747e28d2aba539dc232f93fc78a2e9631ea5e5e33f1362cdd8c28
+独立配对另存 paired-repeat.jsonl，按相同计量器复算。112 次档中位数 964127 → 64388.5 微秒，下降 93.3216%，6/6 更快。未合并两次样本。

@@ -1,0 +1,117 @@
+part of 'cases.dart';
+
+Future<Json> r5History() async {
+  final rows = <Json>[];
+  for (final mode in ['branches', 'unselected', 'transfer']) {
+    rows.add(
+      await sample((s) async {
+        setBody(s.sql, 99, '$adjacent他不知道陈默是谁。');
+        await _memory(s);
+        Future<void> grant(String id) async {
+          final q = s.startRequest(id, grants: rights);
+          final page = s.db.locateHistory(
+            q,
+            HistoryQuery('陈默'),
+            scope: historical(first: 99, last: 100, aliases: {}, share: true),
+          );
+          try {
+            final hits = [for (final p in page.locations) p['chapter']];
+            require(
+              hits.length == 2 && hits.contains(99) && hits.contains(100),
+              'hits',
+            );
+            final indices = mode == 'unselected' ? [hits.indexOf(100)] : [0, 1];
+            await s.send(q, history: page.select(indices));
+            require(
+              s.status(id)['refs'].isEmpty,
+              'selection minted a reference',
+            );
+          } finally {
+            page.close();
+          }
+        }
+
+        await grant('g');
+        final Json row = {'mode': mode};
+        if (mode == 'transfer') {
+          await _read(s, 100);
+          await s.step(
+            'g',
+            actor: (v) async => spawn(refs: [visible(v).single['ref']]),
+          );
+          await _read(s, 100);
+          final chapters = [
+            for (final p in s.views.last['catalog']) p['chapter'],
+          ];
+          require(chapters.single == 100, 'unread selection reached reader');
+          return {...row, 'reader': chapters};
+        }
+        if (mode == 'branches') {
+          Future<Json> branch(String op, String parent) => s.control(
+            'g',
+            op,
+            fields: {'session': parent, if (op == 'add') 'text': '只写听说。'},
+          );
+          final String added = (await branch('add', 'g'))['session'];
+          final String retried = (await branch('retry', 'g'))['session'];
+          await _read(s, 100, added);
+          await _draft(s, added);
+          final draft = s.draft(added);
+          require(
+            draft['valid'] && draft['sources'].single['chapter'] == 100,
+            'added draft',
+          );
+          await _read(s, 100, retried);
+          final calls = s.views.length;
+          await _resolve(s, await _issue(s, 99));
+          final rev = s.db.revision;
+          row['draft'] = await denied(
+            'draft_conflict',
+            () => s.step(retried, actor: (v) async => submitDraft(v)),
+          );
+          s.restart();
+          row['register'] = await denied(
+            'draft_conflict',
+            () => s.register(added),
+          );
+          for (final id in [added, retried]) {
+            require(
+              s.status(id)['changed'].single == 99,
+              'lost inherited selection',
+            );
+          }
+          for (final op in ['add', 'retry']) {
+            row[op] = await denied('draft_conflict', () => branch(op, retried));
+          }
+          require(
+            s.views.length == calls &&
+                s.db.revision == rev &&
+                s.goal('g')['sessions'].length == 3 &&
+                !s.draft(added)['valid'],
+            'invalid branch progressed',
+          );
+          await s.control('g', 'correct', id: 'fix', fields: {'text': '只看选段。'});
+          require(
+            s.context('fix')['history'] == null,
+            'correction inherited history',
+          );
+          await s.sendAction(answer, 'fix');
+          require(s.status('fix')['phase'] == 'answered', 'correction blocked');
+          await grant('fresh');
+        } else {
+          await _resolve(s, await _issue(s, 99));
+          await s.reopen();
+        }
+        final id = mode == 'branches' ? 'fresh' : 'g';
+        await _read(s, 100, id);
+        await _draft(s, id);
+        final p = await s.register(id);
+        final revision = s.db.revision;
+        await s.decide(p['proposal'], accept: true);
+        require(s.db.revision == revision + 1, 'legal draft rejected');
+        return {...row, 'accepted': id};
+      }),
+    );
+  }
+  return {'rows': rows};
+}

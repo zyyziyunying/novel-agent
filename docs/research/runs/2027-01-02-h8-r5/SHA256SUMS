@@ -1,0 +1,16 @@
+691bbe40e25a14a26f49205d9980b54ef30dd9ac789f717586beb3f816782a06  agent/test/harness/h8/r5/cancel.dart.in
+a5289243d2df4899ce367c834e9abd51c70a4df9b629aee54054da198d733485  agent/test/harness/h8/r5/history.dart.in
+4dfdeae2dd7260b0d4fc20fe0d310d4509af349f987e02f1f4af5575dc94eeb6  agent/test/harness/h8/r5/ids.dart.in
+82fb45907bfc10615b1473064555a56149a88bd3ce55156ed7abe47d5d9515ff  agent/test/harness/h8/r5/original.dart.in
+3f0255bea82721590a7c26d461ba083f5dd6f2058e9e9fb7e16ac04ba6c0ed66  agent/test/harness/h8/r5_test.dart
+5d6ce7dff297d84048a56e42af566acec121ecd0a9e1bed0e3c5dc28a510f93c  agent/tool/h8r5/repairs.patch
+68e132371e00977f54eb471e61cf40556e17f77f7ff49137db8d3d9e7c1a95eb  agent/tool/h8r5.py
+ed2347e0336269f73c025aaf0267665003bf76be706b43373a3251931d9d76f2  docs/research/runs/2027-01-02-h8-r5/before.jsonl
+11f7aff48461340114434aedbb6f7787b443dd3060ee8216aa5b5c2241775e36  docs/research/runs/2027-01-02-h8-r5/build.json
+81f9a0942101a35cb78747cca42939730206b17adcc54a62411ba15c6793db15  docs/research/runs/2027-01-02-h8-r5/checks.txt
+7a5da7fda98605ce3ab79dd17b3cc3a4ce0d9619dbf1e921b341ce5ebc2ecf78  docs/research/runs/2027-01-02-h8-r5/extra.jsonl
+8a1aae5a1d2f69753654cbf27cfc6e1ea3d3738d6496e8aad1ad2404be3ef1b0  docs/research/runs/2027-01-02-h8-r5/metrics.json
+dde1ac6fa4e4e78489af07c8c4658235e2a9821741c6dd71d76c444fa8d12556  docs/research/runs/2027-01-02-h8-r5/paired-repeat.jsonl
+c75033995777ef53d772d5f610e95725740012e28f9eb762905181197ed16e04  docs/research/runs/2027-01-02-h8-r5/paired.jsonl
+e40b1d22fe0c173a4665e991864b875da331ade1cc68c903cf771035caea3c37  docs/research/runs/2027-01-02-h8-r5/r5.jsonl
+870a36d4c43a605794cbd1f2381e61ef412d8d32ada0baf10177cee3045b1894  docs/research/runs/2027-01-02-h8-r5/verify.py

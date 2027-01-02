@@ -1,0 +1,179 @@
+part of 'cases.dart';
+
+Future<String> resultOf(Future<Object?> Function() f) async {
+  try {
+    await f();
+    return 'ok';
+  } on LibraryFailure catch (e) {
+    return e.code;
+  } catch (e) {
+    return e.toString().split('\n').first;
+  }
+}
+
+Future<void> runExtra() async {
+  for (final variant in ['control', 'step', 'unused']) {
+    await sample((s) async {
+      await s.act('rebuildMemory');
+      final root = variant == 'control' ? 'req-2' : 'g';
+      await s.send(s.startRequest(root));
+      if (variant == 'step') {
+        await s.step(root, request: 'req-2', actor: (v) async => read(v, 100));
+      }
+      Json state() => {
+        'rev': s.db.revision,
+        'node': s.sql
+            .select(
+              "SELECT node FROM active_nodes WHERE work='ferry' AND number=101",
+            )
+            .single['node'],
+        'serial': s.sql
+            .select(
+              "SELECT serial FROM source_changes WHERE work='ferry' AND number=101",
+            )
+            .single['serial'],
+        'owner': s.status(root)['owner'],
+        'blocked': s.status(root)['blocked'],
+        'memoryRun': s.sql
+            .select("SELECT status FROM memory_runs WHERE request='req-2'")
+            .firstOrNull?['status'],
+        'controlReceipt': s.db.authorResult(book, root)?['op'],
+      };
+      final before = state();
+      s.model.calls.clear();
+      final result = await resultOf(
+        () => s.act('reextractMemory', {'number': 101}),
+      );
+      final after = state();
+      s.restart();
+      stdout.writeln(
+        jsonEncode({
+          'type': 'reextract',
+          'idUsedBy': variant,
+          'before': before,
+          'result': result,
+          'extracted': [for (final c in s.model.calls) c.number],
+          'after': after,
+          'reopened': state(),
+        }),
+      );
+    });
+  }
+  for (final edge in ['prepare', 'selected']) {
+    for (final cancelFirst in [false, true]) {
+      await sample((s) async {
+        await s.begin();
+        if (edge == 'selected') {
+          await _read(s, 100);
+          await s.step(
+            'g',
+            actor: (v) async => spawn(refs: [visible(v).single['ref']]),
+          );
+        } else {
+          await s.sendAction(spawn());
+        }
+        final mark = await _kill(s, edge, 'after', {});
+        if (!cancelFirst) {
+          await s.resume();
+          if (edge == 'selected') await s.step('g');
+        }
+        await s.control(
+          'g',
+          'cancelChild',
+          fields: {'session': 'g', 'run': 'r1'},
+        );
+        if (cancelFirst) await s.resume();
+        await s.sendAction(answer);
+        s.restart();
+        final row = s.sql
+            .select("SELECT receipt,outcome FROM step_receipts WHERE id='call'")
+            .single;
+        final x = jsonDecode(
+          s.sql.select("SELECT data FROM calls WHERE id='call'").single['data'],
+        );
+        final replay = await resultOf(
+          () => s.db.stepCheckpoint(
+            mainRef,
+            token: File('original-token').readAsStringSync(),
+            request: 'call',
+          ),
+        );
+        stdout.writeln(
+          jsonEncode({
+            'type': 'cancel',
+            'replay': replay,
+            'cancelFirst': cancelFirst,
+            'mark': mark,
+            'phase': s.status('g')['phase'],
+            'sent': x['sent'],
+            'status': x['status'],
+            'receipt': row['receipt'] != '',
+            'notExecuted': row['receipt'] == ''
+                ? null
+                : jsonDecode(row['receipt'])['notExecuted'],
+          }),
+        );
+      });
+    }
+  }
+  for (final mode in [
+    'directory',
+    'history',
+    'history-unseen',
+    'history-search',
+  ]) {
+    await sample((s) async {
+      setBody(s.sql, 99, '$adjacent他不知道陈默是谁。');
+      await _memory(s);
+      if (mode == 'directory') {
+        await s.begin();
+      } else {
+        final q = s.startRequest('g');
+        final page = s.db.locateHistory(
+          q,
+          HistoryQuery('陈默'),
+          scope: historical(first: 99, last: 100, aliases: {}),
+        );
+        try {
+          require(page.locations.length == 2, 'locations');
+          await s.send(q, history: page.select([0, 1]));
+        } finally {
+          page.close();
+        }
+      }
+      if (mode == 'history-search') {
+        await s.search('g', '船夫');
+      } else {
+        await _read(s, 100);
+      }
+      await _draft(s);
+      final p = await s.register('g');
+      final reads = [
+        for (final v in (_snapshot(s)['reads'] as Json).values)
+          [v['pin']['chapter'], v['hit']],
+      ];
+      final originally = s.draft('g')['valid'];
+      final issue = await _issue(s, 99);
+      final out = <String, dynamic>{
+        'type': 'source',
+        'mode': mode,
+        'reads': reads,
+        'originally': originally,
+      };
+      Future<Json> accept() => s.decide(p['proposal'], accept: true);
+      if (mode != 'history-unseen') {
+        s.restart();
+        out['during'] = s.draft('g')['valid'];
+        out['changed'] = s.status('g')['changed'];
+        if (out['during'] == false) {
+          out['acceptDuring'] = await resultOf(accept);
+        }
+      }
+      await _resolve(s, issue);
+      s.restart();
+      out['after'] = s.draft('g')['valid'];
+      out['acceptAfter'] = await resultOf(accept);
+      stdout.writeln(jsonEncode(out));
+    });
+  }
+}
