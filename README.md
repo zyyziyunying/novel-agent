@@ -16,7 +16,9 @@
 
 [H8-R5 补充修复](docs/research/2027-01-02-h8-r5-repair.md)处理请求号冲突、历史选材和取消回执。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-r5/verify.py` 复算，附加 `--rerun` 在新建合成库复跑。作者已验收，证据见 `96b12c4`。
 
-[H8-R6 轻量收尾](docs/research/2027-01-02-h8-r6-finish.md)在正式写入时复查请求号，已终止会话只供回看。运行 `python3 -B agent/tool/h8r6.py run` 在新建合成库执行九批离线验证，或用 `python3 -B docs/research/runs/2027-01-02-h8-r6/verify.py` 复算记录。作者已验收，证据见 `c8f105c`。H8 进入第八次结项审核。
+[H8-R6 轻量收尾](docs/research/2027-01-02-h8-r6-finish.md)在正式写入时复查请求号，已终止会话只供回看。运行 `python3 -B agent/tool/h8r6.py run` 在新建合成库执行九批离线验证，或用 `python3 -B docs/research/runs/2027-01-02-h8-r6/verify.py` 复算记录。作者已验收，证据见 `c8f105c`。
+
+[H8-R7 三项修复](docs/research/2027-01-02-h8-r7-repair.md)处理争议记忆、已知用量和原样交稿。运行 `python3 -B agent/tool/h8r7.py run` 在新建合成库复跑，或用 `python3 -B docs/research/runs/2027-01-02-h8-r7/verify.py` 核对记录。作者已验收，证据见 `4a7092d`。H8 进入第九次结项审核。
 
 [H8-S3 综合验收](docs/research/2027-01-02-h8-s3-integrated.md)使用同一份 S2 候选核对五项审核问题、连续改稿、恢复和作者事务。运行 `python3 -B docs/research/runs/2027-01-02-h8-s3/verify.py` 复算，附加 `--rerun` 在新建合成库完整重跑。作者已验收，测试与冻结证据见 `89b005d`。
 
