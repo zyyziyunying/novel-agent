@@ -1,0 +1,1092 @@
+{
+  "commonInputs": {
+    "D01-01": {
+      "d1": 6366,
+      "r4": 5977,
+      "s1": 5375
+    },
+    "D01-02": {
+      "d1": 13939,
+      "r4": 13161,
+      "s1": 11958
+    },
+    "D01-03": {
+      "d1": 12934,
+      "r4": 12156,
+      "s1": 10953
+    }
+  },
+  "cross": {
+    "allowed": 12,
+    "blindFrames": 36,
+    "blocked": 24,
+    "folds": 6,
+    "retryCallbacks": 3,
+    "rounds": 3
+  },
+  "footprint": {
+    "candidate": 6348,
+    "d1": 8446,
+    "newFiles": 14,
+    "retired": 8,
+    "runtimeFiles": 65,
+    "s1": 7220,
+    "s2": 6348,
+    "shared": 6
+  },
+  "paired": {
+    "passed": true,
+    "threshold": {
+      "minimumSavingsPct": 20,
+      "minimumWins": 5,
+      "turns": 112
+    },
+    "workloads": {
+      "112": {
+        "S1": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 113,
+            "median": 113.0,
+            "min": 113
+          },
+          "commits": {
+            "max": 784,
+            "median": 784.0,
+            "min": 784
+          },
+          "journalBytes": {
+            "max": 712704,
+            "median": 712704.0,
+            "min": 712704
+          },
+          "journalCommits": {
+            "max": 336,
+            "median": 336.0,
+            "min": 336
+          },
+          "nextUs": {
+            "max": 110688,
+            "median": 109503.5,
+            "min": 105805
+          },
+          "openUs": {
+            "max": 52694,
+            "median": 46319.0,
+            "min": 45273
+          },
+          "persistedBytes": {
+            "max": 2064384,
+            "median": 2064384.0,
+            "min": 2064384
+          },
+          "progressBytes": {
+            "max": 197060,
+            "median": 197060.0,
+            "min": 197060
+          },
+          "progressRows": null,
+          "progressWriteBytes": {
+            "max": 33238982,
+            "median": 33238982.0,
+            "min": 33238982
+          },
+          "progressWrites": {
+            "max": 336,
+            "median": 336.0,
+            "min": 336
+          },
+          "restoreUs": {
+            "max": 919589,
+            "median": 905970.5,
+            "min": 878306
+          },
+          "statusUs": {
+            "max": 22857,
+            "median": 22451.5,
+            "min": 21686
+          },
+          "throughRestoreUs": {
+            "max": 992734,
+            "median": 975118.5,
+            "min": 946316
+          },
+          "tools": {
+            "max": 112,
+            "median": 112.0,
+            "min": 112
+          },
+          "totalUs": {
+            "max": 1098685,
+            "median": 1084893.0,
+            "min": 1056127
+          },
+          "verifiedFrames": {
+            "max": 112,
+            "median": 112.0,
+            "min": 112
+          },
+          "verifiedUnits": {
+            "max": 62271,
+            "median": 62271.0,
+            "min": 62271
+          },
+          "workBytes": {
+            "max": 1351680,
+            "median": 1351680.0,
+            "min": 1351680
+          },
+          "workCommits": {
+            "max": 448,
+            "median": 448.0,
+            "min": 448
+          },
+          "workWalAfterBytes": {
+            "max": 721032,
+            "median": 721032.0,
+            "min": 721032
+          },
+          "workWalBeforeBytes": {
+            "max": 786952,
+            "median": 786952.0,
+            "min": 786952
+          },
+          "workWalGrowthBytes": {
+            "max": -65920,
+            "median": -65920.0,
+            "min": -65920
+          }
+        },
+        "S2": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 113,
+            "median": 113.0,
+            "min": 113
+          },
+          "commits": {
+            "max": 448,
+            "median": 448.0,
+            "min": 448
+          },
+          "journalBytes": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "journalCommits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "nextUs": {
+            "max": 46198,
+            "median": 43624.0,
+            "min": 39700
+          },
+          "openUs": {
+            "max": 21121,
+            "median": 20285.5,
+            "min": 19546
+          },
+          "persistedBytes": {
+            "max": 1818624,
+            "median": 1818624.0,
+            "min": 1818624
+          },
+          "progressBytes": {
+            "max": 79219,
+            "median": 79219.0,
+            "min": 79219
+          },
+          "progressRows": {
+            "max": 1,
+            "median": 1.0,
+            "min": 1
+          },
+          "progressWriteBytes": {
+            "max": 17800052,
+            "median": 17800052.0,
+            "min": 17800052
+          },
+          "progressWrites": {
+            "max": 448,
+            "median": 448.0,
+            "min": 448
+          },
+          "restoreUs": {
+            "max": 7182,
+            "median": 6439.5,
+            "min": 5996
+          },
+          "statusUs": {
+            "max": 6305,
+            "median": 4906.0,
+            "min": 4608
+          },
+          "throughRestoreUs": {
+            "max": 33804,
+            "median": 31566.0,
+            "min": 31220
+          },
+          "tools": {
+            "max": 112,
+            "median": 112.0,
+            "min": 112
+          },
+          "totalUs": {
+            "max": 79095,
+            "median": 75248.0,
+            "min": 71690
+          },
+          "verifiedFrames": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "verifiedUnits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "workBytes": {
+            "max": 1818624,
+            "median": 1818624.0,
+            "min": 1818624
+          },
+          "workCommits": {
+            "max": 448,
+            "median": 448.0,
+            "min": 448
+          },
+          "workWalAfterBytes": {
+            "max": 1821072,
+            "median": 1821072.0,
+            "min": 1821072
+          },
+          "workWalBeforeBytes": {
+            "max": 799312,
+            "median": 799312.0,
+            "min": 799312
+          },
+          "workWalGrowthBytes": {
+            "max": 1021760,
+            "median": 1021760.0,
+            "min": 1021760
+          }
+        },
+        "pairedDeltaUs": {
+          "max": 1025987,
+          "median": 1009550.0,
+          "min": 977032
+        },
+        "pairedSavingsUs": [
+          1025987,
+          1016331,
+          1016141,
+          1001577,
+          1002959,
+          977032
+        ],
+        "pairs": 6,
+        "savingsPct": 93.064,
+        "wins": 6
+      },
+      "2": {
+        "S1": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 3,
+            "median": 3.0,
+            "min": 3
+          },
+          "commits": {
+            "max": 14,
+            "median": 14.0,
+            "min": 14
+          },
+          "journalBytes": {
+            "max": 28672,
+            "median": 28672.0,
+            "min": 28672
+          },
+          "journalCommits": {
+            "max": 6,
+            "median": 6.0,
+            "min": 6
+          },
+          "nextUs": {
+            "max": 17478,
+            "median": 14990.0,
+            "min": 14535
+          },
+          "openUs": {
+            "max": 38882,
+            "median": 37599.5,
+            "min": 35415
+          },
+          "persistedBytes": {
+            "max": 1249280,
+            "median": 1249280.0,
+            "min": 1249280
+          },
+          "progressBytes": {
+            "max": 4214,
+            "median": 4214.0,
+            "min": 4214
+          },
+          "progressRows": null,
+          "progressWriteBytes": {
+            "max": 16308,
+            "median": 16308.0,
+            "min": 16308
+          },
+          "progressWrites": {
+            "max": 6,
+            "median": 6.0,
+            "min": 6
+          },
+          "restoreUs": {
+            "max": 12806,
+            "median": 10605.0,
+            "min": 10078
+          },
+          "statusUs": {
+            "max": 5945,
+            "median": 5792.5,
+            "min": 4561
+          },
+          "throughRestoreUs": {
+            "max": 57147,
+            "median": 53974.0,
+            "min": 50054
+          },
+          "tools": {
+            "max": 2,
+            "median": 2.0,
+            "min": 2
+          },
+          "totalUs": {
+            "max": 74625,
+            "median": 68892.5,
+            "min": 64589
+          },
+          "verifiedFrames": {
+            "max": 2,
+            "median": 2.0,
+            "min": 2
+          },
+          "verifiedUnits": {
+            "max": 510,
+            "median": 510.0,
+            "min": 510
+          },
+          "workBytes": {
+            "max": 1220608,
+            "median": 1220608.0,
+            "min": 1220608
+          },
+          "workCommits": {
+            "max": 8,
+            "median": 8.0,
+            "min": 8
+          },
+          "workWalAfterBytes": {
+            "max": 856992,
+            "median": 856992.0,
+            "min": 856992
+          },
+          "workWalBeforeBytes": {
+            "max": 786952,
+            "median": 786952.0,
+            "min": 786952
+          },
+          "workWalGrowthBytes": {
+            "max": 70040,
+            "median": 70040.0,
+            "min": 70040
+          }
+        },
+        "S2": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 3,
+            "median": 3.0,
+            "min": 3
+          },
+          "commits": {
+            "max": 8,
+            "median": 8.0,
+            "min": 8
+          },
+          "journalBytes": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "journalCommits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "nextUs": {
+            "max": 8689,
+            "median": 6336.0,
+            "min": 5823
+          },
+          "openUs": {
+            "max": 20730,
+            "median": 19276.0,
+            "min": 18500
+          },
+          "persistedBytes": {
+            "max": 1253376,
+            "median": 1253376.0,
+            "min": 1253376
+          },
+          "progressBytes": {
+            "max": 1951,
+            "median": 1951.0,
+            "min": 1951
+          },
+          "progressRows": {
+            "max": 1,
+            "median": 1.0,
+            "min": 1
+          },
+          "progressWriteBytes": {
+            "max": 8320,
+            "median": 8320.0,
+            "min": 8320
+          },
+          "progressWrites": {
+            "max": 8,
+            "median": 8.0,
+            "min": 8
+          },
+          "restoreUs": {
+            "max": 1712,
+            "median": 1031.0,
+            "min": 888
+          },
+          "statusUs": {
+            "max": 1456,
+            "median": 945.5,
+            "min": 809
+          },
+          "throughRestoreUs": {
+            "max": 23898,
+            "median": 21164.5,
+            "min": 20197
+          },
+          "tools": {
+            "max": 2,
+            "median": 2.0,
+            "min": 2
+          },
+          "totalUs": {
+            "max": 32587,
+            "median": 27603.5,
+            "min": 26653
+          },
+          "verifiedFrames": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "verifiedUnits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "workBytes": {
+            "max": 1253376,
+            "median": 1253376.0,
+            "min": 1253376
+          },
+          "workCommits": {
+            "max": 8,
+            "median": 8.0,
+            "min": 8
+          },
+          "workWalAfterBytes": {
+            "max": 955872,
+            "median": 955872.0,
+            "min": 955872
+          },
+          "workWalBeforeBytes": {
+            "max": 799312,
+            "median": 799312.0,
+            "min": 799312
+          },
+          "workWalGrowthBytes": {
+            "max": 156560,
+            "median": 156560.0,
+            "min": 156560
+          }
+        },
+        "pairedDeltaUs": {
+          "max": 44840,
+          "median": 40923.5,
+          "min": 37258
+        },
+        "pairedSavingsUs": [
+          42038,
+          39142,
+          44840,
+          37258,
+          42905,
+          39809
+        ],
+        "pairs": 6,
+        "savingsPct": 59.9325,
+        "wins": 6
+      },
+      "40": {
+        "S1": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 41,
+            "median": 41.0,
+            "min": 41
+          },
+          "commits": {
+            "max": 280,
+            "median": 280.0,
+            "min": 280
+          },
+          "journalBytes": {
+            "max": 266240,
+            "median": 266240.0,
+            "min": 266240
+          },
+          "journalCommits": {
+            "max": 120,
+            "median": 120.0,
+            "min": 120
+          },
+          "nextUs": {
+            "max": 51101,
+            "median": 49954.5,
+            "min": 49288
+          },
+          "openUs": {
+            "max": 41800,
+            "median": 41343.5,
+            "min": 39211
+          },
+          "persistedBytes": {
+            "max": 1511424,
+            "median": 1511424.0,
+            "min": 1511424
+          },
+          "progressBytes": {
+            "max": 70630,
+            "median": 70630.0,
+            "min": 70630
+          },
+          "progressRows": null,
+          "progressWriteBytes": {
+            "max": 4295260,
+            "median": 4295260.0,
+            "min": 4295260
+          },
+          "progressWrites": {
+            "max": 120,
+            "median": 120.0,
+            "min": 120
+          },
+          "restoreUs": {
+            "max": 192622,
+            "median": 181842.5,
+            "min": 178747
+          },
+          "statusUs": {
+            "max": 11906,
+            "median": 11043.0,
+            "min": 10361
+          },
+          "throughRestoreUs": {
+            "max": 245992,
+            "median": 233391.0,
+            "min": 230409
+          },
+          "tools": {
+            "max": 40,
+            "median": 40.0,
+            "min": 40
+          },
+          "totalUs": {
+            "max": 295280,
+            "median": 284163.5,
+            "min": 280349
+          },
+          "verifiedFrames": {
+            "max": 40,
+            "median": 40.0,
+            "min": 40
+          },
+          "verifiedUnits": {
+            "max": 19890,
+            "median": 19890.0,
+            "min": 19890
+          },
+          "workBytes": {
+            "max": 1245184,
+            "median": 1245184.0,
+            "min": 1245184
+          },
+          "workCommits": {
+            "max": 160,
+            "median": 160.0,
+            "min": 160
+          },
+          "workWalAfterBytes": {
+            "max": 2163032,
+            "median": 2163032.0,
+            "min": 2163032
+          },
+          "workWalBeforeBytes": {
+            "max": 786952,
+            "median": 786952.0,
+            "min": 786952
+          },
+          "workWalGrowthBytes": {
+            "max": 1376080,
+            "median": 1376080.0,
+            "min": 1376080
+          }
+        },
+        "S2": {
+          "automatic": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "calls": {
+            "max": 41,
+            "median": 41.0,
+            "min": 41
+          },
+          "commits": {
+            "max": 160,
+            "median": 160.0,
+            "min": 160
+          },
+          "journalBytes": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "journalCommits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "nextUs": {
+            "max": 24946,
+            "median": 19478.0,
+            "min": 18977
+          },
+          "openUs": {
+            "max": 19758,
+            "median": 19524.0,
+            "min": 18407
+          },
+          "persistedBytes": {
+            "max": 1421312,
+            "median": 1421312.0,
+            "min": 1421312
+          },
+          "progressBytes": {
+            "max": 28606,
+            "median": 28606.0,
+            "min": 28606
+          },
+          "progressRows": {
+            "max": 1,
+            "median": 1.0,
+            "min": 1
+          },
+          "progressWriteBytes": {
+            "max": 2312610,
+            "median": 2312610.0,
+            "min": 2312610
+          },
+          "progressWrites": {
+            "max": 160,
+            "median": 160.0,
+            "min": 160
+          },
+          "restoreUs": {
+            "max": 3003,
+            "median": 2890.0,
+            "min": 2653
+          },
+          "statusUs": {
+            "max": 2665,
+            "median": 2314.5,
+            "min": 2098
+          },
+          "throughRestoreUs": {
+            "max": 25426,
+            "median": 24615.5,
+            "min": 23396
+          },
+          "tools": {
+            "max": 40,
+            "median": 40.0,
+            "min": 40
+          },
+          "totalUs": {
+            "max": 48342,
+            "median": 44165.0,
+            "min": 43492
+          },
+          "verifiedFrames": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "verifiedUnits": {
+            "max": 0,
+            "median": 0.0,
+            "min": 0
+          },
+          "workBytes": {
+            "max": 1421312,
+            "median": 1421312.0,
+            "min": 1421312
+          },
+          "workCommits": {
+            "max": 160,
+            "median": 160.0,
+            "min": 160
+          },
+          "workWalAfterBytes": {
+            "max": 3164192,
+            "median": 3164192.0,
+            "min": 3164192
+          },
+          "workWalBeforeBytes": {
+            "max": 799312,
+            "median": 799312.0,
+            "min": 799312
+          },
+          "workWalGrowthBytes": {
+            "max": 2364880,
+            "median": 2364880.0,
+            "min": 2364880
+          }
+        },
+        "pairedDeltaUs": {
+          "max": 249591,
+          "median": 240371.0,
+          "min": 233005
+        },
+        "pairedSavingsUs": [
+          249591,
+          233005,
+          242066,
+          236857,
+          242059,
+          238683
+        ],
+        "pairs": 6,
+        "savingsPct": 84.4579,
+        "wins": 6
+      }
+    }
+  },
+  "s2": {
+    "kills": 78,
+    "lifecycleAllowed": 6,
+    "lifecycleBlocked": 18,
+    "scansAllowed": 9,
+    "scansBlocked": 18
+  },
+  "story": {
+    "groups": 27,
+    "kills": 9,
+    "perRound": {
+      "abandon": {
+        "attempts": 8,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "cancelB",
+          "resume",
+          "register",
+          "accept",
+          "rebuildMemory"
+        ],
+        "authorSteps": 8,
+        "callsByActor": {
+          "lead": 5,
+          "r1": 2,
+          "r2": 1
+        },
+        "confirmations": 0,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "after": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "accept",
+          "reopen",
+          "lookupDecision",
+          "rebuildMemory"
+        ],
+        "authorSteps": 9,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "before": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "accept",
+          "reopen",
+          "lookupDecision",
+          "confirmOriginal",
+          "rebuildMemory"
+        ],
+        "authorSteps": 10,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "changed": {
+        "attempts": 8,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "saveChapter2",
+          "rebuildMemory",
+          "authorizeAndStart",
+          "register",
+          "accept",
+          "rebuildMemory"
+        ],
+        "authorSteps": 9,
+        "callsByActor": {
+          "lead": 5,
+          "r1": 2,
+          "r2": 1
+        },
+        "confirmations": 0,
+        "grants": 2,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "complete": {
+        "attempts": 12,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "saveChapter2",
+          "rebuildMemory",
+          "authorizeAndStart",
+          "register",
+          "accept",
+          "reopen",
+          "lookupDecision",
+          "rebuildMemory"
+        ],
+        "authorSteps": 13,
+        "callsByActor": {
+          "lead": 8,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 2,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "registered": {
+        "attempts": 12,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "saveChapter2",
+          "rebuildMemory",
+          "authorizeAndStart",
+          "register",
+          "accept",
+          "rebuildMemory"
+        ],
+        "authorSteps": 11,
+        "callsByActor": {
+          "lead": 8,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 2,
+        "implicit": 0,
+        "reviewCount": 98
+      },
+      "reject": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "reject"
+        ],
+        "authorSteps": 6,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "retry": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "accept",
+          "rebuildMemory"
+        ],
+        "authorSteps": 7,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "revoke": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "revoke"
+        ],
+        "authorSteps": 6,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "stop": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "stop"
+        ],
+        "authorSteps": 6,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      },
+      "undo": {
+        "attempts": 10,
+        "authorSequence": [
+          "authorizeAndStart",
+          "openNextDay",
+          "lookupB",
+          "confirmRetryB",
+          "register",
+          "accept",
+          "rebuildMemory",
+          "undo"
+        ],
+        "authorSteps": 8,
+        "callsByActor": {
+          "lead": 6,
+          "r1": 2,
+          "r2": 2
+        },
+        "confirmations": 1,
+        "grants": 1,
+        "implicit": 0,
+        "reviewCount": 0
+      }
+    }
+  }
+}

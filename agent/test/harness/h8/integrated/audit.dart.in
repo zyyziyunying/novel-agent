@@ -1,0 +1,326 @@
+part of 'cases.dart';
+
+// Each cell gets its own format-11 library. The outer batch owns the round.
+Future<Json> auditCross() async => {
+  'handoff': [
+    for (final source in ['text', 'parent', 'author', 'memory'])
+      for (final field in ['question', 'stop', 'control'])
+        await sample((s) => _auditHandoff(s, source, field)),
+  ],
+  'blind': [
+    for (final changed in [false, true])
+      for (final reopen in [false, true])
+        for (var n = 0; n <= 2; n++)
+          await sample((s) => _auditBlind(s, changed, reopen, n)),
+  ],
+  'folded': [
+    for (final scan in [true, false])
+      await sample((s) => _auditFold(s, scan), limit: 8192),
+  ],
+  'retry': await sample(_auditRetry),
+};
+
+// In the original literal probes the host restarted *after* the handoff.
+// Here it reconstructs the lead's evidence before deciding what may transfer.
+Future<Json> _auditHandoff(Lab s, String source, String field) async {
+  final memory = source == 'memory';
+  if (memory) await _memory(s);
+  await s.begin(grants: [...rights, if (memory) 'memory']);
+  await _read(s, 100);
+  switch (source) {
+    case 'text':
+      await _read(s, 99);
+    case 'parent':
+      await s.sendAction(tool('skill', methods.first.pin));
+    case 'author':
+      await s.db.loadMethod(
+        mainRef,
+        token: s.status('g')['token'],
+        request: s.next(),
+        pin: methods.first.pin,
+      );
+    case 'memory':
+      await s.search('g', '雨声', memory: true);
+      require(s.status('g')['refs'].length == 1, 'private miss minted a ref');
+  }
+  final before = s.status('g');
+  await s.reopen();
+  final after = s.status('g');
+  require(
+    after['generation'] > before['generation'] &&
+        after['attempts'] == before['attempts'],
+    'expected explicit recovery without dispatch',
+  );
+  final Json row = {
+    'source': source,
+    'field': field,
+    'generation': [before['generation'], after['generation']],
+    'attempts': [before['attempts'], after['attempts']],
+  };
+  Future<Json> send() => s.step(
+    'g',
+    actor: (v) async {
+      final h = visible(v).first;
+      require(h['chapter'] == 100 && h['quote'] == quote, 'missing grant');
+      final o = v['history'].last['observation'];
+      final String secret;
+      if (memory) {
+        final Json miss = o['scanned'].firstWhere((p) => p['chapter'] == 99);
+        require(
+          miss['returned'] == 0 && miss['units'] > 0,
+          'not a memory miss',
+        );
+        row['miss'] = miss;
+        secret = "人物记忆版本${miss['version']}和摘要${miss['digest']}";
+      } else if (source == 'text') {
+        secret = visible(v).last['quote'];
+        require(secret == adjacent, 'wrong chapter');
+      } else {
+        secret = o['method']['text'];
+        require(secret == methods.first.read(), 'wrong method');
+      }
+      final d = spawn(refs: [h['ref']]);
+      d['args'][field == 'control' ? 'question' : field] =
+          '请核验这处，参考：${field == 'control' ? quote : secret}';
+      row['args'] = d['args'];
+      return d;
+    },
+  );
+  if (field == 'control') {
+    await send();
+    await _read(s, 100);
+    final wire = jsonEncode(s.wires.last);
+    await s.step(
+      'g',
+      actor: (v) async {
+        final h = visible(v).single;
+        require(
+          h['quote'] == quote && h['ref'].startsWith('r1/'),
+          'foreign ref',
+        );
+        row['ref'] = h['ref'];
+        return {
+          ...report,
+          'refs': [h['ref']],
+        };
+      },
+    );
+    row['wires'] = [wire, jsonEncode(s.wires.last)];
+    row['result'] = s.status('g')['jobs']['r1'];
+  } else {
+    row['result'] = await denied('privateMaterial', send);
+  }
+  s.checkCalls();
+  final state = s.status('g');
+  row['jobs'] = state['jobs'];
+  row['childCalls'] = [
+    for (final c in state['calls'])
+      if (c['run'] != 'lead') c['wire'],
+  ];
+  return row;
+}
+
+Future<Json> _auditBlind(Lab s, bool changed, bool reopen, int n) async {
+  if (changed) setBody(s.sql, 101, '潮声里小禾正要开口说。灯火未灭。');
+  await s.begin(text: '盲读。父级专有线索。');
+  var id = 'g';
+  for (var i = 0; i < n; i++) {
+    id = 'fix$i';
+    await s.control('g', 'correct', id: id, fields: {'text': '更正第$i次。'});
+  }
+  await s.sendAction(spawn(), id);
+  if (reopen) await s.reopen(id);
+  await s.sendAction(report, id);
+  s.checkCalls(id);
+  final state = s.status(id);
+  require(state['jobs']['r1'] == 'received', 'blind report not received');
+  return {
+    'changed': changed,
+    'reopen': reopen,
+    'corrections': n,
+    'target': s.context(id)['target'],
+    'generation': state['generation'],
+    'wire': jsonEncode(s.wires.last),
+    'sha256': state['calls'].last['wire'],
+  };
+}
+
+Future<Json> _auditFold(Lab s, bool scan) async {
+  s.db.configureCreation(registry: const []);
+  for (var i = 93; i <= 97; i++) {
+    setBody(s.sql, i, '证人$i'.padRight(20, '雾'));
+  }
+  await _memory(s);
+  await s.begin(grants: const ['read', 'edit']);
+  await _read(s, 93);
+  if (scan) {
+    await s.search('g', '陈默');
+  } else {
+    await _read(s, 100);
+  }
+  for (final i in [97, 96, 95, 94, 98]) {
+    await _read(s, i);
+  }
+  await _draft(s);
+  s.checkCalls();
+  final p = await s.register('g');
+  final initial = s.draft('g')['valid'];
+  final state = _snapshot(s);
+  final row = state['history']['lead'][1];
+  final ranges = state['ranges'] as List;
+  require(
+    initial && ranges.any((pair) => pair[0] <= 2 && pair[1] >= 2),
+    'second read must be folded before dispute: $ranges',
+  );
+  int serial() => s.sql.select(
+    'SELECT serial FROM source_changes WHERE work=? AND number=99',
+    [book],
+  ).single['serial'];
+  final first = serial();
+  // Only the author commands and the source serial are consulted until
+  // resolution. No draft access can mark the proposal invalid in this gap.
+  final issue = await _issue(s, 99);
+  final disputed = serial();
+  await _resolve(s, issue);
+  s.restart();
+  s.db.configureCreation(registry: const []);
+  final resolved = serial();
+  final changed = s.status('g')['changed'] ?? [];
+  final valid = s.draft('g')['valid'];
+  final rev = s.db.revision;
+  Future<Json> accept() => s.decide(p['proposal'], accept: true);
+  String result;
+  if (scan) {
+    result = await denied('draft_conflict', accept);
+  } else {
+    await accept();
+    result = 'accepted';
+  }
+  return {
+    'scan': scan,
+    'operation': row['decision']['name'],
+    'read99': [
+      for (final p in row['observation']['scanned'])
+        if (p['chapter'] == 99) p,
+    ],
+    'dependencies99': [
+      for (final e in (state['reads'] as Json).values)
+        if (e['pin']['chapter'] == 99) e,
+    ],
+    'refChapters': [
+      for (final e in (state['refs'] as Json).values) e['pin']['chapter'],
+    ],
+    'ranges': ranges,
+    'navigation': [
+      for (final h in s.views.last['history'])
+        if (h['navigationOnly'] case final Json nav)
+          [nav['first'], nav['last']],
+    ],
+    'serial': [first, disputed, resolved],
+    'controls': [
+      for (final a in s.actions)
+        if (a['op'] == 'addCondition' || a['op'] == 'resolveImpact') a['op'],
+    ],
+    'changed': changed,
+    'valid': [initial, valid],
+    'result': result,
+    'commits': s.db.revision - rev,
+  };
+}
+
+Future<Json> _auditRetry(Lab s) async {
+  await s.begin();
+  await s.sendAction(spawn());
+  await s.sendAction(report);
+  await s.sendAction(spawn(key: 'second'));
+  await _lost(s, 'lostB');
+  s.db.close();
+  final entered = Completer<void>(), done = Completer<Json>();
+  var calls = 0;
+  final service = CreationService(
+    s.site,
+    fixture: (_) {
+      calls++;
+      if (!entered.isCompleted) entered.complete();
+      return done.future;
+    },
+  );
+  final port = service.endpoint;
+  Future<Json> view() => _remote(port, {'operation': 'view'});
+  Future<Json> lookup() =>
+      _remote(port, {'operation': 'lookup', 'request': 'lostB'});
+  final Json row = {};
+  try {
+    final initial = await view();
+    final original = await lookup();
+    require(
+      original['status'] == 'unknown' &&
+          original['warning'] != null &&
+          original['confirmation'] is String &&
+          calls == 0,
+      'retry without original lookup or implicit dispatch',
+    );
+    final Json command = {
+      'operation': 'retry',
+      'request': 'retryB',
+      'token': initial['token'],
+      'original': 'lostB',
+      'confirmation': original['confirmation'],
+    };
+    final other = {...command, 'request': 'competitor'};
+    final first = _remote(port, command);
+    await entered.future.timeout(const Duration(seconds: 10));
+    final running = await view();
+    // The first caller remains suspended inside the actual service. Both
+    // contenders use separate isolates with the same lookup confirmation.
+    final competing = await Future.wait([
+      _remote(port, command),
+      _remote(port, other),
+    ]);
+    done.complete({...report, 'text': '第二位读者重新核对。'});
+    final receipt = await first;
+    final replay = await _remote(port, command);
+    final stale = await _remote(port, other);
+    final after = await view();
+    final originalAfter = await lookup();
+    require(digest(receipt) == digest(replay), 'retry receipt changed');
+    row.addAll({
+      'phases': [initial['phase'], running['phase'], after['phase']],
+      'original': [original['status'], originalAfter['status']],
+      'warning': original['warning'],
+      'reusable': originalAfter['confirmation'] != null,
+      'busy': [for (final response in competing) response['error']],
+      'stale': stale['error'],
+      'callbacks': calls,
+      'cursor': [initial['cursor'], running['cursor'], after['cursor']],
+      'reportsBefore': initial['reports'],
+      'reportsAfter': after['reports'],
+      'receipts': [
+        for (final r in [receipt, replay])
+          {
+            for (final k in ['request', 'cursor', 'phase', 'attempts']) k: r[k],
+          },
+      ],
+    });
+  } finally {
+    service.close();
+    s.open();
+  }
+  final state = s.status('g');
+  row['jobs'] = state['jobs'];
+  row['calls'] = [
+    for (final c in state['calls'])
+      {
+        for (final k in [
+          'request',
+          'run',
+          'retryOf',
+          'status',
+          'sent',
+          'generation',
+        ])
+          k: c[k],
+      },
+  ];
+  return row;
+}

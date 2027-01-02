@@ -1,0 +1,295 @@
+// Compile this same driver against the two isolated hosts. Each stdin line
+// names a fixed workload. Every trial starts with an empty synthetic site.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart' show book, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../studio.dart';
+
+const _answer = {'kind': 'answer', 'text': '已核对。', 'refs': <String>[]};
+
+// The journal uses rollback mode. WAL growth alone misses its writes and
+// re-used frames. Sample logical progress payloads immediately after each
+// commit, only while constructing the workload, outside the timed interval.
+final class _Storage {
+  _Storage(this.s)
+    : format = s.sql.userVersion,
+      work = File('.local/${s.site.token}/${SqliteLibrary.fileName}') {
+    require(format == 10 || format == 11, 'unexpected synthetic format');
+    if (format == 10) {
+      final row = s.sql.select('SELECT ticket FROM sessions').single;
+      final run = RunFile.fromTicket(row['ticket']);
+      journal = File('.local/${run.token}/events.sqlite');
+      reader = sqlite3.open(journal!.path, mode: OpenMode.readOnly);
+    }
+    walBefore = _walBytes;
+  }
+  final Studio s;
+  final int format;
+  final File work;
+  File? journal;
+  Database? reader;
+  late final int walBefore;
+  int writes = 0, bytes = 0, latest = 0;
+  int get _walBytes {
+    final wal = File('${work.path}-wal');
+    return wal.existsSync() ? wal.lengthSync() : 0;
+  }
+
+  void observe(String edge) {
+    if (format == 10
+        ? !edge.startsWith('journal/')
+        : edge != 'transaction/after') {
+      return;
+    }
+    final table = format == 10 ? 'snapshot' : 'task_progress';
+    latest = (reader ?? s.sql)
+        .select('SELECT length(CAST(body AS BLOB)) AS size FROM $table')
+        .single['size'];
+    writes++;
+    bytes += latest;
+  }
+
+  void close() {
+    reader?.dispose();
+    reader = null;
+  }
+
+  Json finish(int journalCommits) {
+    final walAfter = _walBytes;
+    if (reader != null) {
+      require(
+        reader!.select('SELECT count(*) AS n FROM events').single['n'] ==
+            journalCommits + 1,
+        'journal count',
+      );
+    }
+    close();
+    s.db.close();
+    final files = [work, ?journal];
+    for (final db in files) {
+      for (final suffix in ['-wal', '-journal']) {
+        final side = File('${db.path}$suffix');
+        require(
+          !side.existsSync() || side.lengthSync() == 0,
+          'unflushed side file',
+        );
+      }
+    }
+    return {
+      'progressWrites': writes,
+      'progressWriteBytes': bytes,
+      'progressBytes': latest,
+      // Reuse and automatic checkpointing can even make this net change negative.
+      'workWalBeforeBytes': walBefore,
+      'workWalAfterBytes': walAfter,
+      'workWalGrowthBytes': walAfter - walBefore,
+      'workBytes': work.lengthSync(),
+      'journalBytes': journal?.lengthSync() ?? 0,
+      'persistedBytes': files.fold<int>(0, (sum, db) => sum + db.lengthSync()),
+    };
+  }
+}
+
+Future<Json> _trial(Json plan, int turns) async {
+  final s = Studio(plan);
+  s.db.close();
+  _Storage? storage;
+  final inputs = <Json>[];
+  void open({bool preparing = false}) {
+    s.db = s.site.open(
+      onOpen: (db) => s.sql = db,
+      boundary: preparing ? (edge) => storage?.observe(edge) : null,
+      fixture: (v) async {
+        final i = inputs.length;
+        inputs.add(v);
+        if (i == turns) return _answer;
+        return {
+          'kind': 'tool',
+          'name': 'search',
+          'args': {'query': '检索$i'},
+        };
+      },
+    );
+  }
+
+  open(preparing: true);
+  try {
+    seedBook(s.sql, 101);
+    setBody(s.sql, 101, plan['original']);
+    for (var n = 93; n < 100; n++) {
+      setBody(s.sql, n, '');
+    }
+    final source = [
+      for (var i = 0; i < turns; i++) '检索$i',
+    ].join('、').padRight(510, '雾');
+    setBody(s.sql, 100, source);
+    await s.send(s.startRequest('g'));
+    final ref = s.ref('g');
+    var step = s.status('g');
+    final first = step['cursor'] as int;
+    final meter = storage = _Storage(s);
+    final format = meter.format;
+    var workCommits = 0;
+    final events = s.sql.commits.listen((_) => workCommits++);
+    for (var i = 0; i < turns; i++) {
+      step = await s.db.stepCheckpoint(
+        ref,
+        token: step['token'],
+        request: 'search-$i',
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    await events.cancel();
+    final journalCommits = format == 10 ? (step['cursor'] as int) - first : 0;
+    final sizes = meter.finish(journalCommits);
+    require(inputs.length == turns, 'unexpected preparation dispatch');
+
+    // Continuous wall interval. Full status on both sides, then the actual
+    // decision and its committed receipt. No file probes or digests inside.
+    final clock = Stopwatch()..start();
+    open();
+    final opened = clock.elapsedMicroseconds;
+    final before = s.status('g');
+    final dynamic db = s.db;
+    final prior = format == 11 ? db.progressReads as int : 0;
+    final viewed = clock.elapsedMicroseconds;
+    final restored = await s.db.restoreCheckpoint(
+      ref,
+      token: before['token'],
+      request: 'resume',
+    );
+    final reads = format == 11 ? (db.progressReads as int) - prior : null;
+    final resumed = clock.elapsedMicroseconds;
+    final automatic = inputs.length - turns;
+    final result = await s.db.stepCheckpoint(
+      ref,
+      token: restored['token'],
+      request: 'finish',
+    );
+    clock.stop();
+    final total = clock.elapsedMicroseconds;
+    final refs = [for (var i = 1; i <= turns; i++) 'lead/e$i-1'];
+    require(
+      before['phase'] == 'ready' &&
+          before['blocked'] == null &&
+          before['attempts'] == turns &&
+          before['tools'] == turns &&
+          before['calls'].length == turns &&
+          digest(before['refs']) == digest(refs) &&
+          restored['phase'] == 'ready' &&
+          automatic == 0,
+      'incomplete recovery',
+    );
+
+    // Check durable effects using another connection, outside the clock.
+    s.db.close();
+    open();
+    final end = s.status('g');
+    final log = s.goal('g')['sessions'].single['log'];
+    final receipt = jsonDecode(
+      s.sql
+          .select("SELECT receipt FROM step_receipts WHERE id='finish'")
+          .single['receipt'],
+    );
+    require(
+      result['phase'] == 'answered' &&
+          result['request'] == 'finish' &&
+          digest(receipt) == digest(result) &&
+          end['phase'] == 'answered' &&
+          end['blocked'] == null &&
+          end['attempts'] == turns + 1 &&
+          end['tools'] == turns &&
+          digest(end['refs']) == digest(refs) &&
+          log['text'] == _answer['text'] &&
+          log['result'] == 'answer' &&
+          s.db.revision == 0 &&
+          s.db.body(book, 'c101', 'v101') == plan['original'] &&
+          s.db.body(book, 'c100', 'v100') == source &&
+          inputs.length == turns + 1,
+      'different persisted outcome',
+    );
+    final calls = List<Json>.from(end['calls']);
+    require(calls.length == inputs.length, 'attempt count');
+    for (final (i, a) in calls.indexed) {
+      require(
+        a['request'] == (i < turns ? 'search-$i' : 'finish') &&
+            a['action'] == i + 1 &&
+            a['status'] == 'settle' &&
+            a['sent'] == true &&
+            a['run'] == 'lead' &&
+            a['wire'] is String,
+        'incomplete attempt',
+      );
+      if (i > 0) {
+        final hit = visible(inputs[i]).last;
+        require(
+          hit['ref'] == refs[i - 1] &&
+              hit['chapter'] == 100 &&
+              hit['version'] == 'v100' &&
+              hit['quote'] == source,
+          'missing search result',
+        );
+      }
+    }
+    return {
+      'format': format,
+      'turns': turns,
+      'sample': digest(s.site.token),
+      'workCommits': workCommits,
+      'journalCommits': journalCommits,
+      'commits': workCommits + journalCommits,
+      'progressRows': reads,
+      'verifiedFrames': restored['verifiedFrames'] ?? 0,
+      'verifiedUnits': restored['verifiedUnits'] ?? 0,
+      ...sizes,
+      'openUs': opened,
+      'statusUs': viewed - opened,
+      'restoreUs': resumed - viewed,
+      'throughRestoreUs': resumed,
+      'nextUs': total - resumed,
+      'totalUs': total,
+      'automatic': automatic,
+      'calls': calls.length,
+      'tools': end['tools'],
+      'phase': end['phase'],
+      'answer': log['text'],
+      'views': digest(inputs),
+      'wires': digest([for (final a in calls) a['wire']]),
+      'effects': digest([log, end['refs'], source, plan['original']]),
+    };
+  } finally {
+    storage?.close();
+    s.db.close();
+  }
+}
+
+Future<void> main() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    await _trial(plan, 4);
+  });
+  stdout.writeln('READY');
+  await stdout.flush();
+  await for (final line
+      in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
+    final turns = int.parse(line);
+    require(const [2, 40, 112].contains(turns), 'unsupported workload');
+    late final Json sample;
+    await isolated(() async {
+      sample = await _trial(plan, turns);
+    });
+    stdout.writeln(jsonEncode(sample));
+    await stdout.flush();
+  }
+}

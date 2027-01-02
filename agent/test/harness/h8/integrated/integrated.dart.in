@@ -1,0 +1,40 @@
+// One kernel for every candidate path, including the real crash workers.
+import 'dart:convert';
+import 'dart:io';
+
+import '../../../../tool/h8_evidence.dart' show isolated;
+import 'cases.dart' as cases;
+import 'paired.dart' as paired;
+
+Future<void> main(List<String> args) async {
+  if (args.first == 'paired') return paired.main();
+  if (!['story', 'cross', 'smoke3'].contains(args.first)) {
+    return cases.main(args);
+  }
+  const base = 'docs/research/runs';
+  cases.plan = jsonDecode(
+    File('$base/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  final spec = jsonDecode(
+    File('$base/2027-01-02-h8-s3/cases.json').readAsStringSync(),
+  );
+  final quick = args.single == 'smoke3';
+  await isolated(() async {
+    for (var round = 1; round <= (quick ? 1 : spec['rounds']); round++) {
+      final Iterable<String> groups = args.single == 'cross'
+          ? ['cross']
+          : quick
+          ? ['complete', 'cross']
+          : spec['story'].keys.cast<String>();
+      for (final id in groups) {
+        stderr.writeln('S3 $round $id');
+        final result = id == 'cross'
+            ? await cases.auditCross()
+            : await cases.runStory(spec, id);
+        stdout.writeln(
+          jsonEncode({'id': id, 'round': round, 'result': result}),
+        );
+      }
+    }
+  });
+}

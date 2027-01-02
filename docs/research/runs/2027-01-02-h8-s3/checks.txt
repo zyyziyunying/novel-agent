@@ -1,0 +1,42 @@
+2027-01-02  H8-S3 综合验收，等待作者确认
+S2 实现 778f1cd，状态登记 38faf67。全程仅使用新建合成库、脚本决定、可控时钟及本机进程。
+未调用真实模型、未接入或迁移已有作品、未改历史冻结入口及原有验证门槛。
+软件版本 0.3.0，macOS arm64，Dart 3.13.7，Python 3.14.6。命令在仓库根目录执行。
+
+历史对照单独计分
+按原提交核对第五次审核原件及交接副本各 10 个摘要。D1 临时重新装配后执行五份原探针。
+scan 3154、lifecycle 3702、owner-compare 1086、literal 5955、second 1449 字节，均与原始观察逐字节一致。
+python3 -B docs/research/runs/2027-01-02-h8-d1/replay.py  原 7 批逐字节一致，36 条 R4 对照及 576 条 D1 候选，含 72 次强杀。复审 3 版各 30 条，另 4 条早期记录及 15 次独立强杀。
+python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py  核验 22 份历史清单共 525 个摘要及原档。
+本轮另在原 regress.py 的 run 上分三组执行，使用同一新输出目录，最后执行原 verify。复跑全部 2112 条通过原判据。
+第一组 fixed 532 及 candidate 284。第二组 after 612 及 review 80。第三组 repairs 包含 R1 106、R2 155、R3 343。
+串行复现等价入口为 python3 -B docs/research/runs/2027-01-02-h8-d1/regress.py。旧 H8.5 需本机可读取开机标识。
+python3 -B docs/research/runs/2027-01-02-h8-s1/verify.py --rerun  原宿主 72 条及 8 组补测逐字节一致。
+D1、S1、S2 各自 SHA256SUMS 分别 92、44、32 项核对通过。
+
+工程检查
+dart analyze  无问题
+python3 -B agent/tool/h8_integrated.py analyze  候选装配按 --fatal-infos 检查通过
+python3 -B agent/tool/h8_integrated.py format  4 份新增模板无变化
+python3 -B -m unittest discover -s tool/s5  43 项通过
+dart run tool/version.dart --check  0.3.0，4 个 pubspec 以及 CHANGELOG 一致
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  先运行的既有 1148 项全部通过，含本机回环服务及模拟供应商。
+dart format --output=none --set-exit-if-changed agent/test/harness/h8/integrated_test.dart  新增测试无格式变化。
+
+同一候选，原始输出与本次构建清单比对
+python3 -B agent/tool/h8_integrated.py run  一次构建候选，另构建同负载的独立 S1 计时对照。临时文件位于 .local。
+s1 72、review 8、run 48、supplement 7 逐字节一致。对应的 21 和 78 次强杀包含在原题内。
+cross 3 轮，每轮 12 个转授（含 3 个私有记忆）、12 份盲读、2 个折叠对照和 1 个服务重试竞争。
+story 9 组各三轮，27 条。拒绝、撤权、停止分别开库，展开共 33 库、330 次脚本决定尝试。3 次提交前强杀、6 次提交后强杀，均核对断点、退出码和实际存储。
+完整主流程、未变化重试或取消、证词变化、作者事务与撤销经独立只读检查。事先补充调用日期、按收到报告生成取舍、逐条记忆版本与引文核验。
+
+paired 2、40、112 次查证各六对，先后交替，36 个独立合成库。全部输入、完整报文与持久效果按档相同。在既有测试和历史回归完成后计时。
+112 次中位数 1084893 → 75248 微秒，降低 93.064%，6 对均更快，满足至少 20% 和 5 对的双重标准。
+计时从打开连接前到下一次答复与回执完成。进度字节是逻辑正文累计值，WAL 净增长不是物理写入量。
+正式候选内核 SHA-256 717c4bf91b23384255d4f26ea8a94c93655c5c813b8e8099bb6031228b9d5cdb，7 批均核对。实际装配的 65 份运行时源码与 S2 一致。
+python3 -B docs/research/runs/2027-01-02-h8-s3/verify.py  默认复算通过。历史原题与补测保存本次摘要，相同原始字节从冻结清单所指文件读取。
+python3 -B docs/research/runs/2027-01-02-h8-s3/check_tampering.py  73 种错误全部拒绝（34 创作、20 交叉、10 计时、9 归属）。另以模拟耗时核对阈值边界，不计入测量。
+dart test agent/test/harness/h8/integrated_test.dart -j 1 -r expanded  新增 4 项通过，含合成库重跑完整主流程及交叉复核。两批共 1152 项。
+git diff --check  通过。检查本次相关 8 份文档的 801 处相对链接及锚点，无错误。
+python3 -B docs/research/runs/2027-01-02-h8-s3/verify.py --rerun  重新装配的候选与主记录全部装配源文件一致，六批非计时结果逐字节一致，独立 18 对测量通过。112 次档两端中位数分别为 1054768、72487 微秒，降幅 93.1277%，6/6 对更快。
+复跑内核 SHA-256 55e9eb3ceb27e0963cb3975ef1f06d831a3de4fafd3743d405c79e621557f74f，仅作独立复现。复跑测量未并入首个完整候选的原始数据或统计。

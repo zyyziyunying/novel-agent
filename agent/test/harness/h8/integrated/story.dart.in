@@ -1,0 +1,636 @@
+part of 'cases.dart';
+
+// The only direct fixture writes are before any author action. A later change
+// to testimony must pass through saveChapter, including memory invalidation.
+Future<void> _seedFerry(Lab s, Json spec, bool gaps) async {
+  final String downstream = spec['downstream'];
+  setBody(s.sql, 2, spec['early']);
+  final hash = sha256.convert(utf8.encode(downstream)).toString();
+  s.sql.execute('INSERT INTO objects VALUES(?,?)', [hash, downstream]);
+  s.sql.execute(
+    "INSERT INTO chapters VALUES('ferry','c102',102,'渡口','v102',0)",
+  );
+  s.sql.execute(
+    "INSERT INTO versions VALUES('ferry','c102','v102',1,NULL,?,0,?)",
+    [hash, downstream.length],
+  );
+  s.model.run = (c) {
+    final fact = switch (c.number) {
+      2 => ('陈默', '出处', c.body.contains('守灯人') ? '守灯人' : '渡船名册'),
+      101 when c.body.contains('正要开口') => ('林舟', '动作', '正要开口'),
+      101 => ('林舟', '陈述', c.body.contains('守灯人') ? '守灯人' : '渡船名册'),
+      102 => ('阿岚', '动作', '放下船桨'),
+      _ => null,
+    };
+    if (fact == null) return [];
+    return [
+      event(
+        fact.$3,
+        subject: fact.$1,
+        property: fact.$2,
+        start: c.body.indexOf(fact.$3),
+      ),
+    ];
+  };
+  await s.act('rebuildMemory');
+  final page = s.db.impacts(book);
+  Json find(String text) =>
+      page['events'].singleWhere((e) => e['text'] == text);
+  await s.act('addCondition', {
+    'source': find('正要开口')['proof'],
+    'target': find('放下船桨')['anchor'],
+    'type': 'cause',
+    'mode': 'via',
+  });
+  for (final c in page['chapters']) {
+    if (c['number'] >= (gaps ? 101 : 3)) {
+      await s.act('verifyDependencies', {'node': c['node']});
+    }
+  }
+  require(
+    s.db.covered(book) == 102 && s.db.itemReviews(book).isEmpty,
+    'bad seed',
+  );
+  s.model.calls.clear();
+  s.actions.clear();
+}
+
+const _instruction = '只改选段，核实林舟从何处得知陈默的名字，不写成亲见。';
+Future<void> _grant(Lab s, String id, {required bool share}) async {
+  final q = s.startRequest(
+    id,
+    text: _instruction,
+    grants: share ? rights : ['read', 'edit'],
+  );
+  final page = s.db.locateHistory(
+    q,
+    HistoryQuery('陈默'),
+    scope: historical(first: 2, last: 2, until: 100, share: share, aliases: {}),
+  );
+  try {
+    require(
+      page.status == HistoryStatus.ok &&
+          !page.more &&
+          page.locations.length == 1,
+      'ambiguous testimony',
+    );
+    await s.send(q, history: page.select([0]));
+  } finally {
+    page.close();
+  }
+  await _read(s, 2, id);
+}
+
+// Only observe the actual input. Case identifiers and script counters cannot
+// choose the testimony that appears in the final fragment.
+Json _testimony(Json v) {
+  final h = visible(v).single;
+  require(
+    h['chapter'] == 2 &&
+        h['source'] == 'prose' &&
+        h['start'] == 0 &&
+        h['end'] == h['quote'].length &&
+        !h['quote'].contains('船夫'),
+    'wrong chapter',
+  );
+  return h;
+}
+
+Future<void> _readers(Lab s, Json notes) async {
+  await _grant(s, 'g', share: true);
+  await s.step('g', actor: (v) async => spawn(refs: [_testimony(v)['ref']]));
+  await _read(s, 2);
+  await s.step(
+    'g',
+    actor: (v) async {
+      final h = _testimony(v);
+      require(
+        h['ref'].startsWith('r1/') && h['quote'].contains('守灯人'),
+        'wrong reader A grant',
+      );
+      return {
+        ...report,
+        'text': '只说听守灯人转述。',
+        'refs': [h['ref']],
+      };
+    },
+  );
+  await s.sendAction(spawn(key: 'blind'));
+  await _lost(s, 'original-b');
+  final wire = jsonEncode(s.wires.last);
+  require(
+    !wire.contains('守灯人') &&
+        !wire.contains('船夫') &&
+        !wire.contains(_instruction) &&
+        visible(s.views.last).isEmpty,
+    'B learned testimony',
+  );
+  final before = s.status('g');
+  require(
+    before['jobs']['r1'] == 'received' && before['phase'] == 'unknown',
+    'unfinished reader',
+  );
+  final n = s.views.length;
+  s.now = s.now.add(const Duration(days: 1));
+  s.restart();
+  final opened = s.status('g');
+  final query = s.db.lookupAttempt(mainRef, 'original-b');
+  require(
+    opened['owner'] == false &&
+        opened['phase'] == 'unknown' &&
+        digest(opened['reports']) == digest(before['reports']) &&
+        opened['reports']['r1']['text'] == '只说听守灯人转述。' &&
+        s.context('g')['instruction'] == _instruction &&
+        query['warning'] != null &&
+        query['confirmation'] != null &&
+        n == s.views.length,
+    'unreliable reconnect',
+  );
+  await denied('unknown', () => s.resume());
+  notes['opened'] = {
+    'phase': opened['phase'],
+    'jobs': opened['jobs'],
+    'report': opened['reports']['r1'],
+    'warning': query['warning'],
+    'calls': n,
+    'implicit': s.views.length - n,
+    'options': opened['options'],
+  };
+}
+
+Future<void> _finishReaders(Lab s, bool abandon) async {
+  if (abandon) {
+    await s.control('g', 'cancelChild', fields: {'session': 'g', 'run': 'r2'});
+    await s.resume();
+  } else {
+    final before = s.views.length;
+    await _retry(s, 'original-b', 'retry-b', {
+      ...report,
+      'text': '这句没有说明两人见过。',
+    });
+    require(
+      s.views.length == before + 1 &&
+          digest(s.wires.last) == digest(s.wires[before - 1]),
+      'blind retry input changed',
+    );
+  }
+  await s.sendAction(take(1));
+  if (!abandon) await s.sendAction(take(2));
+  require(
+    s.db.lookupAttempt(mainRef, 'original-b')['confirmation'] == null,
+    'retry still possible',
+  );
+}
+
+Future<String> _writeAndRegister(Lab s, Json notes, String id) async {
+  final consumed = s.status(id)['consumed'] as List;
+  await s.step(
+    id,
+    actor: (v) async {
+      final h = _testimony(v);
+      final String line = h['quote'];
+      final uses = <Json>[];
+      for (final item in v['history']) {
+        if (item['decision']?['name'] != 'wait') continue;
+        final Json delivered = item['observation'];
+        final String opinion = delivered['report']['text'];
+        uses.add({
+          'run': delivered['run'],
+          'adopt': true,
+          'reason': switch (opinion) {
+            '只说听守灯人转述。' when line.contains('守灯人') => '转述与原句相符',
+            '这句没有说明两人见过。' => '没有亲见的依据',
+            _ => throw StateError('unsupported claim'),
+          },
+        });
+      }
+      require(
+        line.contains('守灯人') != line.contains('渡船名册'),
+        'ambiguous source',
+      );
+      return {
+        'kind': 'replace',
+        'text': '林舟说，他${line.substring(2, line.length - 1)}',
+        'refs': [h['ref']],
+        if (uses.isNotEmpty) 'uses': uses,
+      };
+    },
+  );
+  final d = s.draft(id);
+  final h = d['cited'].single;
+  final evidence = _snapshot(s, id)['reads'] as Json;
+  require(
+    d['valid'] &&
+        h['chapter'] == 2 &&
+        h['ref'].startsWith('lead/') &&
+        d['reports'].length == consumed.length,
+    'lost manuscript evidence',
+  );
+  final r = await s.register(id);
+  final status = s.status(id);
+  notes[id] = {
+    'fragment': d['fragment'],
+    'cited': h,
+    'reports': d['reports'],
+    'jobs': status['jobs'],
+    'consumed': status['consumed'],
+    'proposal': r['proposal'],
+    'committed': r['committed'],
+    'reads': evidence.values.toList(),
+  };
+  return r['proposal'];
+}
+
+Future<void> _change(
+  Lab s,
+  Json spec,
+  Json notes, {
+  String? proposal,
+  bool gaps = false,
+}) async {
+  final prior = s.status('g');
+  final originalToken = prior['token'];
+  final info = s.db.lookupAttempt(mainRef, 'original-b');
+  final count = s.views.length;
+  await s.act('saveChapter', {'chapterId': 'c2', 'body': spec['late']});
+  final coverage = s.db.covered(book);
+  s.restart();
+  final state = s.status('g');
+  require(
+    state['blocked'] == 'draft_conflict' &&
+        state['changed'].contains(2) &&
+        digest(state['reports']) == digest(prior['reports']),
+    'stale report',
+  );
+  final rev = s.db.revision;
+  if (proposal != null) {
+    require(!s.draft('g')['valid'], 'stale manuscript');
+    await denied('draft_conflict', () => s.decide(proposal, accept: true));
+  } else {
+    require(
+      info['confirmation'] != null &&
+          s.db.lookupAttempt(mainRef, 'original-b')['confirmation'] == null,
+      'old confirmation active',
+    );
+    require(prior['phase'] == 'unknown', 'expected lost response');
+    // The original token must be rejected on generation alone. Repeat
+    // with a fresh view to independently exercise the changed-source veto.
+    notes['veto'] = [
+      for (final e in [
+        ('checkpoint_busy', originalToken),
+        ('draft_conflict', state['token']),
+      ])
+        await denied(
+          e.$1,
+          () => s.db.retryUnknown(
+            mainRef,
+            token: e.$2,
+            request: 'stale',
+            original: 'original-b',
+            confirmation: info['confirmation'],
+          ),
+        ),
+    ];
+  }
+  require(
+    s.views.length == count && s.db.revision == rev,
+    'stale action produced work',
+  );
+  await s.act('rebuildMemory');
+  s.restart();
+  final review = s.db.itemReviews(book);
+  final expected = [
+    if (gaps)
+      for (var n = 3; n <= 100; n++) n,
+  ];
+  require(
+    coverage == 1 &&
+        s.db.covered(book) == 102 &&
+        digest(review) == digest(expected) &&
+        (s.db.impacts(book)['reviews'] as List).every(
+          (r) => r['target'] == 'gap',
+        ),
+    'unexpected downstream review',
+  );
+  notes['reviewAfterChange'] = review;
+  notes['reextracted'] = [for (final c in s.model.calls) c.number];
+  if (proposal != null) {
+    await denied('draft_conflict', () => s.decide(proposal, accept: true));
+    require(!s.draft('g')['valid'], 'old draft revived');
+  }
+  notes['change'] = {
+    'coverage': [coverage, s.db.covered(book)],
+    'blocked': state['blocked'],
+    'changed': state['changed'],
+    'denied': proposal == null ? 'retry' : 'accept',
+    'calls': s.views.length - count,
+    'head': (await s.db.load()).work(book).currentHeads['c2'],
+  };
+  s.model.calls.clear();
+  await _grant(s, 'fresh', share: false);
+}
+
+// Cross-check the materialized state against the active version and its
+// exact evidence span. A changed checkpoint digest alone is insufficient.
+Future<List<Json>> _facts(Lab s) async {
+  final state = s.db.stateAt(book, 102);
+  final heads = (await s.db.load()).work(book).currentHeads;
+  require(
+    state.length == 3 &&
+        digest(state) == digest(s.db.stateAt(book, 102, fromStart: true)),
+    'memory replay mismatch',
+  );
+  return [
+    for (final n in [2, 101, 102])
+      _fact(
+        s,
+        state.values.singleWhere((v) => v['number'] == n),
+        n,
+        heads['c$n']!,
+      ),
+  ];
+}
+
+Json _fact(Lab s, Json v, int n, String version) {
+  final body = s.db.body(book, 'c$n', version);
+  final Json e = v['evidence'];
+  require(
+    v['chapterId'] == 'c$n' &&
+        v['versionId'] == version &&
+        body.substring(e['start'], e['end']) == e['text'] &&
+        e['text'] == v['value'],
+    'memory not bound to source',
+  );
+  return {
+    for (final key in ['chapterId', 'versionId', 'value', 'evidence'])
+      key: v[key],
+  };
+}
+
+Future<Json> _readBook(Lab s) async {
+  final work = (await s.db.load()).work(book);
+  final chapter = work.chapters[100], next = work.chapters[101];
+  return {
+    'head': work.currentHeads['c101'],
+    'body': chapter.body,
+    'versions': s.sql
+        .select(
+          "SELECT count(*) AS n FROM versions WHERE work='ferry' AND chapter='c101'",
+        )
+        .single['n'],
+    'otherHeads': digest({...work.currentHeads}..remove('c101')),
+    'downstream': next.body,
+    'review': next.needsReview,
+    'coverage': s.db.covered(book),
+    'revision': s.db.revision,
+  };
+}
+
+Future<void> _adopt(
+  Lab s,
+  Json spec,
+  Json row,
+  String id,
+  String proposal,
+  String path,
+) async {
+  final previous = await _readBook(s);
+  final baseline = digest(s.db.stateAt(book, 102));
+  row['factsBefore'] = await _facts(s);
+  final before = path == 'before';
+  final cut = ['complete', 'before', 'after'].contains(path);
+  final mark = s.decision(proposal, accept: true, id: 'decision');
+  final calls = s.views.length;
+  require(
+    previous['body'] == spec['original'] &&
+        previous['coverage'] == 102 &&
+        previous['versions'] == 1 &&
+        previous['review'] == false &&
+        s.draft(id)['valid'],
+    'unexpected publication',
+  );
+  if (cut) {
+    row['kill'] = await _kill(s, 'accept', before ? 'before' : 'after', {
+      'revision': s.db.revision,
+      'proposal': proposal,
+    });
+    final prior = s.db.authorView(book, request: 'decision')['receipt'];
+    row['priorReceipt'] = prior;
+    if (before) {
+      require(
+        prior == null && digest(await _readBook(s)) == digest(previous),
+        'partial publication',
+      );
+      await s.submit(mark);
+    } else {
+      require(prior != null, 'lost committed receipt');
+    }
+  } else {
+    await s.submit(mark);
+  }
+  final receipt = s.db.authorResult(book, 'decision')!;
+  s.restart();
+  require(
+    digest(receipt) ==
+            digest(s.db.authorView(book, request: 'decision')['receipt']) &&
+        receipt['proposal'] == proposal &&
+        receipt['decision'] == 'acceptProposal' &&
+        receipt['committed'] == previous['revision'] + 1 &&
+        s.db.receipt('decision')!.fingerprint == mark.fingerprint,
+    'receipt mismatch',
+  );
+  final accepted = await _readBook(s);
+  final String fragment = id == 'fresh'
+      ? spec['newFragment']
+      : spec['oldFragment'];
+  final exact = (spec['original'] as String).replaceRange(
+    spec['selection'][0],
+    spec['selection'][1],
+    fragment,
+  );
+  require(
+    accepted['body'] == exact &&
+        accepted['versions'] == 2 &&
+        accepted['head'] == receipt['version'] &&
+        accepted['revision'] == receipt['committed'] &&
+        accepted['otherHeads'] == previous['otherHeads'] &&
+        accepted['coverage'] == 100 &&
+        accepted['review'] == true &&
+        accepted['downstream'] == spec['downstream'] &&
+        s.model.calls.isEmpty &&
+        calls == s.views.length,
+    'non-atomic acceptance',
+  );
+  row['before'] = previous;
+  row['accepted'] = accepted;
+  row['receipt'] = receipt;
+  await s.act('rebuildMemory');
+  final reviews = s.db.impacts(book)['reviews'] as List;
+  final issue = reviews.singleWhere((r) => r['number'] == 102);
+  require(
+    issue['checks'].single['status'] == 'missing' &&
+        s.db.covered(book) == 102 &&
+        digest(s.db.stateAt(book, 102)) != baseline &&
+        s.model.calls.single.number == 101 &&
+        s.db.itemReviews(book).contains(102),
+    'downstream dependency',
+  );
+  row['factsAfter'] = await _facts(s);
+  row['rebuilt'] = {
+    'coverage': s.db.covered(book),
+    'reviews': s.db.itemReviews(book),
+    'check': issue['checks'].single['status'],
+    'calls': [for (final c in s.model.calls) c.number],
+  };
+  if (path == 'undo') {
+    await s.act('restoreVersion', {'chapterId': 'c101', 'versionId': 'v101'});
+    s.restart();
+    final restored = await _readBook(s);
+    final check = s.db
+        .impacts(book)['events']
+        .singleWhere((e) => e['number'] == 102)['checks']
+        .single;
+    require(
+      restored['body'] == spec['original'] &&
+          restored['head'] == 'v101' &&
+          restored['coverage'] == 102 &&
+          digest(s.db.stateAt(book, 102)) == baseline &&
+          restored['review'] == true &&
+          restored['downstream'] == spec['downstream'] &&
+          s.db.impacts(book)['reviews'].single['id'] == issue['id'] &&
+          check['status'] == 'met' &&
+          s.draft(id)['status'] == 'accepted' &&
+          !s.draft(id)['valid'] &&
+          digest(receipt) == digest(s.db.authorResult(book, 'decision')!),
+      'undo lost history',
+    );
+    row['factsRestored'] = await _facts(s);
+    row['restored'] = {
+      ...restored,
+      'check': check['status'],
+      'reviews': s.db.itemReviews(book),
+    };
+  }
+}
+
+// A record of explicit author operations, not a count of UI clicks.
+// Exclude seed construction and observer reads used only by the verifier.
+Json _evidence(Lab s, List<String> operations) {
+  final attempts = <Json>[];
+  final wires = <Json>[];
+  for (final entry in s.sql.select(
+    'SELECT data,session FROM calls ORDER BY rowid',
+  )) {
+    final Json a = jsonDecode(entry['data']);
+    final i = attempts.length;
+    final w = s.wires[i];
+    final raw = jsonEncode(w);
+    require(
+      a['sent'] &&
+          sha256.convert(utf8.encode(raw)).toString() == a['wire'] &&
+          raw.length == a['inner'],
+      'call identity',
+    );
+    attempts.add({
+      'session': entry['session'],
+      for (final k in [
+        'request',
+        'day',
+        'run',
+        'action',
+        'status',
+        'wire',
+        'inner',
+        'retryOf',
+      ])
+        if (a.containsKey(k)) k: a[k],
+    });
+    wires.add(w);
+  }
+  require(
+    attempts.length == s.views.length && s.automatic == 0,
+    'hidden attempt',
+  );
+  return {
+    'operations': operations,
+    'transactions': s.actions,
+    'attempts': attempts,
+    'frames': wires,
+    'usage': s.db.creationUsage(book),
+    'automatic': s.automatic,
+  };
+}
+
+Future<Json> _storyPath(Json spec, String path) => sample((s) async {
+  final gaps = path == 'registered';
+  await _seedFerry(s, spec, gaps);
+  final row = <String, dynamic>{};
+  final ops = ['authorizeAndStart', 'openNextDay', 'lookupB'];
+  await _readers(s, row);
+  String? old;
+  if (path != 'changed') {
+    final cancel = path == 'abandon';
+    ops.addAll(cancel ? ['cancelB', 'resume'] : ['confirmRetryB']);
+    await _finishReaders(s, cancel);
+    old = await _writeAndRegister(s, row, 'g');
+    ops.add('register');
+  }
+  if (['stop', 'revoke', 'reject'].contains(path)) {
+    final original = await _readBook(s);
+    if (path == 'reject') {
+      await s.decide(old!, accept: false);
+    } else {
+      await s.control('g', path);
+    }
+    s.restart();
+    final rev = s.db.revision;
+    await denied('draft_conflict', () => s.decide(old!, accept: true));
+    final after = await _readBook(s);
+    require(
+      s.db.revision == rev &&
+          after['body'] == spec['original'] &&
+          after['coverage'] == 102 &&
+          after['versions'] == 1 &&
+          after['otherHeads'] == original['otherHeads'] &&
+          s.draft('g')['status'] != 'accepted',
+      'control ignored',
+    );
+    return {
+      ...row,
+      'book': after,
+      'goal': s.goal('g')['state'],
+      'proposal': s.draft('g')['status'],
+      ..._evidence(s, [...ops, path]),
+    };
+  }
+  String id = 'g';
+  if (['complete', 'changed', 'registered'].contains(path)) {
+    await _change(s, spec, row, proposal: old, gaps: gaps);
+    id = 'fresh';
+    ops.addAll(['saveChapter2', 'rebuildMemory', 'authorizeAndStart']);
+    old = await _writeAndRegister(s, row, id);
+    ops.add('register');
+  }
+  await _adopt(s, spec, row, id, old!, path);
+  ops.add('accept');
+  if (row['kill'] != null) {
+    ops.addAll([
+      'reopen',
+      'lookupDecision',
+      if (path == 'before') 'confirmOriginal',
+    ]);
+  }
+  ops.add('rebuildMemory');
+  if (path == 'undo') ops.add('undo');
+  return {...row, ..._evidence(s, ops)};
+});
+
+Future<Json> runStory(Json spec, String id) async {
+  if (id == 'control') {
+    return {
+      for (final path in ['reject', 'revoke', 'stop'])
+        path: await _storyPath(spec, path),
+    };
+  }
+  return _storyPath(spec, id);
+}

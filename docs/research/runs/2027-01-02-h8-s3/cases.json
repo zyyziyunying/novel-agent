@@ -1,0 +1,28 @@
+{
+  "base": "38faf67",
+  "implementation": "778f1cd",
+  "format": 11,
+  "rounds": 3,
+  "story": {
+    "complete": "A delivered, B unknown, next day, original lookup, confirmed retry, register, edit c2, deny old proposal, fresh mandate, accept, lose response, verify c102",
+    "retry": "Unchanged source. Consume A once and retry B after lookup",
+    "abandon": "Abandon only the optional blind reader. Deliver with A",
+    "changed": "Change chapter 2 while B is unknown. No old retry, read again",
+    "registered": "Change testimony after registration. Reject acceptance at current revision",
+    "before": "Kill before acceptance commits. Check empty receipt, explicitly complete original request",
+    "after": "Kill after acceptance commits. Query the original receipt only",
+    "control": "Reject, revoke and stop independently, no publication",
+    "undo": "Restore accepted selection and memory. Do not clear an outstanding review"
+  },
+  "cross": ["handoffAfterRestart", "blindDifferential", "privateMiss", "foldedDispute", "retryRace"],
+  "work": "ferry",
+  "target": 101,
+  "selection": [3, 10],
+  "original": "潮声里林舟正要开口说。灯火未灭。",
+  "early": "林舟只听守灯人提过陈默的名字。",
+  "late": "林舟只在渡船名册上读过陈默的名字。",
+  "oldFragment": "林舟说，他只听守灯人提过陈默的名字",
+  "newFragment": "林舟说，他只在渡船名册上读过陈默的名字",
+  "downstream": "阿岚见林舟欲言，放下船桨。",
+  "paired": {"rounds":6, "steps":[2,40,112], "minimumSavingsPct":20,"minimumWins":5}
+}
