@@ -1,0 +1,162 @@
+--- a/checkpoint_session.dart
++++ b/checkpoint_session.dart
+@@ -500,4 +500 @@
+-      if (b.behind &&
+-          const ['reply', 'method'].contains(r.events.last['kind'])) {
+-        _checkReplyPrefix(b);
+-      }
++      if (b.behind && r.events.last['kind'] == 'reply') _checkReplyPrefix(b);
+--- a/checkpoint_step.dart
++++ b/checkpoint_step.dart
+@@ -45 +44,0 @@
+-          b.replay.jobs.values.any((j) => j['state'] == 'reported') ||
+@@ -83,14 +82 @@
+-        try {
+-          await _decideStep(b, run, hidden, id, fp);
+-        } on Object {
+-          // A rolled-back publication can leave the in-memory link ahead
+-          // of the durable cursor. Yield the claim after reserving an ID
+-          // or losing the projection. Recovery alone may reconcile a hold.
+-          if (!_closed &&
+-              r.hold?['sent'] != true &&
+-              (_hasStep(id) || !_authorWindows.containsKey(ref.session))) {
+-            _owners.remove(ref.session);
+-            _authorWindows.remove(ref.session);
+-          }
+-          rethrow;
+-        }
++        await _decideStep(b, run, hidden, id, fp);
+@@ -197 +182,0 @@
+-    if (until < n) hidden = _concealed(w, until);
+@@ -401,18 +385,0 @@
+-          if (!fresh && a['until'] < room.until) {
+-            final withheld = _concealed(b.ref.work, a['until']);
+-            // An earlier cutoff may conceal even a previously shareable
+-            // quote, including an unforwarded one folded out of the view.
+-            if (withheld.isNotEmpty) {
+-              _verifySources(b.ref.work, {
+-                ...c,
+-                'dependencies': _pinsFor(r, run: 'lead'),
+-              }, withheld);
+-            }
+-            final String text = selection.visible['text'];
+-            if (_blocked(
+-              [...withheld, if (text.runes.length > 1) text],
+-              [a['question'], a['stop']],
+-            )) {
+-              throw const Denied('privateMaterial');
+-            }
+-          }
+--- a/child_control.dart
++++ b/child_control.dart
+@@ -296,4 +296 @@
+-          } else if (const [
+-            'reply',
+-            'method',
+-          ].contains(r.events.last['kind'])) {
++          } else if (r.events.last['kind'] == 'reply') {
+--- a/d1_actions.dart
++++ b/d1_actions.dart
+@@ -22,4 +22,2 @@
+-         AND state IN ('running','waiting') AND control=?
+-         AND NOT EXISTS(SELECT 1 FROM clock_stops t WHERE t.work=sessions.work
+-           AND t.goal=sessions.goal AND t.session=sessions.id AND t.at>=0)''',
+-      [...b.ref._args, b.context['checkpoint']['control']],
++         AND state IN ('running','waiting')''',
++      b.ref._args,
+@@ -48,13 +46,5 @@
+-  Iterable<Method> _allowedMethods(Json? job) {
+-    if (job == null) return _methods;
+-    if (job['spec']['mode'] != 'scoped') return const [];
+-    // Pin the whole reviewed description. A matching body does not authorize
+-    // a replacement example, use case, tool suggestion or visibility flag.
+-    final reviewed = methods.singleWhere(
+-      (m) => m.id == '伏笔回收' && m.version == '1',
+-    );
+-    final allowed = digest(reviewed.describe(Tool.values.toSet()));
+-    return _methods.where(
+-      (m) => digest(m.describe(Tool.values.toSet())) == allowed,
+-    );
+-  }
++  Iterable<Method> _allowedMethods(Json? job) => job == null
++      ? _methods
++      : job['spec']['mode'] == 'fresh'
++      ? const <Method>[]
++      : _methods.where((m) => digest(m.pin) == digest(methods.last.pin));
+@@ -160,3 +149,0 @@
+-    // A lead writing later in the story can know facts that are not
+-    // visible at this cutoff. Keep its free text on the lead's side.
+-    final earlier = scoped && room.until < c['basis']['number'];
+@@ -171,2 +157,0 @@
+-          : earlier
+-          ? '只据所指原句，哪些事实有依据，哪些仍有疑问？'
+@@ -176 +161 @@
+-      if (scoped) 'stop': earlier ? '列出依据和缺口后停止。' : job!['spec']['stop'],
++      if (scoped) 'stop': job!['spec']['stop'],
+@@ -192,4 +177 @@
+-        'methods': [
+-          for (final m in _allowedMethods(job))
+-            {...m.describe(tools), if (scoped) 'view': 'scoped'},
+-        ],
++        'methods': [for (final m in _allowedMethods(job)) m.describe(tools)],
+@@ -235 +217 @@
+-        (open > 0 || ready + inbox > 0 || r.state['consumed'].isNotEmpty) &&
++        (open > 0 || ready + inbox > 0) &&
+--- a/harness/evidence_window.dart
++++ b/harness/evidence_window.dart
+@@ -358 +358 @@
+-    if (kind == 'answer' || kind == 'replace' || kind == 'stop') {
++    if (kind == 'answer' || kind == 'replace') {
+--- a/harness/protocol.dart
++++ b/harness/protocol.dart
+@@ -129,2 +129 @@
+-      if ((output || kind == ActionKind.stop) && raw.containsKey('uses'))
+-        'uses',
++      if (output && raw.containsKey('uses')) 'uses',
+--- a/openai_decision.dart
++++ b/openai_decision.dart
+@@ -98,14 +98 @@
+-          kind: _obj({
+-            'text': _str,
+-            if (d1 &&
+-                team &&
+-                kind == 'stop' &&
+-                (input['remaining']['jobs'] as Json).containsValue('consumed'))
+-              'uses': _array(
+-                _obj({
+-                  'run': _str,
+-                  'adopt': {'type': 'boolean'},
+-                  'reason': _str,
+-                }),
+-              ),
+-          }),
++          kind: _obj({'text': _str}),
+@@ -287,3 +273,0 @@
+-        tag == 'stop' &&
+-            args.containsKey('uses') !=
+-                match['properties'][tag]['properties'].containsKey('uses') ||
+--- a/replay_window.dart
++++ b/replay_window.dart
+@@ -44 +44,2 @@
+-    permits: (v) => !_blocked(_concealed(b.ref.work, task['until']), v),
++    permits: (v) =>
++        !_blocked(_concealed(b.ref.work, b.context['basis']['number']), v),
+@@ -210,12 +210,0 @@
+-          if (auditD1 != null) {
+-            final wire = ContextWire.build(
+-              inner,
+-              Breakpoints.spaced,
+-              child: run != 'lead',
+-            );
+-            _requireEvent(
+-              sha256.convert(wire.bytes).toString() ==
+-                  window.frames.last['wire'],
+-            );
+-            auditD1!(_copyRecord(wire.generation));
+-          }
+--- a/sqlite_library.dart
++++ b/sqlite_library.dart
+@@ -67,3 +66,0 @@
+-  // Test-only observer. Capture the serialized frame before a crash can
+-  // prevent the simulated transport from returning any observation.
+-  void Function(Json)? auditD1;

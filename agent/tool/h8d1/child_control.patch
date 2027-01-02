@@ -1,0 +1,8 @@
+--- a/child_control.dart
++++ b/child_control.dart
+@@ -296 +296,4 @@
+-          } else if (r.events.last['kind'] == 'reply') {
++          } else if (const [
++            'reply',
++            'method',
++          ].contains(r.events.last['kind'])) {

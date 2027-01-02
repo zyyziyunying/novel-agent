@@ -1,0 +1,15 @@
+--- a/harness/protocol.dart
++++ b/harness/protocol.dart
+@@ -53,0 +54,8 @@
++    if (raw.containsKey('next')) {
++      if (kind != ActionKind.tool && kind != ActionKind.delegate) {
++        throw const FormatException('无效运行指派');
++      }
++      readText(raw['next']);
++      final d = Decision.parse(Map<String, dynamic>.of(raw)..remove('next'));
++      return Decision._(d.kind, raw, d.tool);
++    }
+@@ -121 +129,2 @@
+-      if (output && raw.containsKey('uses')) 'uses',
++      if ((output || kind == ActionKind.stop) && raw.containsKey('uses'))
++        'uses',

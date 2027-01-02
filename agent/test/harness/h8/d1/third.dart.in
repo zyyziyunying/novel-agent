@@ -1,0 +1,391 @@
+// D1 synthetic quota, time, ownership and process-death probes.
+// The worker only gets a fresh site ticket and a fault location. Its actor
+// reconstructs the next decision solely from the current public projection.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/context_wire.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied, RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, setBody;
+import '../../../../tool/h8_evidence.dart' show require, isolated;
+import '../../h2/scenario.dart' show waitFor;
+
+part 'third_faults.dart';
+part 'third_limits.dart';
+
+const _ref = CheckpointRef(book, 'g', 'g');
+const _answer = '只写听说。';
+const _question = '林舟从什么渠道知道姓名？';
+const _blind = '独立阅读选段，报告直观感受。';
+const _search = {
+  'kind': 'tool',
+  'name': 'search',
+  'args': {'query': '陈默'},
+};
+
+Json _job([String? ref]) => {
+  'kind': 'delegate',
+  'name': 'spawn',
+  'args': {
+    'mode': ref == null ? 'fresh' : 'scoped',
+    'key': 'witness',
+    'question': _question,
+    'purpose': '区分听说和亲见',
+    'deliverable': 'observation',
+    'until': 101,
+    'stop': '只看授权材料',
+    'refs': [?ref],
+  },
+};
+
+Json _report([String? ref]) => {
+  'kind': 'report',
+  'text': ref == null ? '林舟欲言又止。' : '林舟只听船夫提过姓名。',
+  'refs': [?ref],
+  'counterRefs': [],
+  'gaps': [],
+};
+
+Json _finish({bool use = false, String? citation}) => {
+  'kind': citation == null ? 'answer' : 'replace',
+  'text': citation == null ? '先保留。' : '林舟说，他只听船夫提过陈默的名字',
+  'refs': [?citation],
+  'uses': [
+    if (use) {'run': 'r1', 'adopt': true, 'reason': '和原句相符'},
+  ],
+};
+
+Json _skill(Json input) {
+  final method = (input['methods'] as List).singleWhere(
+    (v) => v['id'] == '有限视角',
+  );
+  return {
+    'kind': 'tool',
+    'name': 'skill',
+    'args': {
+      for (final k in ['id', 'version', 'digest']) k: method[k],
+    },
+  };
+}
+
+Json _author(Json input) {
+  final hits = <Json>[
+    for (final m in input['history'])
+      ...List<Json>.from(m['observation']?['matches'] ?? []),
+  ];
+  final List history = input['history'];
+  if (input['goal'] == _question) {
+    if (hits.isEmpty) {
+      return {'kind': 'tool', 'name': 'read', 'args': input['catalog'].single};
+    }
+    final quote = hits.single;
+    require(quote['quote'].contains('只听船夫提过'), 'missing transfer');
+    return _report(quote['ref']);
+  }
+  final Json jobs = input['remaining']['jobs'];
+  if (!history.any((h) => h['observation']?['method'] != null)) {
+    return _skill(input);
+  }
+  if (hits.isEmpty) return _search;
+  final ref = hits.single['ref'] as String;
+  if (jobs.isEmpty) return _job(ref);
+  if (jobs['r1'] == 'received') return waitFor('r1');
+  require(
+    jobs['r1'] == 'consumed' &&
+        history.any(
+          (h) => h['observation']?['report']?['text'] == '林舟只听船夫提过姓名。',
+        ),
+    'missing report',
+  );
+  if (history.last['author'] != _answer) {
+    return {'kind': 'ask', 'text': '是否保留姓名？'};
+  }
+  return _finish(use: true, citation: ref);
+}
+
+typedef _Decision = FutureOr<Json> Function(Json input);
+Future<String> _refusal(FutureOr<Object?> Function() f) async {
+  try {
+    await f();
+  } on LibraryFailure catch (e) {
+    return e.code;
+  } on Denied catch (e) {
+    return e.reason;
+  }
+  throw StateError('unexpected success');
+}
+
+AuthorRequest _control(String name) => AuthorRequest.fromJson({
+  'work': book,
+  'root': 'g',
+  'session': 'g',
+  'revision': 0,
+  'id': 'control-$name',
+  'op': name,
+  'control': 1,
+  if (name == 'cancelChild') 'run': 'r1',
+});
+
+class _Lab {
+  _Lab(this.site, {this.limit = 16384});
+  final AuthorSite site;
+  final int limit;
+  late SqliteLibrary db;
+  late Database sql;
+  int now = 1000;
+  String? boot = 'd1-test-boot';
+  bool readable = true;
+  String session = 'g';
+  int seq = 0;
+  int automatic = 0;
+  String next() => 'cmd-${++seq}';
+  CheckpointRef get ref => CheckpointRef(book, 'g', session);
+  Json get st => db.checkpointStatus(ref);
+  File get log => File('wire.jsonl');
+  List<Json> get calls => log.existsSync()
+      ? [for (final s in log.readAsLinesSync()) jsonDecode(s)]
+      : [];
+  _Decision? _actor;
+
+  void open({void Function(String)? boundary}) {
+    db = site.open(
+      onOpen: (d) => sql = d,
+      windowLimit: limit,
+      boundary: boundary,
+      boot: () => boot!,
+      ticks: () => readable ? now : throw StateError('clock unavailable'),
+      fixture: (input) async {
+        final actor = _actor;
+        _actor = null;
+        if (actor == null) {
+          automatic++;
+          throw StateError('implicit or repeated callback');
+        }
+        final child = [_question, _blind].contains(input['goal']);
+        final wire = ContextWire.build(input, Breakpoints.spaced, child: child);
+        wire.verify(input, Breakpoints.spaced, child: child);
+        final decision = await actor(input);
+        final entry = {
+          'session': session,
+          'child': child,
+          'view': input,
+          'units': wire.units,
+          'wire': sha256.convert(wire.bytes).toString(),
+          'out': jsonEncode(decision).length,
+          'action': decision['name'] ?? decision['kind'],
+        };
+        log.writeAsStringSync(
+          '${jsonEncode(entry)}\n',
+          mode: FileMode.append,
+          flush: true,
+        );
+        return decision;
+      },
+    );
+    db.auditD1 = (wire) {
+      final body = jsonEncode(wire);
+      File(
+        'bodies.jsonl',
+      ).writeAsStringSync('$body\n', mode: FileMode.append, flush: true);
+    };
+    require(sql.userVersion == 9, 'not D1');
+  }
+
+  void reopen() {
+    db.close();
+    open();
+    db.authorView(book);
+    require(!st['owner'], 'reopen granted a token');
+  }
+
+  Future<void> start(Json plan, String probe) async {
+    seedBook(sql, 101);
+    setBody(sql, 101, plan['original']);
+    setBody(sql, 2, plan['first']);
+    final ordinary = probe == 'goal' || probe == 'input';
+    if (probe.startsWith('tools')) {
+      db.configureD1(tools: int.parse(probe.substring(5)));
+    }
+    if (probe == 'fee') db.configureD1(fee: 24000);
+    final q = AuthorRequest.fromJson({
+      'work': book,
+      'id': 'g',
+      'op': 'start',
+      'revision': 0,
+      'chapter': 'c101',
+      'version': 'v101',
+      'start': 3,
+      'end': 10,
+      'text': '核对林舟的视角。',
+      'grants': ordinary ? <String>[] : ['read', 'edit', 'delegate', 'share'],
+    });
+    if (ordinary) {
+      await db.author(q);
+      return;
+    }
+    final page = db.locateHistory(
+      q,
+      HistoryQuery('陈默'),
+      scope: historical(first: 2, last: 2, aliases: {}, share: true),
+    );
+    try {
+      require(
+        page.status == HistoryStatus.ok && page.locations.length == 1,
+        'missing history',
+      );
+      await db.author(q, history: page.select([0]));
+    } finally {
+      page.close();
+    }
+  }
+
+  Future<Json> step([_Decision actor = _author, String? request]) async {
+    require(_actor == null, 'concurrent actor');
+    _actor = actor;
+    try {
+      return await db.stepCheckpoint(
+        ref,
+        token: st['token'],
+        request: request ?? next(),
+      );
+    } finally {
+      _actor = null;
+    }
+  }
+
+  Future<Json> reply([String? request]) => db.stepCheckpoint(
+    ref,
+    token: st['token'],
+    request: request ?? next(),
+    reply: _answer,
+  );
+  Future<Json> claim([String? key, String? token]) => db.restoreCheckpoint(
+    ref,
+    token: token ?? st['token'],
+    request: key ?? next(),
+  );
+
+  Future<void> until(bool Function(Json) ready) async {
+    for (int i = 0; i <= 11; i++) {
+      final s = st;
+      if (ready(s)) return;
+      if (s['phase'] == 'waiting') {
+        await reply();
+      } else {
+        require(s['phase'] == 'ready', 'unexpected state ${s['phase']}');
+        await step();
+      }
+    }
+    throw StateError('host did not stop');
+  }
+
+  Future<void> finish() async {
+    await until((s) => s['phase'] == 'done');
+    final Json draft = db.authorView(book)['goals'].single['drafts'].single;
+    require(
+      draft['valid'] == true &&
+          draft['cited'].single['version'] == 'v2' &&
+          draft['reports'].single['run'] == 'r1',
+      'unverified manuscript',
+    );
+  }
+
+  Json snapshot({bool evidence = false}) {
+    final status = st;
+    return {
+      for (final k in [
+        'cursor',
+        'linked',
+        'phase',
+        'generation',
+        'owner',
+        'attempts',
+        'jobs',
+        'consumed',
+        'next',
+        'totals',
+        'blocked',
+        'rebuild',
+        if (evidence) ...['budget', 'events', 'frames', 'refs'],
+      ])
+        if (status.containsKey(k)) k: status[k],
+      'calls': calls.length,
+      'drafts': sql.select('SELECT id FROM manuscripts').length,
+    };
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 3 && args.first == 'fault') {
+    return _worker(args[1], jsonDecode(args[2]));
+  }
+  if (args.single != 'after') throw const FormatException('only D1');
+  final Json cases = jsonDecode(
+    File('docs/research/runs/2027-01-02-h8-d1/third.json').readAsStringSync(),
+  );
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final entry in cases.entries) {
+    for (var n = 1; n <= 3; n++) {
+      await isolated(() async {
+        final String probe = entry.value['probe'];
+        final s = _Lab(
+          AuthorSite.create(checkpoints: true),
+          limit: probe == 'input' ? 8192 : 16384,
+        );
+        s.open();
+        try {
+          await s.start(plan, probe);
+          final Json obs = {};
+          Json? beforeDamage;
+          if (entry.key.startsWith('D10')) {
+            await _quota(s, entry.value, obs);
+          } else if (entry.key.startsWith('D11')) {
+            beforeDamage = await _time(s, entry.value, obs);
+          } else {
+            await _crash(s, entry.value, obs);
+          }
+          require(
+            s.automatic == 0 && s.db.revision == 0,
+            'implicit calls or work changed',
+          );
+          print(
+            jsonEncode({
+              'id': entry.key,
+              'round': n,
+              'probe': probe,
+              'automatic': s.automatic,
+              'revision': s.db.revision,
+              'obs': obs,
+              'calls': s.calls,
+              'bodies': {
+                if (File('bodies.jsonl').existsSync())
+                  for (final body in File('bodies.jsonl').readAsLinesSync())
+                    sha256.convert(utf8.encode(body)).toString(): jsonDecode(
+                      body,
+                    ),
+              },
+              if (beforeDamage != null) 'beforeDamage': true,
+              'end': beforeDamage ?? s.snapshot(evidence: true),
+            }),
+          );
+        } catch (_) {
+          stderr.writeln('failed ${entry.key}/$n ($probe)');
+          rethrow;
+        } finally {
+          s.db.close();
+        }
+      });
+    }
+  }
+}

@@ -1,0 +1,8 @@
+--- a/finalization.dart
++++ b/finalization.dart
+@@ -242 +242,4 @@
+-          } else if (r.events.last['kind'] == 'reply') {
++          } else if (const [
++            'method',
++            'reply',
++          ].contains(r.events.last['kind'])) {

@@ -1,0 +1,24 @@
+--- a/reconciliation.dart
++++ b/reconciliation.dart
+@@ -105 +105 @@
+-            const ['reply', 'reserve'].contains(claim['kind']),
++            const ['reply', 'method', 'reserve'].contains(claim['kind']),
+@@ -163 +163 @@
+-          r.events.last['kind'] == 'reply',
++          const ['method', 'reply'].contains(r.events.last['kind']),
+@@ -170,2 +170,5 @@
+-      dialog.isNotEmpty &&
+-          row['dialog'] == jsonEncode(dialog.sublist(0, dialog.length - 1)),
++      r.events.last['kind'] == 'method'
++          ? row['dialog'] == jsonEncode(dialog)
++          : dialog.isNotEmpty &&
++                row['dialog'] ==
++                    jsonEncode(dialog.sublist(0, dialog.length - 1)),
+@@ -264 +267,3 @@
+-        final replyAhead = b.behind && r.events.last['kind'] == 'reply';
++        final replyAhead =
++            b.behind &&
++            const ['method', 'reply'].contains(r.events.last['kind']);
+@@ -301 +306 @@
+-      if (prior['kind'] == 'reserve' || prior['kind'] == 'reply') {
++      if (const ['reserve', 'method', 'reply'].contains(prior['kind'])) {

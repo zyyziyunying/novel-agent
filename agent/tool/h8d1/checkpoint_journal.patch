@@ -1,0 +1,63 @@
+--- a/checkpoint_journal.dart
++++ b/checkpoint_journal.dart
+@@ -3 +3 @@
+-// Format 8 is opt-in. H2's format 201 has no continuation protocol.
++// Format 9 is opt-in. H2's format 201 has no continuation protocol.
+@@ -17 +17 @@
+-PRAGMA user_version=8;
++PRAGMA user_version=9;
+@@ -23 +23 @@
+-PRAGMA user_version=203;
++PRAGMA user_version=204;
+@@ -57,0 +58,2 @@
++    'next': 'lead',
++    'loaded': <Json>[],
+@@ -71,0 +74,2 @@
++  String get next => state['next'];
++  Json get inbox => {for (final j in jobs.entries) j.key: j.value['state']};
+@@ -79 +83 @@
+-    'tools': 12 - state['tools'],
++    'tools': state['binding']['toolCap'] - state['tools'],
+@@ -124,0 +129,10 @@
++      case 'method':
++        _requireEvent(
++          run == 'lead' &&
++              hold == null &&
++              phase == 'ready' &&
++              next == run &&
++              data['observation']['origin'] == 'author' &&
++              data['decision']['name'] == 'skill',
++        );
++        _decision(run, data);
+@@ -133,0 +148,5 @@
++              run == next &&
++              data['origin'] == (run == 'lead' ? 'lead' : 'child') &&
++              data['inner'] > 0 &&
++              data['wire'] is String &&
++              data['jobsHash'] == digest(inbox) &&
+@@ -178,0 +198 @@
++        if (next == run) state['next'] = 'lead';
+@@ -192 +212,14 @@
+-      _requireEvent(++state['tools'] <= 12);
++      _requireEvent(++state['tools'] <= state['binding']['toolCap']);
++      if (d['name'] == 'skill') {
++        final Json method = o['method'];
++        _requireEvent(
++          method['text'] is String &&
++              method['text'].length <= 4096 &&
++              digest(method['text']) == method['digest'] &&
++              digest(d['args']) == digest(Map.of(method)..remove('text')) &&
++              !(state['loaded'] as List).any(
++                (m) => m['run'] == run && m['id'] == method['id'],
++              ),
++        );
++        state['loaded'].add(<String, dynamic>{'run': run, ...d['args']});
++      }
+@@ -231,0 +265,2 @@
++      state['next'] = _route(run, d, o);
++      _requireEvent(next == 'lead' || jobs[next]?['state'] == 'ready');
+@@ -233,0 +269 @@
++      state['next'] = 'lead';
+@@ -277 +313 @@
+-      if (db.userVersion != 203) throw _corrupt;
++      if (db.userVersion != 204) throw _corrupt;

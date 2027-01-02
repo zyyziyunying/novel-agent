@@ -1,0 +1,60 @@
+--- a/continuation.dart
++++ b/continuation.dart
+@@ -40 +40,2 @@
+-    'feeLeft': _feeLimit - r.state['paid'] - reserved - unknown,
++    'feeLeft':
++        r.state['binding']['feeCap'] - r.state['paid'] - reserved - unknown,
+@@ -52 +53,5 @@
+-          data['mode'] == 'offline-84' &&
++          data['mode'] == 'offline-d1' &&
++          data['feeCap'] >= 0 &&
++          data['feeCap'] <= _feeLimit &&
++          data['toolCap'] >= 0 &&
++          data['toolCap'] <= 12 &&
+@@ -64,0 +70 @@
++    final blind = r.jobs[event['run']]?['spec']?['mode'] == 'fresh';
+@@ -75,2 +81,3 @@
+-          data['remaining']['decisions'] == r.budget['requests'] &&
+-          data['remaining']['tools'] == r.budget['tools'] &&
++          data['remaining']['decisions'] ==
++              (blind ? 1 : r.budget['requests']) &&
++          data['remaining']['tools'] == (blind ? 0 : r.budget['tools']) &&
+@@ -81 +88 @@
+-  if (kind == 'reserve' || kind == 'reply') {
++  if (kind == 'reserve' || kind == 'method' || kind == 'reply') {
+@@ -88 +95 @@
+-                ['reserve', 'reply'].contains(e['kind']),
++                ['reserve', 'method', 'reply'].contains(e['kind']),
+@@ -110,0 +118,3 @@
++  'origin',
++  'wire',
++  'jobsHash',
+@@ -145,0 +156,9 @@
++          },
++          'method' => {
++            'request': ids.putIfAbsent(
++              e['data']['request'],
++              () => ids.length + 1,
++            ),
++            'origin': 'author',
++            'decision': e['data']['decision'],
++            'observation': e['data']['observation'],
+@@ -333 +352,4 @@
+-        _feeLimit - out['paid'] - out['reserved'] - out['unknownCost'];
++        b.context['checkpoint']['feeCap'] -
++        out['paid'] -
++        out['reserved'] -
++        out['unknownCost'];
+@@ -416 +438,4 @@
+-    if (kind == 'reserve' || kind == 'reply' || kind == 'release') {
++    if (kind == 'reserve' ||
++        kind == 'method' ||
++        kind == 'reply' ||
++        kind == 'release') {
+@@ -426,2 +451,4 @@
+-    if (!['settle', 'received', 'reply', 'release'].contains(kind)) return;
+-    final Json cmd = kind == 'reply'
++    if (!['settle', 'received', 'method', 'reply', 'release'].contains(kind)) {
++      return;
++    }
++    final Json cmd = kind == 'reply' || kind == 'method'

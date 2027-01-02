@@ -1,0 +1,15 @@
+--- a/checkpoint_step.dart
++++ b/checkpoint_step.dart
+@@ -86,6 +86,6 @@
+-          // A rolled-back publication can leave the in-memory link ahead
+-          // of the durable cursor. Yield the claim after reserving an ID
+-          // or losing the projection. Recovery alone may reconcile a hold.
+-          if (!_closed &&
+-              r.hold?['sent'] != true &&
+-              (_hasStep(id) || !_authorWindows.containsKey(ref.session))) {
++          // A failed preflight can discard the in-memory projection. A
++          // committed report without an inbox event must also be reconciled.
++          if (r.hold == null &&
++              (b.behind ||
++                  !_authorWindows.containsKey(ref.session) ||
++                  r.jobs.values.any((j) => j['state'] == 'reported'))) {

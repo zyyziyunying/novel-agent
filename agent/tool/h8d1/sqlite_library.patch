@@ -1,0 +1,43 @@
+--- a/sqlite_library.dart
++++ b/sqlite_library.dart
+@@ -44,0 +45 @@
++part 'd1_actions.dart';
+@@ -65,0 +67,38 @@
++  // Test-only observer. Capture the serialized frame before a crash can
++  // prevent the simulated transport from returning any observation.
++  void Function(Json)? auditD1;
++  List<Method> _methods = methods;
++  int _toolCap = 12, _feeCap = _feeLimit;
++  bool _reverse = false;
++
++  // The fixture can restrict a new target or install a reviewed text catalog.
++  // No transport, path, executable action or new permission is registered.
++  void configureD1({
++    List<Method>? registry,
++    bool reverse = false,
++    int tools = 12,
++    int fee = _feeLimit,
++  }) {
++    final list = registry ?? methods;
++    if (tools < 0 ||
++        tools > 12 ||
++        fee < 0 ||
++        fee > _feeLimit ||
++        list.map((m) => m.id).toSet().length != list.length ||
++        _stepping.isNotEmpty ||
++        _claiming.isNotEmpty) {
++      throw _invalidDraft;
++    }
++    _methods = List.unmodifiable(list);
++    _reverse = reverse;
++    _toolCap = tools;
++    _feeCap = fee;
++  }
++
++  Future<Json> loadMethod(
++    CheckpointRef ref, {
++    required String token,
++    required String request,
++    required Json pin,
++  }) =>
++      _advanceD1(ref, token: token, request: request, method: _copyRecord(pin));

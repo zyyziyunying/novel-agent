@@ -1,0 +1,32 @@
+{
+  "base": "ab9f5db",
+  "handoff": "9b73e8a",
+  "format": [
+    9,
+    204
+  ],
+  "prior": "060a935a11937baeaf07cf276430847001f641ff614e31e7ddb7b28e05d88130",
+  "plans": {
+    "first": "d43ed0eebbf22cd58834673b222c32c509aa1419d73a92703e935eb58425c82e",
+    "second": "b4c822877f8ed6fa489bdb0f85fd2bebf7ec2915c461f23370330229fa0470e0",
+    "third": "b14ff7ebf9389bebe783854705292fabcb89b7064f3054f7aa1e8eb8e7813664"
+  },
+  "counts": [
+    12,
+    12,
+    12,
+    12,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    24,
+    24
+  ],
+  "rounds": 3,
+  "baseline": 36,
+  "candidate": 576,
+  "regression": 2112
+}

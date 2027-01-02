@@ -1,0 +1,151 @@
+--- a/checkpoint_step.dart
++++ b/checkpoint_step.dart
+@@ -12,0 +13,11 @@
++  }) {
++    if (run != 'lead' || schedule != null) throw _invalidDraft;
++    return _advanceD1(ref, token: token, reply: reply, request: request);
++  }
++
++  Future<Json> _advanceD1(
++    CheckpointRef ref, {
++    required String token,
++    String? reply,
++    String? request,
++    Json? method,
+@@ -16 +27 @@
+-    final fp = digest(['step', ref._args, token, run, reply, schedule]);
++    final fp = digest(['advance-d1', ref._args, token, reply, method]);
+@@ -33,0 +45 @@
++          b.replay.jobs.values.any((j) => j['state'] == 'reported') ||
+@@ -39 +51,17 @@
+-      if (reply != null) {
++      final run = r.next;
++      if (method != null) {
++        if (run != 'lead' || r.phase != 'ready' || r.budget['tools'] <= 0) {
++          throw _busy;
++        }
++        final demand = r.jobs.values
++            .where((j) => j['state'] == 'ready' || j['state'] == 'received')
++            .length;
++        if (r.budget['tools'] <= demand) throw const Denied('finishReserve');
++        final observation = _method(b, run, method, hidden, author: true);
++        _recordStep(b, 'method', run, {
++          'request': id,
++          'fp': fp,
++          'decision': {'kind': 'tool', 'name': 'skill', 'args': method},
++          'observation': observation,
++        });
++      } else if (reply != null) {
+@@ -42,2 +70 @@
+-        if (schedule != null ||
+-            run != 'lead' ||
++        if (run != 'lead' ||
+@@ -56 +83,14 @@
+-        await _decideStep(b, run, hidden, id, fp, schedule);
++        try {
++          await _decideStep(b, run, hidden, id, fp);
++        } on Object {
++          // A rolled-back publication can leave the in-memory link ahead
++          // of the durable cursor. Yield the claim after reserving an ID
++          // or losing the projection. Recovery alone may reconcile a hold.
++          if (!_closed &&
++              r.hold?['sent'] != true &&
++              (_hasStep(id) || !_authorWindows.containsKey(ref.session))) {
++            _owners.remove(ref.session);
++            _authorWindows.remove(ref.session);
++          }
++          rethrow;
++        }
+@@ -66 +106 @@
+-        if (event['kind'] == 'reply' &&
++        if (const ['reply', 'method'].contains(event['kind']) &&
+@@ -90 +130 @@
+-    if (kind == 'reply' || kind == 'reserve') {
++    if (const ['method', 'reply', 'reserve'].contains(kind)) {
+@@ -150 +189,0 @@
+-    Json? schedule,
+@@ -155 +194 @@
+-    final fresh = spec?['mode'] == 'fresh';
++
+@@ -158,14 +197,2 @@
+-    final grants = child
+-        ? [
+-            for (final g in all)
+-              if (!fresh &&
+-                  g.transferable &&
+-                  g.chapter <= until &&
+-                  (spec!['refs'] as List).any((id) {
+-                    final pin = r.refs[id]?['pin'];
+-                    return pin != null &&
+-                        g.pin.entries.every((e) => pin[e.key] == e.value);
+-                  }))
+-                g,
+-          ]
+-        : all;
++    if (until < n) hidden = _concealed(w, until);
++    final grants = _projectGrants(r, run, all);
+@@ -179 +206 @@
+-    final tools = child ? <Tool>{} : _windowTools(c);
++    final tools = _actionsFor(c, r.jobs[run]);
+@@ -185,0 +213,2 @@
++    final blind = spec?['mode'] == 'fresh';
++    final task = _headerFor(c, r.jobs[run], selection, room, tools);
+@@ -194 +223 @@
+-      methods: digest([]),
++      methods: digest(task['methods'] ?? []),
+@@ -201 +230 @@
+-    final task = _task(b, run, selection, room, tools);
++
+@@ -209,2 +238,3 @@
+-        'tools': r.budget['tools'],
+-        'decisions': r.budget['requests'],
++        if (!child) 'jobs': r.inbox,
++        'tools': blind ? 0 : r.budget['tools'],
++        'decisions': blind ? 1 : r.budget['requests'],
+@@ -253 +283 @@
+-            schedule,
++            task,
+@@ -262,0 +293,2 @@
++      // Reject an impossible commitment before any local tool reads data.
++      _capacity(b, run, decision);
+@@ -310,0 +343,8 @@
++        if (tool == Tool.read &&
++            !room.catalog.any((v) => digest(v) == digest(d['args']))) {
++          throw const Denied('notTransferable');
++        }
++        if (tool == Tool.skill) {
++          result['observation'] = _method(b, run, d['args'], hidden);
++          break;
++        }
+@@ -348 +388,11 @@
+-              !fresh && r.state['private'] == true) {
++              !fresh &&
++                  (r.state['private'] == true ||
++                      !rights.contains('read') ||
++                      !rights.contains('share') ||
++                      a['refs'].isEmpty ||
++                      (a['refs'] as List).toSet().length != a['refs'].length ||
++                      r.refs.values.any(
++                        (v) =>
++                            v['run'] == 'lead' &&
++                            !room.canForward(v['pin'], a['until']),
++                      ))) {
+@@ -349,0 +400,18 @@
++          }
++          if (!fresh && a['until'] < room.until) {
++            final withheld = _concealed(b.ref.work, a['until']);
++            // An earlier cutoff may conceal even a previously shareable
++            // quote, including an unforwarded one folded out of the view.
++            if (withheld.isNotEmpty) {
++              _verifySources(b.ref.work, {
++                ...c,
++                'dependencies': _pinsFor(r, run: 'lead'),
++              }, withheld);
++            }
++            final String text = selection.visible['text'];
++            if (_blocked(
++              [...withheld, if (text.runes.length > 1) text],
++              [a['question'], a['stop']],
++            )) {
++              throw const Denied('privateMaterial');
++            }

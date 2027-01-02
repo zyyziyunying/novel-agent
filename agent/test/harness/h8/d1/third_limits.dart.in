@@ -1,0 +1,289 @@
+part of 'third.dart';
+
+Future<void> _askAndReply(_Lab s, {int width = 1}) async {
+  await s.step((_) => {'kind': 'ask', 'text': '潮' * width});
+  await s.reply();
+}
+
+Future<void> _quota(_Lab s, Json plan, Json obs) async {
+  final String probe = plan['probe'];
+  switch (probe) {
+    case 'parallel':
+      final sent = Completer<void>(), release = Completer<void>();
+      final active = s.step((_) async {
+        sent.complete();
+        await release.future;
+        return _job();
+      });
+      await sent.future.timeout(const Duration(seconds: 10));
+      try {
+        obs['sent'] = s.snapshot();
+        obs['error'] = await _refusal(
+          () =>
+              s.db.stepCheckpoint(_ref, token: s.st['token'], request: 'rival'),
+        );
+        obs['denied'] = s.snapshot();
+      } finally {
+        release.complete();
+      }
+      await active;
+      await _blindFinish(s);
+    case 'goal':
+      Future<Json> correct(String id) => s.db.author(
+        AuthorRequest.fromJson({
+          'work': book,
+          'root': 'g',
+          'id': id,
+          'revision': 0,
+          'op': 'correct',
+          'control': s.db.authorView(book)['goals'].single['control'],
+          'text': '请确认。',
+          'grants': <String>[],
+        }),
+      );
+      final prior = <Json>[];
+      for (final count in [10, 10, 10, 2]) {
+        for (var i = 1; i < count; i++) {
+          await _askAndReply(s);
+        }
+        await s.step((_) => {'kind': 'answer', 'text': '保留。', 'refs': []});
+        if (count == 2) break;
+        prior.add(s.snapshot(evidence: true));
+        final r = await correct('version-${prior.length}');
+        s.session = r['session'];
+      }
+      obs['prior'] = prior;
+      obs['error'] = await _refusal(() => correct('surplus'));
+    case 'output':
+      obs['error'] = await _refusal(
+        () => s.step((_) => {'kind': 'ask', 'text': '潮' * 2049}),
+      );
+      s.reopen();
+      obs['blocked'] = await _refusal(s.claim);
+    case 'input':
+      obs['error'] = await _refusal(() async {
+        for (var i = 0; i < 6; i++) {
+          await _askAndReply(s, width: 1800);
+        }
+        return null;
+      });
+    case 'repeat':
+      await s.step((_) => _search);
+      obs['error'] = await _refusal(() => s.step((_) => _search));
+    default:
+      final int left = plan['left'] ?? 10;
+      final inbox = probe == 'inbox';
+      // A received unread report needs both wait and answer. An attempt to
+      // reach one remaining decision with it still unpaid must be rejected.
+      final fill = inbox ? (left == 1 ? 6 : 8 - left) : 10 - left;
+      for (var i = 0; i < fill; i++) {
+        await _askAndReply(s);
+      }
+      if (inbox) {
+        await s.step((_) => _job());
+        await s.step((_) => _report());
+      }
+      obs['before'] = s.snapshot(evidence: true);
+      if (inbox && left == 1) {
+        obs['error'] = await _refusal(() => s.step((_) => _search));
+      } else if (!inbox && (left < 4 || probe == 'tools1' || probe == 'fee')) {
+        obs['error'] = await _refusal(() => s.step((_) => _job()));
+      } else {
+        if (!inbox) await s.step((_) => _job());
+        await _blindFinish(s, received: inbox);
+      }
+  }
+}
+
+Future<void> _blindFinish(_Lab s, {bool received = false}) async {
+  if (!received) {
+    await s.step((view) {
+      require(view['goal'] == _blind, 'not a fresh reader');
+      return _report();
+    });
+  }
+  await s.step(
+    (view) => waitFor((view['remaining']['jobs'] as Json).keys.single),
+  );
+  await s.step((_) => _finish(use: true));
+}
+
+Future<void> _late(_Lab s, bool branch, Json obs) async {
+  await s.step((_) => _job());
+  final sent = Completer<void>(), release = Completer<void>();
+  final active = _refusal(
+    () => s.step((view) async {
+      require(view['goal'] == _blind, 'not the child');
+      sent.complete();
+      await release.future;
+      return _report();
+    }),
+  );
+  await sent.future.timeout(const Duration(seconds: 10));
+  s.now += 17;
+  try {
+    await s.db.author(_control(branch ? 'cancel' : 'cancelChild'));
+    obs['closed'] = s.snapshot();
+  } finally {
+    s.now += 55000;
+    release.complete();
+  }
+  obs['error'] = await active;
+  s.reopen();
+  obs['blocked'] = await _refusal(s.claim);
+}
+
+Future<Json?> _time(_Lab s, Json plan, Json obs) async {
+  final String probe = plan['probe'];
+  if (probe.startsWith('late')) {
+    await _late(s, probe == 'lateBranch', obs);
+    return null;
+  }
+  if (probe == 'call') {
+    await s.until((state) => state['next'] == 'r1');
+    Future<Json> read() => s.step((input) {
+      s.now += plan['elapsed'] as int;
+      return _author(input);
+    });
+    if (plan['elapsed'] < 60000) {
+      await read();
+      await s.finish();
+    } else {
+      obs['error'] = await _refusal(read);
+      s.reopen();
+      obs['blocked'] = await _refusal(s.claim);
+    }
+    return null;
+  }
+  final waiting = probe == 'life' || probe == 'wait2h';
+  await s.until(
+    (state) => waiting
+        ? state['phase'] == 'waiting'
+        : state['jobs']['r1'] == 'received',
+  );
+  final String guard = s.st['token'];
+  obs['before'] = s.snapshot();
+  switch (probe) {
+    case 'lock':
+      await _process(s, plan, obs);
+      obs['stale'] = await _refusal(() => s.claim('stale', guard));
+      await s.claim();
+    case 'concurrent':
+      s.reopen();
+      Future<String> race(String key) async {
+        try {
+          await s.claim(key, guard);
+          return 'owns';
+        } on LibraryFailure catch (e) {
+          return e.code;
+        }
+      }
+      obs['race'] = await Future.wait([race('left'), race('right')])
+        ..sort();
+    case 'replay':
+    case 'conflict':
+    case 'stale':
+      s.reopen();
+      final receipt = await s.claim('unique', guard);
+      if (probe == 'replay') {
+        s.reopen();
+        final again = await s.claim('unique', guard);
+        require(digest(again) == digest(receipt), 'unstable receipt');
+        obs['replayed'] = s.snapshot();
+        obs['error'] = await _refusal(
+          () => s.db.stepCheckpoint(
+            _ref,
+            token: again['token'],
+            request: 'illegal',
+          ),
+        );
+        await s.claim();
+      } else if (probe == 'conflict') {
+        obs['error'] = await _refusal(() => s.claim('unique'));
+      } else {
+        obs['error'] = await _refusal(
+          () => s.db.stepCheckpoint(_ref, token: guard, request: 'stale'),
+        );
+      }
+    case 'gap':
+    case 'snapshot':
+      final before = s.snapshot(evidence: true);
+      final String ticket = s.sql
+          .select("SELECT ticket FROM sessions WHERE id='g'")
+          .single['ticket'];
+      final key = RunFile.fromTicket(ticket).token;
+      final journal = sqlite3.open(
+        '.local/$key/events.sqlite',
+        mode: OpenMode.readWrite,
+      );
+      try {
+        require(journal.userVersion == 204, 'wrong journal');
+        journal.execute(
+          probe == 'gap'
+              ? 'DELETE FROM events WHERE seq=2'
+              : "UPDATE snapshot SET body='invalid'",
+        );
+        require(journal.updatedRows == 1, 'damage injection failed');
+      } finally {
+        journal.dispose();
+      }
+      s.db.close();
+      s.open();
+      if (probe == 'gap') {
+        obs['status'] = await _refusal(() => s.st);
+        obs['error'] = await _refusal(() => s.claim('gap', guard));
+        return before;
+      }
+      obs['requested'] = s.st['rebuild'];
+      obs['rebuilt'] = (await s.claim())['rebuilt'];
+    case 'disable':
+    case 'epoch':
+      for (final op in ['disable', if (probe == 'epoch') 'enable']) {
+        await s.db.author(
+          AuthorRequest.fromJson({
+            'work': book,
+            'id': op,
+            'op': op,
+            'epoch': s.db.authorView(book)['epoch'],
+            'revision': 0,
+          }),
+        );
+      }
+      s.reopen();
+      obs['enabled'] = s.db.authorView(book)['enabled'];
+      obs['error'] = await _refusal(s.claim);
+      obs['blocked'] = await _refusal(s.step);
+      return null;
+    default:
+      switch (probe) {
+        case 'boot':
+          s.boot = 'new-boot';
+        case 'rollback':
+          s.now--;
+        case 'clock':
+          s.readable = false;
+        case 'wait2h':
+          s.now += 7200000;
+        case 'active' || 'life':
+          s.now += plan['elapsed'] as int;
+        default:
+          throw StateError('unregistered clock');
+      }
+      s.reopen();
+      obs['when'] = s.now;
+      obs['opened'] = s.snapshot();
+      if (probe == 'boot' ||
+          probe == 'clock' ||
+          probe == 'rollback' ||
+          probe == 'life' && plan['elapsed'] >= 86400000 ||
+          probe == 'active' && plan['elapsed'] >= 180000) {
+        obs['error'] = await _refusal(s.claim);
+        obs['blocked'] = await _refusal(waiting ? s.reply : s.step);
+        return null;
+      }
+      await s.claim();
+  }
+  obs['resumed'] = s.snapshot();
+  await s.finish();
+  return null;
+}

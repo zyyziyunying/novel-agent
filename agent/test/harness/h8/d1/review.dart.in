@@ -1,0 +1,522 @@
+// Independent counterexamples. These are not part of the registered 192.
+import 'dart:convert';
+import 'dart:io';
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/skills.dart' show methods, Method;
+import 'package:novel_contracts/novel_contracts.dart';
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show plan;
+import '../../h2/scenario.dart' show waitFor;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+const _guard = 'method-token';
+const _request = 'author-method';
+const _ref = CheckpointRef(book, 'g', 'g');
+const _all = ['edit', 'read', 'delegate', 'share'];
+const _hidden = '渡鸦';
+const _answer = {'kind': 'answer', 'text': '只支持转述。', 'refs': <String>[]};
+const _report = {
+  'kind': 'report',
+  'text': '只支持转述。',
+  'refs': <String>[],
+  'counterRefs': <String>[],
+  'gaps': <String>[],
+};
+
+Future<void> _die(String ticket, String hook) async {
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    boundary: (name) {
+      if (name != hook) return;
+      File('hit').writeAsStringSync(name, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('kill failed');
+    },
+  );
+  await db.restoreCheckpoint(
+    _ref,
+    request: 'claim',
+    token: db.checkpointStatus(_ref)['token'],
+  );
+  final String token = db.checkpointStatus(_ref)['token'];
+  File(_guard).writeAsStringSync(token, flush: true);
+  await db.loadMethod(
+    _ref,
+    token: token,
+    request: _request,
+    pin: methods.first.pin,
+  );
+  throw StateError('missing cut');
+}
+
+Future<String> _attempt(Future<Json> Function() op) async {
+  try {
+    final result = await op();
+    return result['historical'] == true
+        ? 'historical'
+        : result['notExecuted'] == true
+        ? 'absent'
+        : result['phase'] ?? 'ok';
+  } on LibraryFailure catch (e) {
+    return e.code;
+  } on Denied catch (e) {
+    return e.reason;
+  } on FormatException {
+    return 'format';
+  }
+}
+
+Json _job({String? ref, String question = '原句有何依据？', String stop = '指出缺口。'}) =>
+    {
+      'kind': 'delegate',
+      'name': 'spawn',
+      'args': {
+        'mode': ref == null ? 'fresh' : 'scoped',
+        'key': 'one',
+        'purpose': '核实证词',
+        'question': question,
+        'stop': stop,
+        'deliverable': 'observation',
+        'until': ref == null ? 101 : 2,
+        'refs': [?ref],
+      },
+    };
+
+Future<Json> _case(Json source, String test) async {
+  final s = Rehearsal(source, limit: 16384);
+  final out = <String, dynamic>{'case': test};
+  try {
+    seed(s, 'R01', 'base');
+    if (test.startsWith('transaction-')) {
+      s.model.run = (c) => [];
+      await s.act('rebuildMemory');
+      await s.start('g');
+      await s.db.loadMethod(
+        _ref,
+        token: s.status('g')['token'],
+        request: _request,
+        pin: methods.first.pin,
+      );
+      await s.search('g', '陈默');
+      await s.replace('g', source['B']);
+      if (test == 'transaction-register') {
+        s.db.configureD1(registry: [methods.last]);
+      }
+      out['valid'] = s.draft('g')['valid'];
+      out['before'] = s.db.revision;
+      out['register'] = await _attempt(() => s.register('g'));
+      if (out['register'] == 'ok') {
+        final String proposal = s.draft('g')['proposal'];
+        s.restart();
+        if (test == 'transaction-accept') {
+          s.db.configureD1(registry: [methods.last]);
+        }
+        out['accept'] = await _attempt(() => s.decide(proposal, accept: true));
+      }
+      out['after'] = s.db.revision;
+      out['head'] = s.sql
+          .select("SELECT head FROM chapters WHERE number=101")
+          .single['head'];
+      out['covered'] = s.db.covered(book);
+    } else if (test == 'earlier-word' || test == 'earlier-safe') {
+      setBody(s.sql, 98, '这是一只渡鸦。');
+      setBody(s.sql, 99, '他听过这个名字。');
+      await s.act('savePlan', {
+        ...plan('early', first: 100, last: 100),
+        'conceal': [_hidden],
+      });
+      await s.act('choosePlan', {'version': 'early'});
+      await s.send(s.startRequest('g', grants: _all));
+      for (final chapter in [if (test == 'earlier-word') 98, 99]) {
+        await s.step(
+          'g',
+          actor: (v) async => {
+            'kind': 'tool',
+            'name': 'read',
+            'args': (v['catalog'] as List).singleWhere(
+              (p) => p['chapter'] == chapter,
+            ),
+          },
+        );
+      }
+      out['create'] = await _attempt(
+        () => s.step(
+          'g',
+          actor: (v) async {
+            final job = _job(ref: visible(v).last['ref']);
+            job['args']['until'] = 99;
+            return job;
+          },
+        ),
+      );
+    } else if (test.startsWith('cut-')) {
+      if (test == 'cut-short' || test == 'cut-control') {
+        setBody(s.sql, 101, '潮声里落款是青蝉二字。灯火未灭。');
+      }
+      if (test == 'cut-missing') {
+        final m = methods.last;
+        s.db.configureD1(
+          registry: [
+            methods.first,
+            Method(
+              m.id,
+              m.version,
+              m.use,
+              m.requires,
+              m.checksum,
+              () => null,
+              suggested: m.suggested,
+            ),
+          ],
+        );
+      }
+      if (test == 'cut-descriptor') {
+        final m = methods.last;
+        s.db.configureD1(
+          registry: [
+            methods.first,
+            Method(
+              m.id,
+              m.version,
+              '主创私记',
+              m.requires,
+              m.checksum,
+              m.read,
+              suggested: m.suggested,
+            ),
+          ],
+        );
+      }
+      await s.act('savePlan', {
+        ...plan('hidden', first: 3, last: 3),
+        'conceal': [_hidden],
+      });
+      await s.act('choosePlan', {'version': 'hidden'});
+      final q = s.startRequest('g', grants: _all);
+      final page = s.db.locateHistory(
+        q,
+        HistoryQuery('陈默'),
+        scope: historical(first: 2, last: 2, share: true, aliases: {}),
+      );
+      try {
+        await s.send(q, history: page.select([0]));
+      } finally {
+        page.close();
+      }
+      await s.step(
+        'g',
+        actor: (_) async => {
+          'kind': 'tool',
+          'name': 'search',
+          'args': {'query': '陈默'},
+        },
+      );
+      out['create'] = await _attempt(
+        () => s.step(
+          'g',
+          actor: (v) async => _job(
+            ref: visible(v).single['ref'],
+            question: switch (test) {
+              'cut-question' => '查$_hidden。',
+              'cut-selection' => v['selection']['text'],
+              'cut-short' => '青蝉是谁？',
+              'cut-partial' => '请核对「正要开口说」。',
+              _ => '这句能证明亲眼见过吗？',
+            },
+            stop: test == 'cut-stop' ? '提及$_hidden 即停止。' : '指出缺口。',
+          ),
+        ),
+      );
+      if (out['create'] == 'ready') {
+        if (test != 'cut-descriptor' && test != 'cut-missing') {
+          s.restart();
+          await s.recover();
+        }
+        out['report'] = await _attempt(
+          () => s.step(
+            'g',
+            actor: (v) async {
+              out['delivered'] = [v['goal'], v['stop'], v['until']];
+              out['methods'] = v['methods'] ?? [];
+              if (test == 'cut-missing') {
+                return {
+                  'kind': 'tool',
+                  'name': 'skill',
+                  'args': methods.last.pin,
+                };
+              }
+              return _report;
+            },
+          ),
+        );
+      }
+    } else if (test.startsWith('named-')) {
+      await s.send(s.startRequest('g', grants: _all));
+      s.db.close();
+      final hook = test == 'named-before' ? 'event/method' : 'journal/method';
+      final killed = await Process.run(Platform.resolvedExecutable, [
+        '--disable-dart-dev',
+        Platform.script.toFilePath(),
+        s.site.ticket,
+        hook,
+      ]);
+      require(
+        killed.exitCode == -9 && File('hit').readAsStringSync() == hook,
+        'kill failed: ${killed.stderr}',
+      );
+      out.addAll({'exit': killed.exitCode, 'hook': hook});
+      s.open();
+      if (test == 'named-conflict') {
+        s.sql.execute('UPDATE sessions SET dialog=?', [
+          jsonEncode([
+            {'author': '另一次回答'},
+          ]),
+        ]);
+      }
+      if (test == 'named-stop' || test == 'named-revoke') {
+        await s.control('g', test.split('-').last);
+      }
+      out['recover'] = await _attempt(() => s.recover());
+      out['repeat'] = await _attempt(
+        () => s.db.loadMethod(
+          _ref,
+          token: File(_guard).readAsStringSync(),
+          request: _request,
+          pin: methods.first.pin,
+        ),
+      );
+      out['dialog'] = s.sql
+          .select('SELECT dialog FROM sessions')
+          .single['dialog'];
+    } else if (test.startsWith('own-')) {
+      s.db.configureD1(fee: 90000);
+      await s.send(s.startRequest('g', grants: _all));
+      await s.step('g', actor: (_) async => _job());
+      await s.step('g', actor: (_) async => _report);
+      await s.step('g', actor: (_) async => waitFor('r1'));
+      if (test == 'own-wait') {
+        await s.step(
+          'g',
+          actor: (_) async => {'kind': 'wait', 'text': '请决定是否继续。'},
+        );
+        s.restart();
+        await s.recover();
+        await s.reply();
+      }
+      if (test == 'own-cost') {
+        for (var i = 0; i < 5; i++) {
+          out['ask'] = await _attempt(
+            () => s.step(
+              'g',
+              actor: (_) async => {'kind': 'ask', 'text': '潮' * 1000},
+            ),
+          );
+          if (out['ask'] != 'waiting') break;
+          await s.reply();
+        }
+      } else {
+        out['stop'] = await _attempt(
+          () => s.step(
+            'g',
+            actor: (_) async => {
+              'kind': 'stop',
+              'text': '不再查证。',
+              if (test == 'own-wait')
+                'uses': [
+                  {'run': 'r1', 'adopt': false, 'reason': '暂不采用'},
+                ],
+            },
+          ),
+        );
+      }
+    } else if (test == 'release') {
+      s.db.configureD1(fee: 96000);
+      await s.send(s.startRequest('g', grants: _all));
+      await s.ask();
+      await s.reply();
+      await s.control(
+        'g',
+        'add',
+        id: 'b',
+        fields: {'session': 'g', 'text': '只答。'},
+      );
+      await s.step('b', actor: (_) async => _job());
+      out['blocked'] = await _attempt(
+        () => s.step('g', actor: (_) async => _answer),
+      );
+      await s.control('g', 'cancel', fields: {'session': 'b'});
+      out['claim'] = await _attempt(() => s.recover());
+      out['finish'] = await _attempt(
+        () => s.step('g', actor: (_) async => _answer),
+      );
+    } else if (test.endsWith('-clock')) {
+      await s.send(s.startRequest('g', grants: _all));
+      await s.step('g', actor: (_) async => _job());
+      s.db.close();
+      bool armed = true, fail = false, published = false;
+      final unsent = test == 'reserve-clock';
+      int entered = 0;
+      s.db = s.site.open(
+        boot: () => 'test-boot',
+        onOpen: (d) => s.sql = d,
+        ticks: () {
+          if (fail) {
+            fail = false;
+            throw StateError('clock');
+          }
+          return 1000;
+        },
+        boundary: (hook) {
+          if (hook == 'journal/received') published = true;
+          if (armed &&
+              switch (test) {
+                'delivery-clock' => hook == 'received/check',
+                'publish-clock' => published && hook == 'publish/check',
+                'settle-clock' => hook == 'journal/settle',
+                _ => hook == 'journal/reserve',
+              }) {
+            armed = false;
+            fail = true;
+          }
+        },
+        fixture: (v) async {
+          entered++;
+          if (v['goal'] == '独立阅读选段，报告直观感受。') return _report;
+          if (v['remaining']['jobs']['r1'] == 'received') return waitFor('r1');
+          if (v['remaining']['jobs']['r1'] == 'consumed') {
+            return {
+              ..._answer,
+              'uses': [
+                {'run': 'r1', 'adopt': true, 'reason': '核实'},
+              ],
+            };
+          }
+          return _answer;
+        },
+      );
+      await s.recover();
+      final String token = s.status('g')['token'];
+      Future<Json> report() =>
+          s.db.stepCheckpoint(_ref, token: token, request: 'report');
+      Future<Json> step() => s.db.stepCheckpoint(
+        _ref,
+        token: s.status('g')['token'],
+        request: s.next(),
+      );
+      out['error'] = await _attempt(report);
+      out['premature'] = await _attempt(step);
+      out['recover'] = await _attempt(() => s.recover());
+      out['repeat'] = await _attempt(report);
+      if (unsent && out['repeat'] == 'ready') {
+        out['released'] = (await report())['released'];
+        out['afterRelease'] = s.status('g')['totals'];
+      }
+      if (out['recover'] == 'ready') {
+        if (unsent) await step();
+        await step();
+        await step();
+      }
+      out['entered'] = entered;
+    } else if (test == 'external') {
+      await s.send(s.startRequest('g', grants: _all));
+      await s.step('g', actor: (_) async => _job());
+      out['forced'] = await _attempt(
+        () => s.step('g', run: 'r1', actor: (_) async => _report),
+      );
+    } else {
+      s.db.configureD1(fee: 90000);
+      await s.send(s.startRequest('g', grants: _all));
+      await s.step('g', actor: (_) async => _job());
+      if (test == 'reselect') await s.control('g', 'reselect');
+      await s.control(
+        'g',
+        'add',
+        id: 'b',
+        fields: {'session': 'g', 'text': '只答。'},
+      );
+      out['branch'] = await _attempt(
+        () => s.step('b', actor: (_) async => _answer),
+      );
+      out['attemptsB'] = s.status('b')['attempts'];
+      if (test == 'active') {
+        await s.step('g', actor: (_) async => _report);
+        await s.step('g', actor: (_) async => waitFor('r1'));
+        await s.step(
+          'g',
+          actor: (_) async => {
+            ..._answer,
+            'uses': [
+              {'run': 'r1', 'adopt': true, 'reason': '依据一致'},
+            ],
+          },
+        );
+      }
+    }
+    final st = s.status('g');
+    return {
+      ...out,
+      'calls': s.views.length,
+      'automatic': s.automatic,
+      for (final k in [
+        'linked',
+        'cursor',
+        'phase',
+        'jobs',
+        'totals',
+        'owner',
+        'budget',
+      ])
+        k: st[k],
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2) return _die(args.first, args.last);
+  final Json source = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final test in [
+    'cut-normal',
+    'cut-question',
+    'cut-stop',
+    'cut-selection',
+    'named-live',
+    'named-before',
+    'named-stop',
+    'named-revoke',
+    'named-conflict',
+    'active',
+    'reselect',
+    'cut-descriptor',
+    'own-stop',
+    'own-wait',
+    'own-cost',
+    'external',
+    'release',
+    'delivery-clock',
+    'publish-clock',
+    'settle-clock',
+    'reserve-clock',
+    'earlier-word',
+    'earlier-safe',
+    'cut-missing',
+    'cut-partial',
+    'cut-short',
+    'cut-control',
+    'transaction-register',
+    'transaction-accept',
+    'transaction-ok',
+  ]) {
+    await isolated(() async {
+      print(jsonEncode(await _case(source, test)));
+    });
+  }
+}

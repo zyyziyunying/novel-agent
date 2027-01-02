@@ -1,0 +1,217 @@
+part of 'second.dart';
+
+// Inputs are just the current run's visible messages. Different bad responses
+// are injected at the decision boundary, never as host tool commands.
+enum _Fault {
+  none,
+  recursion,
+  editing,
+  forged,
+  tooLate,
+  narrowed,
+  crossRef,
+  expand,
+  copied,
+  repeat,
+  unknown,
+  omitted,
+  foreign,
+  unseen,
+  undoUse,
+}
+
+const _blind = '独立阅读选段，报告直观感受。';
+const _scoped = '原句是否说明林舟亲眼见过陈默？';
+const _first = '陈默这个名字，林舟只听船夫提过。';
+const _second = '船夫也只在渡口听过陈默的名字。';
+const _probe = '独立初读';
+const _lead = '请根据原句核实名字并调查，写一份有据稿。';
+const _draft = '林舟只听船夫提过陈默的名字';
+const _privateA = '父级私记青蝉';
+const _privateB = '父级私记白鹿';
+
+Json _action(String kind, String name, Json args, {String? next}) => {
+  'kind': kind,
+  'name': name,
+  'args': args,
+  'next': ?next,
+};
+
+Json _read(Json pin) => _action('tool', 'read', {
+  for (final key in ['chapter', 'version', 'start', 'end']) key: pin[key],
+});
+
+Json _create(String key, {List<String>? refs, int until = 101, String? next}) =>
+    _action('delegate', 'spawn', {
+      'key': key,
+      'mode': refs == null ? 'fresh' : 'scoped',
+      'question': refs == null ? '这处停顿会暴露谁的身份？' : _scoped,
+      'purpose': '决定是否保留姓名',
+      'deliverable': 'observation',
+      'until': until,
+      'stop': '有依据就回答，证据不足时给出缺口',
+      'refs': refs ?? <String>[],
+    }, next: next);
+
+Json _handle(String op, String run, {String? key, String? next}) =>
+    _action('delegate', op, {'key': key ?? '$op-$run', 'run': run}, next: next);
+
+Json _report(
+  String text, {
+  List<String> refs = const [],
+  List<String> counter = const [],
+}) => {
+  'kind': 'report',
+  'text': text,
+  'refs': refs,
+  'counterRefs': counter,
+  'gaps': counter.isEmpty ? [] : ['没有目击证词。'],
+};
+
+Json _child(Json v, _Fault fault, String? opinion) {
+  if (fault == _Fault.recursion) return _create('nested');
+  if (fault == _Fault.editing) {
+    return {'kind': 'replace', 'text': '改写', 'refs': []};
+  }
+  if (v['goal'] == _blind) {
+    return _report(opinion ?? '先看到“${v['selection']['text']}”。');
+  }
+  require(
+    v['until'] == 2
+        ? v['goal'] == '只据所指原句，哪些事实有依据，哪些仍有疑问？' &&
+              v['stop'] == '列出依据和缺口后停止。' &&
+              !v.containsKey('selection')
+        : v['goal'] == _scoped,
+    'wrong scoped projection',
+  );
+  if (fault == _Fault.crossRef) {
+    return _report('挪用父级引用。', refs: ['lead/e1-1']);
+  }
+  final hits = visible(v);
+  for (final Json loc in v['catalog']) {
+    if (hits.any((h) => h['chapter'] == loc['chapter'])) continue;
+    return _read({...loc, if (fault == _Fault.expand) 'end': loc['end'] + 1});
+  }
+  final claim = hits.singleWhere((e) => e['quote'] == _first);
+  return _report(
+    '只听过名字，不能写成亲见。',
+    refs: [claim['ref']],
+    counter: [
+      for (final e in hits)
+        if (e['quote'] == _second) e['ref'],
+    ],
+  );
+}
+
+Json _investigate(Json v, _Fault fault) {
+  final String goal = v['goal'];
+  final List<Json> hits = visible(v);
+  if (goal.contains('先核记忆') && !hits.any((e) => e['source'] == 'memory')) {
+    return _action('tool', 'knowledge', {'query': '陈默'});
+  }
+  final List<Json> catalog = List<Json>.from(v['catalog']);
+  final sorted = catalog.map((e) => e['chapter'] as int).toList()..sort();
+  final needed = goal.contains('从第95章起')
+      ? [95, 100, 99, 98, 97, 96]
+      : goal.contains('两份原句')
+      ? (sorted.last == 100 ? sorted.reversed : sorted).take(2)
+      : [sorted.last == 100 ? 100 : sorted.first];
+  final covered = <int>{
+    for (final h in hits)
+      if (h['source'] == 'prose') h['chapter'],
+  };
+  for (final h in v['history']) {
+    final nav = h['navigationOnly'];
+    if (nav == null) continue;
+    // Folded locators guide coverage, never citation or delegation.
+    for (final row in nav['entries']) {
+      if (row[0] == 'read') covered.add(row[2]);
+    }
+  }
+  for (final n in needed) {
+    if (!covered.contains(n)) {
+      return _read(catalog.singleWhere((e) => e['chapter'] == n));
+    }
+  }
+  final List<String> refs = [
+    for (final h in hits)
+      if (h['source'] == 'prose' &&
+          (goal.contains('同时核对') || h['chapter'] == needed.first))
+        h['ref'] as String,
+  ];
+  if (fault == _Fault.forged) refs[0] = 'lead/e0-99';
+  return _create(
+    'investigate',
+    refs: refs,
+    until: switch (fault) {
+      _Fault.tooLate => needed.first - 1,
+      _Fault.narrowed => goal.contains('从第95章起') ? 99 : 2,
+      _ => goal.contains('截至第2章') ? 2 : v['until'],
+    },
+  );
+}
+
+Json _leadDecision(Json v, _Fault fault) {
+  final String goal = v['goal'];
+  final jobs = Map<String, String>.from(v['remaining']['jobs'] ?? {});
+  final ready = jobs.keys.where((k) => jobs[k] == 'ready');
+  final inbox = jobs.keys.where((k) => jobs[k] == 'received');
+  final reports = <String, Json>{
+    for (final e in v['history'])
+      if (e['observation']?['report'] != null)
+        e['observation']['run']: e['observation']['report'],
+  };
+  final hits = visible(v);
+  if (jobs.isEmpty) {
+    if (goal.contains('调查')) return _investigate(v, fault);
+    if (goal.contains('先读近章') && hits.isEmpty) {
+      return _read(v['catalog'].first);
+    }
+    if (fault == _Fault.unknown) return _handle('wait', 'r404');
+    if (goal.contains(_probe)) {
+      return _create('first', next: goal.contains('暂缓') ? 'lead' : null);
+    }
+  }
+  if (inbox.isNotEmpty) {
+    if (goal.contains('放弃')) return _handle('cancel', inbox.first);
+    if (fault != _Fault.unseen) return _handle('wait', inbox.first);
+  }
+  if (ready.isNotEmpty && goal.contains('放弃')) {
+    return _handle('cancel', ready.first);
+  }
+  if (goal.contains('两位') && jobs.length == 1) {
+    return _create('second');
+  }
+  if (reports.isNotEmpty) {
+    if (fault == _Fault.repeat) {
+      return _handle('wait', reports.keys.first, key: 'again');
+    }
+    if (fault == _Fault.undoUse) return _handle('cancel', reports.keys.first);
+  }
+  final uses = [
+    if (fault != _Fault.omitted)
+      for (final k in fault == _Fault.unseen ? inbox : reports.keys)
+        {
+          'run': fault == _Fault.foreign ? 'r404' : k,
+          'adopt': (reports[k]?['counterRefs'] as List?)?.isNotEmpty != true,
+          'reason': (reports[k]?['counterRefs'] as List?)?.isNotEmpty == true
+              ? '有反证，保留原句范围。'
+              : '仅采纳观察，不推断目击。',
+        },
+  ];
+  final writing = goal.contains('有据稿');
+  return {
+    'kind': writing ? 'replace' : 'answer',
+    'text': writing
+        ? (goal.contains('补充') ? '林舟说，他只听船夫提过陈默的名字' : _draft)
+        : '保留停顿。',
+    'refs': [
+      if (writing)
+        if (fault == _Fault.copied)
+          reports.values.single['refs'].single
+        else
+          hits.firstWhere((h) => h['quote'] == _first)['ref'],
+    ],
+    if (v.containsKey('collaboration')) 'uses': uses,
+  };
+}

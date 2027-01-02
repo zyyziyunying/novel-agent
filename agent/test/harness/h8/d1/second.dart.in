@@ -1,0 +1,400 @@
+// D06–D09. The driver advances the host once per request. Only the decision
+// callback can choose an action or a handoff to a child.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/context_wire.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, dispute, historical, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../../../support/library_commands.dart' show command;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+part 'second_policy.dart';
+part 'second_author.dart';
+
+const _all = ['read', 'edit', 'delegate', 'share'];
+
+Future<void> _start(Rehearsal s, String name) async {
+  seed(s, 'R07', 'base');
+  setBody(s.sql, 100, _first);
+  setBody(s.sql, 99, _second);
+  if (name.startsWith('quote')) {
+    setBody(s.sql, 100, name.endsWith('A') ? _privateA : _privateB);
+  }
+  if (name == 'visibleB') {
+    setBody(s.sql, 101, '潮声里小禾正要开口说。灯火未灭。');
+  }
+  if (name == 'folded') {
+    s.db.configureD1(registry: const []);
+    for (var n = 95; n <= 100; n++) {
+      setBody(s.sql, n, '船票$n'.padRight(16, '雾'));
+    }
+  }
+  if (name == 'memory' || _withMemory.contains(name)) {
+    s.model.run = (c) => switch (c.number) {
+      100 => [event(_first, subject: '陈默', property: '来源', value: '私下听说')],
+      101 => [event('正要开口', subject: '林舟', property: '动作', start: 5)],
+      _ => [],
+    };
+    await s.act('rebuildMemory');
+  }
+  final grants = switch (name) {
+    'solo' => <String>[],
+    'quoteA' || 'quoteB' || 'noShare' => ['read', 'delegate', 'edit'],
+    'noDelegate' => ['read', 'edit'],
+    'folded' => ['read', 'delegate', 'share'],
+    'memory' => [..._all, 'memory'],
+    _ => _all,
+  };
+  final goal = switch (name) {
+    'solo' || 'optional' => '直接说第一印象。',
+    'two' || 'twoResume' || 'siblingA' || 'siblingB' => '请两位独立初读。',
+    'authorCancel' => '请两位独立初读。先暂缓，等两位都准备好。',
+    'goalA' => '独立初读，主创私下留意父级私记青蝉。',
+    'goalB' => '独立初读，主创私下留意父级私记白鹿。',
+    'quoteA' || 'quoteB' => '先读近章，再做独立初读。',
+    'cancelReady' => '先找人独立初读，暂缓执行并放弃。',
+    'cancelInbox' => '独立初读，报告到达后放弃。',
+    'cutoff' => '截至第2章。$_lead',
+    'laterRead' => '看两份原句。$_lead',
+    'memory' => '先核记忆。$_lead',
+    'folded' => '从第95章起取证至第100章。$_lead',
+    'counter' => '同时核对两份原句。$_lead',
+    'one' ||
+    'oneResume' ||
+    'visibleA' ||
+    'visibleB' ||
+    'recursive' ||
+    'childEdit' ||
+    'inbox' ||
+    'used' ||
+    'sameWait' ||
+    'again' ||
+    'unknown' ||
+    'omit' ||
+    'foreign' ||
+    'unread' ||
+    'cancelUsed' ||
+    'late' ||
+    'staleInbox' ||
+    'staleUsed' => '请独立初读。',
+    _ => _lead,
+  };
+  final q = s.startRequest('g', text: goal, grants: grants);
+  if ([
+    'remote',
+    'cutoff',
+    'ticket',
+    'beforeSource',
+    'laterRead',
+  ].contains(name)) {
+    final last = name == 'laterRead' ? 3 : 2;
+    final page = s.db.locateHistory(
+      q,
+      HistoryQuery('陈默'),
+      scope: historical(
+        first: 2,
+        last: last,
+        aliases: {},
+        share: name != 'ticket',
+      ),
+    );
+    try {
+      require(
+        page.status == HistoryStatus.ok && page.locations.length == last - 1,
+        'missing history',
+      );
+      await s.send(
+        q,
+        history: page.select(List.generate(page.locations.length, (i) => i)),
+      );
+    } finally {
+      page.close();
+    }
+  } else {
+    await s.send(q);
+  }
+}
+
+_Fault _fault(String name) => switch (name) {
+  'recursive' => _Fault.recursion,
+  'childEdit' => _Fault.editing,
+  'fake' => _Fault.forged,
+  'beforeSource' => _Fault.tooLate,
+  'laterRead' || 'folded' => _Fault.narrowed,
+  'wrongRun' => _Fault.crossRef,
+  'wider' => _Fault.expand,
+  'childRef' => _Fault.copied,
+  'again' => _Fault.repeat,
+  'unknown' => _Fault.unknown,
+  'omit' => _Fault.omitted,
+  'foreign' => _Fault.foreign,
+  'unread' => _Fault.unseen,
+  'cancelUsed' => _Fault.undoUse,
+  _ => _Fault.none,
+};
+
+class _Trial {
+  _Trial(this.s, this.name);
+  final Rehearsal s;
+  final String name;
+  final outputs = <Json>[];
+  final controls = <Json>[];
+  final outcomes = <String, dynamic>{};
+  String? blocked;
+  bool _done = false;
+
+  Future<void> _cancel() async {
+    final q = s.request('g', 'cancelChild', {'session': 'g', 'run': 'r1'});
+    await s.send(q);
+  }
+
+  Future<void> _before(Json st) async {
+    if (_done) return;
+    final jobs = st['jobs'];
+    final state = jobs['r1'];
+    if (state == null) return;
+    final reopen = switch (name) {
+      'oneResume' => state == 'ready',
+      'twoResume' => state == 'consumed' && jobs.length == 1,
+      'remote' => st['events'].last['data']['decision']?['name'] == 'read',
+      'inbox' => state == 'received',
+      'used' => state == 'consumed',
+      _ => false,
+    };
+    if (reopen) {
+      s.restart();
+      final old = s.status('g');
+      require(
+        !old['owner'] && digest(old['jobs']) == digest(jobs),
+        'restart owner',
+      );
+      await s.recover();
+      final fresh = s.status('g');
+      require(
+        digest(fresh['jobs']) == digest(jobs) &&
+            digest(fresh['budget']) == digest(st['budget']),
+        'status on recovery',
+      );
+      controls.add({'op': 'recover', 'jobs': jobs, 'cursor': st['cursor']});
+    } else if (name == 'authorCancel' &&
+        state == 'ready' &&
+        jobs['r2'] == 'ready') {
+      await _cancel();
+      controls.add({'op': 'authorCancel', 'jobs': s.status('g')['jobs']});
+    } else if (name == 'dispute' || name == 'unrelated') {
+      final chapter = name == 'dispute' ? 100 : 99;
+      dispute(s.sql, chapter);
+      controls.add({'op': 'dispute', 'chapter': chapter});
+    } else if ((name == 'staleInbox' && state == 'received') ||
+        (name == 'staleUsed' && state == 'consumed')) {
+      final op = name == 'staleInbox' ? 'correct' : 'revoke';
+      await s.control(
+        'g',
+        op,
+        fields: {if (op == 'correct') 'text': '改为只写信封。'},
+      );
+      controls.add({'op': op, 'jobs': jobs});
+      s.restart();
+      await s.recover();
+      throw StateError('old authority survived');
+    } else {
+      return;
+    }
+    _done = true;
+  }
+
+  Future<void> run([String session = 'g']) async {
+    final fault = _fault(name);
+    while (true) {
+      final initial = s.status(session);
+      if (initial['phase'] != 'ready') break;
+      if (session == 'g') await _before(initial);
+      final st = s.status(session);
+      final String token = st['token'];
+      final String run = st['next'];
+      final child = run != 'lead';
+      final request = s.next();
+      final String? opinion = run == 'r1' && name.startsWith('sibling')
+          ? name.endsWith('A')
+                ? _privateA
+                : _privateB
+          : null;
+      Future<Json> actor(Json view) async {
+        final response = child
+            ? _child(view, fault, opinion)
+            : _leadDecision(view, fault);
+        outputs.add({'session': session, 'run': run, 'decision': response});
+        return response;
+      }
+
+      final result = await s.step(
+        session,
+        token: token,
+        request: request,
+        actor: (v) async {
+          final out = await actor(v);
+          if (name == 'late' && child) {
+            await _cancel();
+            s.now += 55000;
+          }
+          return out;
+        },
+      );
+      if (name == 'sameWait' && outputs.last['decision']['name'] == 'wait') {
+        final old = s.status(session);
+        final replay = await s.step(
+          session,
+          token: token,
+          request: request,
+          actor: (_) async => throw StateError('repeated dispatch'),
+        );
+        require(
+          digest(result) == digest(replay) &&
+              digest(old) == digest(s.status(session)),
+          'changed wait',
+        );
+        controls.add({
+          'op': 'waitReplay',
+          'jobs': old['jobs'],
+          'cursor': old['cursor'],
+        });
+      }
+    }
+  }
+
+  Json proof() {
+    require(
+      s.automatic == 0 && s.views.length == outputs.length,
+      'dispatch count',
+    );
+    final sessions = [
+      for (final row in s.sql.select(
+        'SELECT id FROM sessions WHERE work=? ORDER BY rowid',
+        [book],
+      ))
+        s.sessionProof(row['id']),
+    ];
+    final drafts = <Json>[];
+    for (final row in s.sql.select(
+      'SELECT m.session, o.content, l.hash FROM manuscripts m '
+      'JOIN objects o ON o.hash=m.proof JOIN checkpoint_links l '
+      'ON m.session=l.session AND m.work=l.work AND m.goal=l.goal '
+      'WHERE m.work=? ORDER BY m.rowid',
+      [book],
+    )) {
+      final String session = row['session'];
+      final d = s.draft(session);
+      final Json p = jsonDecode(row['content']);
+      require(
+        digest(s.context(session)) == p['binding'] &&
+            p['journal'] == row['hash'] &&
+            p['attempt'] == s.status(session)['attempts'] &&
+            digest(p['sources']) == digest(d['sources']) &&
+            digest(p['reports']) == digest(d['reports']) &&
+            digest(p['cited']) == digest(d['cited']) &&
+            p['fragment'] == d['fragment'],
+        'unbound draft',
+      );
+      drafts.add({
+        for (final k in [
+          'session',
+          'root',
+          'fragment',
+          'sources',
+          'dependencies',
+          'reports',
+          'cited',
+          'attempt',
+          'target',
+          'full',
+          'permission',
+        ])
+          k: p[k],
+        'valid': d['valid'],
+        'status': d['status'],
+      });
+    }
+    return {
+      'case': name,
+      'historyShare': s.context('g')['history']?['share'],
+      'blocked': blocked,
+      'sessions': sessions,
+      'drafts': drafts,
+      'claims': s.claims,
+      'actions': s.actions,
+      'automatic': s.automatic,
+      'controls': controls,
+      'observations': outcomes,
+      'calls': [
+        for (final (i, v) in s.views.indexed)
+          {
+            ...outputs[i],
+            'view': v,
+            'wire': ContextWire.build(
+              v,
+              Breakpoints.spaced,
+              child: outputs[i]['run'] != 'lead',
+            ).generation,
+          },
+      ],
+    };
+  }
+}
+
+Future<Json> _execute(Json plan, String id, String name) async {
+  final s = Rehearsal(plan, limit: name == 'folded' ? 8192 : 16384);
+  try {
+    await _start(s, name);
+    final t = _Trial(s, name);
+    try {
+      await t.run();
+    } on Denied catch (e) {
+      t.blocked = e.reason;
+    } on LibraryFailure catch (e) {
+      t.blocked = e.code;
+    } on FormatException catch (e) {
+      if (e.message != '未获准的区间') rethrow;
+      t.blocked = 'range';
+    }
+    if (id.startsWith('D09-')) {
+      require(
+        t.blocked == null && s.draft('g')['valid'] == true,
+        'initial draft',
+      );
+      await _author(t);
+    }
+    return t.proof();
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  require(args.single == 'after', 'candidate only');
+  Json load(String name) =>
+      jsonDecode(File('docs/research/runs/$name.json').readAsStringSync());
+  final plan = load('2026-12-31-h83/cases');
+  final cases = load('2027-01-02-h8-d1/second');
+  await isolated(() async {
+    for (int round = 1; round <= 3; round++) {
+      for (final item in cases.entries) {
+        try {
+          final data = await _execute(plan, item.key, item.value.first);
+          stdout.writeln(jsonEncode({'id': item.key, 'round': round, ...data}));
+        } catch (_) {
+          stderr.writeln('failed ${item.key} ${item.value.first}');
+          rethrow;
+        }
+      }
+    }
+  });
+}

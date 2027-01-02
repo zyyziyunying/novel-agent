@@ -1,0 +1,34 @@
+--- a/harness/evidence_window.dart
++++ b/harness/evidence_window.dart
+@@ -161 +161,3 @@
+-    if (_actions.contains(digest(decision))) throw const Denied('noProgress');
++    if (_actions.contains(digest(Map.of(decision)..remove('next')))) {
++      throw const Denied('noProgress');
++    }
+@@ -255 +257,3 @@
+-    if (action?['kind'] == 'tool') _actions.add(digest(action));
++    if (action?['kind'] == 'tool') {
++      _actions.add(digest(Map<String, dynamic>.of(action)..remove('next')));
++    }
+@@ -334 +338,9 @@
+-        kind == 'delegate') {
++        kind == 'delegate' &&
++            (binding.child ||
++                _task['collaboration'] == null ||
++                !(_task['collaboration']['operations'] as List).contains(
++                  result['name'],
++                )) ||
++        binding.child && !const ['tool', 'report'].contains(kind) ||
++        result.containsKey('next') &&
++            (binding.child || !_task.containsKey('collaboration'))) {
+@@ -338 +350,9 @@
+-    if (kind == 'answer' || kind == 'replace') {
++    if (kind == 'delegate' && result['name'] == 'spawn') {
++      final Json args = result['args'];
++      if (args.containsKey('preset') ||
++          !(_task['collaboration']['modes'] as List).contains(args['mode']) ||
++          !(args['refs'] as List).every(visible.contains)) {
++        throw const Denied('notTransferable');
++      }
++    }
++    if (kind == 'answer' || kind == 'replace' || kind == 'stop') {

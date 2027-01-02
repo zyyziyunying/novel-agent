@@ -1,0 +1,373 @@
+{
+  "actions": {
+    "answer": 216,
+    "ask": 357,
+    "cancel": 6,
+    "knowledge": 3,
+    "read": 363,
+    "replace": 159,
+    "report": 399,
+    "search": 213,
+    "skill/author": 6,
+    "skill/child": 12,
+    "skill/lead": 177,
+    "spawn/fresh": 210,
+    "spawn/scoped": 249,
+    "wait": 360
+  },
+  "actual": {
+    "callbackInner": 16273170,
+    "callbackOuter": 16078368,
+    "callbacks": 2871,
+    "child": 666,
+    "invalid": 114,
+    "late": 15,
+    "lead": 2205,
+    "maxInner": 9201,
+    "maxOuter": 9130,
+    "paid": 17368965,
+    "paidInner": 16151085,
+    "paidOutput": 304470,
+    "sessions": 615,
+    "settle": 2724,
+    "unknown": 36,
+    "unknownCost": 424440
+  },
+  "billedByGroup": {
+    "D01": {
+      "billed": 48,
+      "inner": 314769,
+      "paid": 336129
+    },
+    "D02": {
+      "billed": 120,
+      "inner": 767076,
+      "paid": 809748
+    },
+    "D03": {
+      "billed": 276,
+      "inner": 1613016,
+      "paid": 1748352
+    },
+    "D04": {
+      "billed": 138,
+      "inner": 730116,
+      "paid": 788268
+    },
+    "D05": {
+      "billed": 72,
+      "inner": 221178,
+      "paid": 255210
+    },
+    "D06": {
+      "billed": 204,
+      "inner": 1112313,
+      "paid": 1205337
+    },
+    "D07": {
+      "billed": 183,
+      "inner": 1091244,
+      "paid": 1179900
+    },
+    "D08": {
+      "billed": 174,
+      "inner": 960414,
+      "paid": 1038318
+    },
+    "D09": {
+      "billed": 378,
+      "inner": 2164986,
+      "paid": 2333430
+    },
+    "D10": {
+      "billed": 360,
+      "inner": 1961724,
+      "paid": 2099328
+    },
+    "D11": {
+      "billed": 426,
+      "inner": 2440050,
+      "paid": 2616762
+    },
+    "D12": {
+      "billed": 459,
+      "inner": 2774199,
+      "paid": 2958183
+    }
+  },
+  "common": {
+    "D01-01": {
+      "d1": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 6366,
+        "paid": 6558,
+        "phase": "answered"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 5977,
+        "paid": 6169,
+        "phase": "answered"
+      }
+    },
+    "D01-02": {
+      "d1": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 13939,
+        "paid": 14399,
+        "phase": "done"
+      },
+      "r4": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 13161,
+        "paid": 13621,
+        "phase": "done"
+      }
+    },
+    "D01-03": {
+      "d1": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 12934,
+        "paid": 13318,
+        "phase": "answered"
+      },
+      "r4": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 12156,
+        "paid": 12540,
+        "phase": "answered"
+      }
+    },
+    "D01-04": {
+      "d1": {
+        "callbacks": 1,
+        "error": "unauthorizedAction",
+        "inner": 4443,
+        "paid": 5223,
+        "phase": "failed"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": "unauthorizedAction",
+        "inner": 3623,
+        "paid": 4403,
+        "phase": "failed"
+      }
+    },
+    "D01-05": {
+      "d1": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 6366,
+        "paid": 7146,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": "unauthorizedAction",
+        "inner": 5977,
+        "paid": 6757,
+        "phase": "failed"
+      }
+    },
+    "D01-06": {
+      "d1": {
+        "callbacks": 0,
+        "error": "draft_conflict",
+        "inner": 0,
+        "paid": 0,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 0,
+        "error": null,
+        "inner": 0,
+        "paid": 6686,
+        "phase": "ready"
+      }
+    },
+    "D01-07": {
+      "d1": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 13939,
+        "paid": 14931,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 2,
+        "error": "unauthorizedAction",
+        "inner": 13161,
+        "paid": 14153,
+        "phase": "failed"
+      }
+    },
+    "D01-08": {
+      "d1": {
+        "callbacks": 1,
+        "error": "draft_conflict",
+        "inner": 6366,
+        "paid": 6578,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 5977,
+        "paid": 14082,
+        "phase": "ready"
+      }
+    },
+    "D01-09": {
+      "d1": {
+        "callbacks": 2,
+        "error": null,
+        "inner": 13939,
+        "paid": 15035,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 2,
+        "error": "unauthorizedAction",
+        "inner": 13161,
+        "paid": 14257,
+        "phase": "failed"
+      }
+    },
+    "D01-10": {
+      "d1": {
+        "callbacks": 2,
+        "error": "notTransferable",
+        "inner": 13899,
+        "paid": 14995,
+        "phase": "failed"
+      },
+      "r4": {
+        "callbacks": 2,
+        "error": "unauthorizedAction",
+        "inner": 13161,
+        "paid": 14257,
+        "phase": "failed"
+      }
+    },
+    "D01-11": {
+      "d1": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 6366,
+        "paid": 6930,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": "unauthorizedTool",
+        "inner": 5977,
+        "paid": 6541,
+        "phase": "failed"
+      }
+    },
+    "D01-12": {
+      "d1": {
+        "callbacks": 1,
+        "error": null,
+        "inner": 6366,
+        "paid": 6930,
+        "phase": "ready"
+      },
+      "r4": {
+        "callbacks": 1,
+        "error": "unauthorizedTool",
+        "inner": 5977,
+        "paid": 6541,
+        "phase": "failed"
+      }
+    }
+  },
+  "examples": {
+    "D01-01": {
+      "decisions": 1,
+      "inner": 6366,
+      "paid": 6558
+    },
+    "D02-01": {
+      "decisions": 2,
+      "inner": 13981,
+      "paid": 14477
+    },
+    "D02-02": {
+      "decisions": 6,
+      "inner": 36143,
+      "paid": 38815
+    },
+    "D02-03": {
+      "decisions": 2,
+      "inner": 13845,
+      "paid": 14241
+    },
+    "D03-01": {
+      "decisions": 7,
+      "inner": 38977,
+      "paid": 42565
+    },
+    "D03-05": {
+      "decisions": 8,
+      "inner": 48176,
+      "paid": 52036
+    },
+    "D03-09": {
+      "decisions": 8,
+      "inner": 47267,
+      "paid": 51091
+    },
+    "D04-01": {
+      "decisions": 1,
+      "inner": 2888,
+      "paid": 3064
+    },
+    "D04-02": {
+      "decisions": 1,
+      "inner": 2888,
+      "paid": 3064
+    },
+    "D04-03": {
+      "decisions": 1,
+      "inner": 3450,
+      "paid": 3638
+    },
+    "D04-04": {
+      "decisions": 1,
+      "inner": 3450,
+      "paid": 3638
+    },
+    "D04-05": {
+      "decisions": 2,
+      "inner": 6326,
+      "paid": 7066
+    },
+    "D04-06": {
+      "decisions": 2,
+      "inner": 6326,
+      "paid": 7066
+    }
+  },
+  "kills": {
+    "answered": 6,
+    "done": 48,
+    "unknown": 18
+  },
+  "wire": {
+    "callbacks": 2871,
+    "collections": 360,
+    "innerUnits": 16295499,
+    "outerUnits": 16100067,
+    "releasedBeforeSend": 6,
+    "reservations": 2880,
+    "sentWithoutCallback": 3
+  }
+}

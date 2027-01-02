@@ -1,0 +1,149 @@
+part of 'second.dart';
+
+const _withMemory = {'rejection', 'accept', 'undo', 'pendingControl'};
+
+Future<String> _blocked(Future<Object?> Function() request) async {
+  try {
+    await request();
+  } on LibraryFailure catch (e) {
+    if (e.code != 'draft_conflict') rethrow;
+    return e.code;
+  }
+  throw StateError('unexpectedly accepted old draft');
+}
+
+Future<Json> _snapshot(Rehearsal s) async {
+  final loaded = (await s.db.load()).work(book);
+  final covered = s.db.covered(book);
+  return {
+    'revision': s.db.revision,
+    'body': loaded.chapters.last.body,
+    'version': loaded.currentHeads['c101'],
+    'source': loaded.currentHeads['c100'],
+    'others': digest(Map.of(loaded.currentHeads)..remove('c101')),
+    'covered': covered,
+    if (covered > 0) 'memory': digest(s.db.stateAt(book, covered)),
+  };
+}
+
+Future<void> _author(_Trial t) async {
+  final s = t.s, name = t.name, out = t.outcomes;
+  out['before'] = await _snapshot(s);
+  switch (name) {
+    case 'add':
+    case 'withdraw':
+    case 'retry':
+    case 'reselect':
+      await s.control(
+        'g',
+        name == 'retry' ? 'retry' : 'add',
+        id: 'b',
+        fields: {'session': 'g', if (name != 'retry') 'text': '要点明出处。'},
+      );
+      await t.run('b');
+      require(s.draft('g')['id'] != s.draft('b')['id'], 'reused manuscript');
+      if (name == 'reselect') {
+        final old = await s.register('g');
+        await s.control('g', 'reselect');
+        out['denied'] = await _blocked(
+          () => s.decide(old['proposal'], accept: true),
+        );
+      }
+      if (name == 'withdraw') {
+        await s.control('g', 'cancel', fields: {'session': 'g'});
+      }
+      if (name == 'withdraw' || name == 'retry') {
+        out['denied'] = await _blocked(() => s.register('g'));
+      }
+      if (name != 'add') await s.register('b');
+    case 'correctDraft':
+      await s.control(
+        'g',
+        'correct',
+        id: 'fix',
+        fields: {'text': '只保留停顿。', 'grants': <String>[]},
+      );
+      s.restart();
+      out['denied'] = await _blocked(() => s.register('g'));
+    default:
+      final q = s.registration('g');
+      final reg = await s.send(q);
+      final String proposal = reg['proposal'];
+      s.restart();
+      if (name == 'registration') {
+        final before = s.db.revision;
+        final replay = await s.send(q);
+        require(
+          digest(reg) == digest(replay) && s.db.revision == before,
+          'duplicate registration',
+        );
+      } else if (_withMemory.contains(name)) {
+        if (name == 'pendingControl') dispute(s.sql, 99);
+        final decision = s.decision(proposal, accept: name != 'rejection');
+        await s.submit(decision);
+        s.restart();
+        final replay = await s.submit(decision);
+        require(replay['reused'], 'duplicate author effect');
+        out['decided'] = await _snapshot(s);
+        if (name == 'undo') {
+          const payload = {'chapterId': 'c101', 'versionId': 'v101'};
+          final rev = s.db.revision;
+          await s.act('restoreVersion', payload);
+          final op = command(
+            s.actions.last['request'],
+            rev,
+            'restoreVersion',
+            payload,
+            target: CommandTarget.work(book),
+          );
+          s.restart();
+          final old = await LibraryService(s.db).executeChange(op);
+          out['undoReused'] = old['reused'];
+        } else if (name == 'rejection') {
+          out['denied'] = await _blocked(
+            () => s.decide(proposal, accept: true),
+          );
+        }
+      } else {
+        switch (name) {
+          case 'correctPending':
+            await s.control(
+              'g',
+              'correct',
+              id: 'fix',
+              fields: {'text': '只保留停顿。', 'grants': <String>[]},
+            );
+          case 'pendingDispute':
+            dispute(s.sql, 100);
+          case 'changed':
+            await s.act('saveChapter', {
+              'chapterId': 'c100',
+              'body': '渡口已无姓名记载。',
+            });
+          case 'stop':
+          case 'revoke':
+          case 'reauthorize':
+            await s.control('g', name == 'stop' ? 'stop' : 'revoke');
+          default:
+            throw StateError(name);
+        }
+        s.restart();
+        out['denied'] = await _blocked(() => s.decide(proposal, accept: true));
+        if (name == 'reauthorize') {
+          await s.send(s.startRequest('new', text: _lead, grants: _all));
+          await t.run('new');
+          await s.register('new');
+        }
+      }
+  }
+  final goal = s.goal('g');
+  out.addAll({
+    'after': await _snapshot(s),
+    'state': goal['state'],
+    'round': goal['round'],
+    'target': goal['target'],
+    'registrations': s.sql
+        .select('SELECT count(*) AS n FROM registration')
+        .single['n'],
+  });
+}

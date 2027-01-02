@@ -1,0 +1,254 @@
+--- a/replay_window.dart
++++ b/replay_window.dart
+@@ -4,34 +3,0 @@
+-  // Re-derive the header from the live, revalidated scope. Neither the task
+-  // text nor a projected wire is copied into the event log.
+-  Json _task(
+-    _Branch b,
+-    String run,
+-    Selection selection,
+-    ReadingRoom room,
+-    Set<Tool> tools,
+-  ) {
+-    final c = b.context;
+-    final List rights = c['grants'];
+-    final child = run != 'lead';
+-    if (child && b.replay.jobs[run]?['spec']?['mode'] != 'fresh') {
+-      throw _invalidDraft;
+-    }
+-    return {
+-      'goal': child ? '独立阅读选段，报告直观感受。' : c['instruction'],
+-      'canEdit': !child && rights.contains('edit'),
+-      if (!child && rights.contains('delegate'))
+-        'collaboration': {
+-          'modes': ['fresh', 'scoped'],
+-          'operations': ['spawn', 'wait', 'cancel'],
+-        },
+-      'target': c['target'],
+-      'permission': c['permission'],
+-      'policy': 'h7-offline',
+-      'selection': selection.visible,
+-      'until': c['basis']['number'],
+-      if (!child) 'observer': ?c['observer'],
+-      'tools': [for (final t in tools) t.description],
+-      if (tools.contains(Tool.read)) 'catalog': room.catalog,
+-    };
+-  }
+-
+@@ -63,13 +29,17 @@
+-  AuthorWindow _newWindow(_Branch b, String run, List<Passage> grants) =>
+-      AuthorWindow(
+-        context: b.context,
+-        local: [
+-          if (run == 'lead' && b.context['history'] == null)
+-            for (final g in grants) {...g.pin, 'source': g.source.name},
+-        ],
+-        run: run,
+-        limit: _windowLimit,
+-        current: () => !_closed,
+-        permits: (v) =>
+-            !_blocked(_concealed(b.ref.work, b.context['basis']['number']), v),
+-      );
++  AuthorWindow _newWindow(
++    _Branch b,
++    String run,
++    List<Passage> grants,
++    Json task,
++  ) => AuthorWindow(
++    context: b.context,
++    local: [
++      if (run != 'lead' || b.context['history'] == null)
++        for (final g in grants) {...g.pin, 'source': g.source.name},
++    ],
++    run: run,
++    childTask: run == 'lead' ? null : task,
++    limit: _windowLimit,
++    current: () => !_closed,
++    permits: (v) => !_blocked(_concealed(b.ref.work, task['until']), v),
++  );
+@@ -91,8 +61 @@
+-    final room = ReadingRoom(
+-      b.ref.work,
+-      c['basis']['number'],
+-      grants,
+-      observer: c['observer'],
+-    );
+-    final tools = _windowTools(c);
+-    final materialized = <String, List<Json>>{};
++    final prefix = _Replay(r.scope);
+@@ -100,16 +62,0 @@
+-    for (final run in ['lead', ...r.jobs.keys]) {
+-      final history = <Json>[];
+-      for (final Json entry in r.history(run)) {
+-        final raw = _hydrate(
+-          entry,
+-          run == 'lead' ? grants : <Passage>[],
+-          b.ref.work,
+-        );
+-        history.add(raw);
+-        for (final Json hit in raw['observation']?['matches'] ?? []) {
+-          units += (hit['quote'] as String).length;
+-        }
+-      }
+-      materialized[run] = history;
+-    }
+-    Json? hold;
+@@ -119,44 +66,62 @@
+-      switch (e['kind']) {
+-        case 'reserve':
+-          hold = data;
+-        case 'release':
+-          hold = null;
+-        case 'settle':
+-          final saved = hold!;
+-          final window = windows.putIfAbsent(
+-            run,
+-            () => _newWindow(b, run, grants),
+-          );
+-          final raw = <String, dynamic>{
+-            ..._task(b, run, selection, room, run == 'lead' ? tools : <Tool>{}),
+-            'history': materialized[run]!.take(saved['prefix']).toList(),
+-            'remaining': saved['remaining'],
+-          };
+-          final wire = ContextWire.build(
+-            raw,
+-            Breakpoints.spaced,
+-            child: run != 'lead',
+-          );
+-          _requireEvent(
+-            digest(raw) == saved['input'] &&
+-                wire.units == saved['units'] &&
+-                sha256.convert(wire.bytes).toString() ==
+-                    saved['projection']['wireSha256'],
+-          );
+-          final Json decision = data['decision'];
+-          final scheduled = decision['kind'] == 'delegate';
+-          final result = await window.decide(
+-            raw,
+-            attempt: saved['action'],
+-            receipts: r.refs,
+-            schedule: scheduled ? decision : null,
+-            actor: scheduled ? null : (_) async => decision,
+-          );
+-          final proof = _visibleProof(window.frames.last);
+-          _requireEvent(
+-            digest(result) == digest(decision) &&
+-                proof.entries.every(
+-                  (v) => jsonEncode(v.value) == jsonEncode(saved[v.key]),
+-                ),
+-          );
+-          hold = null;
++      if (e['kind'] == 'settle') {
++        final saved = prefix.hold!;
++        final job = prefix.jobs[run];
++        final selected = _projectGrants(prefix, run, grants);
++        final room = ReadingRoom(
++          b.ref.work,
++          job?['spec']['until'] ?? c['basis']['number'],
++          selected,
++          observer: run == 'lead' ? c['observer'] : null,
++        );
++        final task = _headerFor(c, job, selection, room, _actionsFor(c, job));
++        final window = windows.putIfAbsent(
++          run,
++          () => _newWindow(b, run, selected, task),
++        );
++        final history = [
++          for (final Json entry in prefix.history(run))
++            _hydrate(entry, selected, b.ref.work),
++        ];
++        for (final item in history.skip(window.cursor)) {
++          for (final h in item['observation']?['matches'] ?? []) {
++            units += (h['quote'] as String).length;
++          }
++        }
++        final raw = <String, dynamic>{
++          ...task,
++          'history': history,
++          'remaining': saved['remaining'],
++        };
++        _requireEvent(
++          history.length == saved['prefix'] &&
++              saved['origin'] == (run == 'lead' ? 'lead' : 'child') &&
++              saved['jobsHash'] == digest(prefix.inbox) &&
++              (run != 'lead' ||
++                  digest(saved['remaining']['jobs']) == digest(prefix.inbox)),
++        );
++        final wire = ContextWire.build(
++          raw,
++          Breakpoints.spaced,
++          child: run != 'lead',
++        );
++        _requireEvent(
++          digest(raw) == saved['input'] &&
++              wire.units == saved['units'] &&
++              sha256.convert(wire.bytes).toString() ==
++                  saved['projection']['wireSha256'],
++        );
++        final Json decision = data['decision'];
++
++        final result = await window.decide(
++          raw,
++          attempt: saved['action'],
++          receipts: prefix.refs,
++          actor: (_) async => decision,
++        );
++        final proof = _visibleProof(window.frames.last);
++        _requireEvent(
++          digest(result) == digest(decision) &&
++              proof.entries.every(
++                (v) => jsonEncode(v.value) == jsonEncode(saved[v.key]),
++              ),
++        );
+@@ -163,0 +129 @@
++      prefix.apply(e);
+@@ -169,0 +136 @@
++    'wire': f['wire'],
+@@ -186 +153 @@
+-    Json? schedule,
++    Json task,
+@@ -194 +161 @@
+-      () => _newWindow(b, run, grants),
++      () => _newWindow(b, run, grants, task),
+@@ -205,0 +173,2 @@
++        'origin': run == 'lead' ? 'lead' : 'child',
++        'jobsHash': digest(r.inbox),
+@@ -218 +187,2 @@
+-      if (totals['requests'] >= 32 || data['charge'] > totals['feeLeft']) {
++      if (totals['requests'] >= 32 ||
++          data['charge'] + _otherCommitments(b) > totals['feeLeft']) {
+@@ -239,10 +209,19 @@
+-        schedule: schedule,
+-        actor: schedule != null
+-            ? null
+-            : (inner) async {
+-                reserve();
+-                final ms = _dispatchPoint(b).timeout;
+-                return received(
+-                  await _fixture(inner).timeout(Duration(milliseconds: ms)),
+-                );
+-              },
++        actor: (inner) async {
++          if (auditD1 != null) {
++            final wire = ContextWire.build(
++              inner,
++              Breakpoints.spaced,
++              child: run != 'lead',
++            );
++            _requireEvent(
++              sha256.convert(wire.bytes).toString() ==
++                  window.frames.last['wire'],
++            );
++            auditD1!(_copyRecord(wire.generation));
++          }
++          reserve();
++          final ms = _dispatchPoint(b).timeout;
++          return received(
++            await _fixture(inner).timeout(Duration(milliseconds: ms)),
++          );
++        },
+@@ -250,4 +228,0 @@
+-      if (schedule != null) {
+-        reserve();
+-        return received(result);
+-      }

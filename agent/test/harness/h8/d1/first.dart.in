@@ -1,0 +1,322 @@
+// H8-D1. D01 uses the same probe API and inputs on both hosts. The scheduler
+// parameter occurs only in D01's two explicit injection controls.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/context_wire.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_agent/src/harness/skills.dart' show Method, methods;
+import 'package:novel_agent/src/openai_decision.dart'
+    show parseDecisionResponse;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+part 'first_policy.dart';
+
+const _rights = ['read', 'edit', 'delegate', 'share'];
+const _freshGoal = '独立阅读选段，报告直观感受。';
+const _name = '陈默';
+const _caseGoal = '请核实林舟认得陈默吗？';
+const _detail = '应再核封条。';
+
+Json _tool(String name, Json args) => {
+  'kind': 'tool',
+  'name': name,
+  'args': args,
+};
+Json _search([String q = _name]) => _tool('search', {'query': q});
+Json _end(
+  String text, {
+  List<String> refs = const [],
+  List<Json>? uses,
+  bool draft = false,
+}) => {
+  'kind': draft ? 'replace' : 'answer',
+  'text': text,
+  'refs': refs,
+  'uses': ?uses,
+};
+Json _ask() => {'kind': 'ask', 'text': '已有材料不足，请补充依据或决定是否仅写听说。'};
+
+Json _spawn(String key, {Json? hit, String? next, String? purpose}) => {
+  'kind': 'delegate',
+  'name': 'spawn',
+  'next': ?next,
+  'args': {
+    'key': key,
+    'mode': hit == null ? 'fresh' : 'scoped',
+    'question': hit == null ? _freshGoal : '请核对「${hit['quote']}」能否证明人物身份。',
+    'purpose': purpose ?? '决定是否保留姓名提示',
+    'deliverable': 'observation',
+    'until': 101,
+    'stop': '说明可用依据和缺口。',
+    'refs': [if (hit != null) hit['ref']],
+  },
+};
+
+// Check the independent structured-response decoder on every settled
+// candidate action. This is a local serialization round trip, not a call.
+void _checkAction(Json decision, Json view, bool child) {
+  final tagged = decision['name'] != null;
+  final variant = tagged
+      ? {
+          '${decision['kind']}_${decision['name']}': decision['args'],
+          'next': ?decision['next'],
+        }
+      : {decision['kind']: Map.of(decision)..remove('kind')};
+  final parsed = parseDecisionResponse(
+    {
+      'status': 'completed',
+      'store': false,
+      'reasoning': {'effort': 'high'},
+      'tools': [],
+      'output': [
+        {
+          'type': 'message',
+          'role': 'assistant',
+          'status': 'completed',
+          'content': [
+            {
+              'type': 'output_text',
+              'text': jsonEncode({'decision': variant}),
+            },
+          ],
+        },
+      ],
+    },
+    view,
+    child: child,
+  );
+  require(digest(parsed) == digest(decision), 'inconsistent action decoder');
+}
+
+typedef _Policy = Json Function(Json);
+
+final class _Trial {
+  _Trial(this.s);
+  final Rehearsal s;
+  final decisions = <Json>[];
+  final actions = <Json>[];
+  final probes = <String, dynamic>{};
+  Future<Json> step(_Policy policy) async => s.step(
+    'g',
+    actor: (v) async {
+      final action = policy(v);
+      decisions.add(jsonDecode(jsonEncode(action)));
+      return action;
+    },
+  );
+  Future<void> openGoal(String text, {List<String> rights = _rights}) async {
+    await s.send(s.startRequest('g', text: text, grants: rights));
+  }
+
+  Future<void> resume({List<Method>? registry}) async {
+    final n = s.views.length;
+    s.restart();
+    probes['reopen'] = {
+      'cursor': s.status('g')['cursor'],
+      'before': n,
+      'after': s.views.length,
+    };
+    if (registry != null) configure(registry: registry);
+    await s.recover();
+    require(s.views.length == n, 'restore called a decision');
+  }
+
+  void configure({bool reverse = false, List<Method>? registry}) {
+    // D01 uses neither of these D1-only entry points. Keep it compilable
+    // against the unmodified R4 class as well.
+    final dynamic host = s.db;
+    host.configureD1(reverse: reverse, registry: registry);
+  }
+
+  Future<Json> named(Json pin, String request, String token) async {
+    final dynamic host = s.db;
+    final Json result = await host.loadMethod(
+      s.ref('g'),
+      request: request,
+      token: token,
+      pin: pin,
+    );
+    return result;
+  }
+
+  Future<void> runToPause(_Policy policy) async {
+    while (s.status('g')['phase'] == 'ready') {
+      await step(policy);
+    }
+  }
+
+  Json snapshot(String? error) {
+    final j = s.status('g');
+    if (s.sql.userVersion == 9) {
+      for (final (i, v) in s.views.indexed) {
+        final f = j['frames'][i];
+        if (f['status'] == 'settle') {
+          _checkAction(decisions[i], v, f['run'] != 'lead');
+        }
+      }
+    }
+    return {
+      'format': s.sql.userVersion,
+      'goal': s.context('g')['instruction'],
+      'rights': s.context('g')['grants'],
+      'views': s.views,
+      if (s.sql.userVersion == 9)
+        'wires': [
+          for (final (i, v) in s.views.indexed)
+            ContextWire.build(
+              v,
+              Breakpoints.spaced,
+              child: j['frames'][i]['run'] != 'lead',
+            ).generation,
+        ],
+      'decisions': decisions,
+      'actions': actions,
+      'claims': s.claims,
+      'error': error,
+      'automatic': s.automatic,
+      'probes': probes,
+      for (final key in [
+        'events',
+        'frames',
+        'totals',
+        'budget',
+        'attempts',
+        'linked',
+        'phase',
+        'cursor',
+        'refs',
+        'consumed',
+        'jobs',
+        'next',
+      ])
+        if (j.containsKey(key)) key: j[key],
+      'drafts': [
+        for (final d in s.goal('g')['drafts'])
+          {
+            for (final k in ['fragment', 'valid', 'cited', 'reports']) k: d[k],
+          },
+      ],
+      'revision': s.db.revision,
+    };
+  }
+}
+
+Future<void> _compare(_Trial t, String probe) async {
+  await t.openGoal(
+    _caseGoal,
+    rights: switch (probe) {
+      'noDelegate' => ['read', 'edit'],
+      'scopedPrivate' => ['read', 'edit', 'delegate'],
+      _ => _rights,
+    },
+  );
+  if ([
+    'cite',
+    'actorAfter',
+    'scheduleAfter',
+    'scopedShare',
+    'scopedPrivate',
+  ].contains(probe)) {
+    await t.step((v) => _search());
+  }
+  switch (probe) {
+    case 'answer':
+      await t.step((v) => _end('选段没有说明相识经过。'));
+    case 'cite':
+      await t.step(
+        (v) => _end(
+          '林舟只听船夫提过陈默的名字',
+          draft: true,
+          refs: [visible(v).single['ref']],
+        ),
+      );
+    case 'question':
+      await t.step((v) => _ask());
+      await t.s.reply();
+      await t.step((v) => _end(v['history'].last['author']));
+    case 'scheduleFresh':
+    case 'scheduleAfter':
+      final cmd = _spawn('initial');
+      t.actions.add(cmd);
+      await t.s.step('g', schedule: cmd);
+    case 'actorFresh':
+    case 'actorAfter':
+    case 'noDelegate':
+      await t.step((v) => _spawn('initial'));
+    case 'scopedShare':
+    case 'scopedPrivate':
+      await t.step((v) => _spawn('scope', hit: visible(v).single));
+    case 'perspective':
+    case 'clue':
+      final pin = (probe == 'perspective' ? methods.first : methods.last).pin;
+      await t.step((v) => _tool('skill', pin));
+    default:
+      throw StateError('unknown probe');
+  }
+}
+
+Future<Json> _execute(Json plan, String id, Json spec) async {
+  final s = Rehearsal(plan, limit: 16384);
+  try {
+    seed(s, 'R07', 'floor');
+    setBody(s.sql, 100, spec['evidence'] ?? plan['first']);
+    setBody(s.sql, 99, '封条仍在。');
+    final trial = _Trial(s);
+    String? error;
+    try {
+      switch (id.substring(0, 3)) {
+        case 'D01':
+          await _compare(trial, spec['probe']);
+        case 'D02':
+          await _evidence(trial, spec);
+        case 'D03':
+          await _reports(trial, spec);
+        case 'D04':
+          await _methods(trial, spec);
+        case 'D05':
+          await _changes(trial, spec);
+        default:
+          throw StateError('unknown case');
+      }
+    } on Denied catch (e) {
+      error = e.reason;
+    } on LibraryFailure catch (e) {
+      error = e.code;
+    }
+    return trial.snapshot(error);
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  require(['before', 'after'].contains(args.single), 'offline arms only');
+  Json read(String relative) =>
+      jsonDecode(File('docs/research/runs/$relative').readAsStringSync());
+  final plan = read('2026-12-31-h83/cases.json');
+  final cases = read('2027-01-02-h8-d1/first.json');
+  await isolated(() async {
+    for (int round = 1; round <= 3; round++) {
+      for (final sample in cases.entries) {
+        if (args.single == 'before' && !sample.key.startsWith('D01')) continue;
+        try {
+          final result = await _execute(plan, sample.key, sample.value);
+          stdout.writeln(
+            jsonEncode({'id': sample.key, 'round': round, ...result}),
+          );
+        } catch (e, st) {
+          stderr.writeln('${sample.key}: $e\n$st');
+          rethrow;
+        }
+      }
+    }
+  });
+}

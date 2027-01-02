@@ -1,0 +1,34 @@
+--- a/checkpoint_session.dart
++++ b/checkpoint_session.dart
+@@ -3 +3 @@
+-/// Only format-8 synthetic sites accept these local operations.
++/// Only format-9 synthetic sites accept these local operations.
+@@ -104 +104,5 @@
+-        'mode': 'offline-84',
++        'mode': 'offline-d1',
++        'registry': _catalogHash,
++        'reverse': _reverse,
++        'toolCap': prior?['toolCap'] ?? _toolCap,
++        'feeCap': prior?['feeCap'] ?? _feeCap,
+@@ -223,0 +228 @@
++        binding['registry'] != _catalogHash ||
+@@ -225 +230 @@
+-        binding['mode'] != 'offline-84' ||
++        binding['mode'] != 'offline-d1' ||
+@@ -266,0 +272 @@
++      'next': r.next,
+@@ -394,0 +401 @@
++      'loadedMethods': r.state['loaded'],
+@@ -401,0 +409,2 @@
++            'claim': r.jobs[id]['report'],
++            'transfer': r.jobs[id]['spec']['refs'],
+@@ -421,0 +431,3 @@
++          c['checkpoint']['registry'] != _catalogHash ||
++          digest(proof['loadedMethods']) != digest(r.state['loaded']) ||
++          !_sameReports(r, proof) ||
+@@ -488 +500,4 @@
+-      if (b.behind && r.events.last['kind'] == 'reply') _checkReplyPrefix(b);
++      if (b.behind &&
++          const ['reply', 'method'].contains(r.events.last['kind'])) {
++        _checkReplyPrefix(b);
++      }

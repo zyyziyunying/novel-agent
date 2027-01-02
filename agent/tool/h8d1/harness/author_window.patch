@@ -1,0 +1,153 @@
+--- a/harness/author_window.dart
++++ b/harness/author_window.dart
+@@ -1 +1 @@
+-// H8.3 only. The format-7 host owns the transaction and live grants.
++// D1. The format-9 host owns the transaction and live grants.
+@@ -21,0 +22 @@
++    this.childTask,
+@@ -32,0 +34 @@
++  final Json? childTask;
+@@ -49,0 +52 @@
++  int get cursor => _prefix.length;
+@@ -68 +71 @@
+-      final Json? ticket = _context['history'];
++      final Json? ticket = _child ? null : _context['history'];
+@@ -92,2 +95 @@
+-      if (_child ||
+-          ref != '$run/e$_previousAttempt-$offset' ||
++      if (ref != '$run/e$_previousAttempt-$offset' ||
+@@ -148 +150,10 @@
+-    if (items.length != _prefix.length + count ||
++    final end = _prefix.length + count;
++    if (items.length < end ||
++        items
++            .skip(end)
++            .any(
++              (e) =>
++                  e['decision']?['name'] != 'skill' ||
++                  e['observation']?['origin'] != 'author' ||
++                  _child,
++            ) ||
+@@ -152 +163 @@
+-                (count == 1 && items.last['observation'] == null) ||
++                (count == 1 && items[end - 1]['observation'] == null) ||
+@@ -154 +165 @@
+-                    (items.last['author'] is! String ||
++                    (items[end - 1]['author'] is! String ||
+@@ -180,0 +192 @@
++              'skill' => task['methods'] == null,
+@@ -189,2 +201,2 @@
+-        task['policy'] != 'h7-offline' ||
+-        task['until'] != _context['basis']['number'] ||
++        task['policy'] != 'offline-d1' ||
++        !_child && task['until'] != _context['basis']['number'] ||
+@@ -203 +215,3 @@
+-                task['goal'] != '独立阅读选段，报告直观感受。' ||
++                childTask == null ||
++                digest(task) != digest(childTask!) ||
++                task.containsKey('collaboration') ||
+@@ -205,6 +219 @@
+-                (task['tools'] as List).isNotEmpty ||
+-                digest(task['selection'] ?? {}) !=
+-                    digest(jsonDecode(_context['selection'])) ||
+-                task.containsKey('observer') ||
+-                task.containsKey('catalog') ||
+-                task.containsKey('collaboration'))) {
++                task.containsKey('observer'))) {
+@@ -213 +222,3 @@
+-    task['scope'] = _child
++    task['scope'] = !_child
++        ? scope
++        : _local.isEmpty
+@@ -215 +226,6 @@
+-        : scope;
++        : {
++            'kind': 'prose',
++            'first': 1,
++            'last': task['until'],
++            'until': task['until'],
++          };
+@@ -233 +249 @@
+-      methods: digest([]),
++      methods: digest(task['methods'] ?? []),
+@@ -256,2 +272 @@
+-  /// Fixed spawn/wait commands belong to the outer host. They never get an
+-  /// actor view, cannot produce a draft, and must appear in the next prefix.
++  // Every transport decision, including delegation, crosses this window.
+@@ -264,0 +280,3 @@
++    if (schedule != null || actor == null) {
++      throw const Denied('unauthorizedAction');
++    }
+@@ -308,43 +326,29 @@
+-      Json result;
+-      if (schedule != null) {
+-        final command = Decision.parse(_clone(schedule)).data;
+-        if (actor != null ||
+-            _child ||
+-            command['kind'] != 'delegate' ||
+-            !(_context['grants'] as List).contains('delegate') ||
+-            !['spawn', 'wait'].contains(command['name']) ||
+-            command['name'] == 'spawn' && command['args']['mode'] != 'fresh') {
+-          throw const Denied('unauthorizedAction');
+-        }
+-        result = command;
+-      } else {
+-        if (actor == null) throw const Denied('unauthorizedAction');
+-        result = await _window!.decide(
+-          budget: InputBudget(
+-            single: limit,
+-            window: 32768,
+-            output: 2048,
+-            margin: 512,
+-            remaining: 1000000,
+-            reserved: 0,
+-            finish: 0,
+-          ),
+-          remaining: remaining,
+-          script: (view) async {
+-            final measured = _measurement!;
+-            final stable = _clone(view);
+-            stable['remaining']['time'] = 0;
+-            row.addAll({
+-              'units': measured['units'],
+-              'ranges': measured['ranges'],
+-              'view': digest(stable),
+-              'visible': [
+-                for (final item in view['history'])
+-                  for (final h in item['observation']?['matches'] ?? [])
+-                    h['ref'],
+-              ],
+-            });
+-            return actor(view);
+-          },
+-        );
+-      }
++      late Json result;
++      result = await _window!.decide(
++        budget: InputBudget(
++          single: limit,
++          window: 32768,
++          output: 2048,
++          margin: 512,
++          remaining: 1000000,
++          reserved: 0,
++          finish: 0,
++        ),
++        remaining: remaining,
++        script: (view) async {
++          final measured = _measurement!;
++          final stable = _clone(view);
++          stable['remaining']['time'] = 0;
++          row.addAll({
++            'units': measured['units'],
++            'wire': measured['wire'],
++            'ranges': measured['ranges'],
++            'view': digest(stable),
++            'visible': [
++              for (final item in view['history'])
++                for (final h in item['observation']?['matches'] ?? []) h['ref'],
++            ],
++          });
++          return actor(view);
++        },
++      );

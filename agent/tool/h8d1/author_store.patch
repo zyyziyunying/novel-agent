@@ -1,0 +1,47 @@
+--- a/author_store.dart
++++ b/author_store.dart
+@@ -3 +3 @@
+-// Format 8 is restricted to new synthetic sites and their sealed backups.
++// Format 9 is restricted to new synthetic sites and their sealed backups.
+@@ -40 +40 @@
+-        !RegExp(r'^h84-book-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
++        !RegExp(r'^h8d1-book-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
+@@ -79 +79 @@
+-    if (checkpoints != (db.userVersion == 8)) {
++    if (checkpoints != (db.userVersion == 9)) {
+@@ -111 +111 @@
+-    final dir = _base.createTempSync('h84-book-');
++    final dir = _base.createTempSync('h8d1-book-');
+@@ -139 +139 @@
+-      if (db.userVersion != 8) {
++      if (db.userVersion != 9) {
+@@ -182 +182 @@
+-      if (db.userVersion != 8 || _layout(db) != schema) {
++      if (db.userVersion != 9 || _layout(db) != schema) {
+@@ -193 +193 @@
+-        .._checkpoints = db.userVersion == 8;
++        .._checkpoints = db.userVersion == 9;
+@@ -265 +265 @@
+-      if (db.userVersion != format && !(format == 6 && db.userVersion == 8)) {
++      if (db.userVersion != format && !(format == 6 && db.userVersion == 9)) {
+@@ -289 +289 @@
+-        !RegExp(r'^h84-backup-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
++        !RegExp(r'^h8d1-backup-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
+@@ -313 +313 @@
+-      if (e.key != 'library.sqlite') _check(f, format == 8 ? 203 : 201);
++      if (e.key != 'library.sqlite') _check(f, format == 9 ? 204 : 201);
+@@ -339 +339 @@
+-          if (format == 8) {
++          if (format == 9) {
+@@ -369 +369 @@
+-                !(format == 6 && db.userVersion == 8)) ||
++                !(format == 6 && db.userVersion == 9)) ||
+@@ -406 +406 @@
+-        if (db.userVersion == 8) {
++        if (db.userVersion == 9) {
+@@ -424 +424 @@
+-          db.userVersion == 8 ? 203 : 201,
++          db.userVersion == 9 ? 204 : 201,
+@@ -432 +432 @@
+-        '${AuthorSite._base.path}/h84-backup-${stage.path.split("-").last}',
++        '${AuthorSite._base.path}/h8d1-backup-${stage.path.split("-").last}',

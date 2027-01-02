@@ -1,0 +1,173 @@
+part of 'third.dart';
+
+// Acquiring the lock in the process that owns the site is not a useful
+// contention test. Keep the winning process alive until the loser replies.
+Future<void> _worker(String ticket, Json item) async {
+  final s = _Lab(AuthorSite.fromTicket(ticket));
+  final String action = item['probe'];
+  bool armed = action == 'claim';
+  s.open(
+    boundary: (hook) {
+      if (!armed || hook != item['hook']) return;
+      if (action == 'draft' &&
+          s.sql.select('SELECT id FROM manuscripts').isEmpty) {
+        return;
+      }
+      final cut = {
+        'probe': action,
+        'hook': hook,
+        'automatic': s.automatic,
+        'calls': s.calls.length,
+      };
+      File('cut').writeAsStringSync(jsonEncode(cut), flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('SIGKILL failed');
+    },
+  );
+  final before = s.calls.length;
+  File('guard').writeAsStringSync(s.st['token'], flush: true);
+  await s.claim('worker');
+  require(s.calls.length == before && s.st['owner'], 'claim invoked actor');
+  if (action == 'lock') {
+    stdout.writeln('owned');
+    await stdout.flush();
+    require(stdin.readLineSync() == 'release', 'missing release');
+    s.db.close();
+    return;
+  }
+  armed = true;
+  if (action == 'cancel') {
+    await s.db.author(_control('cancelChild'));
+  } else if (action == 'reply') {
+    await s.reply('worker-reply');
+  } else {
+    await s.step(_author, 'worker-step');
+  }
+  throw StateError('missed fault at $action');
+}
+
+Future<void> _process(_Lab s, Json item, Json obs) async {
+  final lock = item['probe'] == 'lock';
+  s.db.close();
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    'fault',
+    s.site.ticket,
+    jsonEncode({
+      for (final k in ['probe', 'hook']) k: item[k],
+    }),
+  ]);
+  final timer = Timer(
+    const Duration(seconds: 45),
+    () => child.kill(ProcessSignal.sigkill),
+  );
+  final errors = child.stderr.transform(utf8.decoder).join();
+  try {
+    await for (final line
+        in child.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      require(
+        lock && line == 'owned' && obs['denied'] == null,
+        'unexpected worker log',
+      );
+      try {
+        final rival = s.site.open();
+        rival.close();
+        throw StateError('both processes opened the same site');
+      } on FileSystemException catch (e) {
+        require(
+          [11, 35].contains(e.osError?.errorCode),
+          'unexpected lock failure $e',
+        );
+        obs['denied'] = true;
+      }
+      child.stdin.writeln('release');
+      await child.stdin.close();
+    }
+    final exit = await child.exitCode;
+    final err = await errors;
+    require(
+      timer.isActive && err.isEmpty && exit == (lock ? 0 : -9),
+      'worker $exit $err',
+    );
+    obs['exit'] = exit;
+    if (!lock) {
+      final Json cut = jsonDecode(File('cut').readAsStringSync());
+      require(
+        cut['probe'] == item['probe'] &&
+            cut['hook'] == item['hook'] &&
+            cut['automatic'] == 0,
+        'wrong fault',
+      );
+      obs['cut'] = cut;
+    }
+  } finally {
+    timer.cancel();
+    s.open();
+  }
+}
+
+Future<void> _crash(_Lab s, Json item, Json obs) async {
+  final probe = item['probe'];
+  // Fault placement depends on committed state, never on an injected next
+  // actor, stage identifier or decision sent to the host.
+  await s.until((state) {
+    final List events = state['events'];
+    final actions = [
+      for (final e in events)
+        if (e['kind'] == 'settle')
+          e['data']['decision']['name'] ?? e['data']['decision']['kind'],
+    ];
+    return switch (probe) {
+      'skill' => actions.isEmpty,
+      'spawn' => actions.lastOrNull == 'search',
+      'reserve' ||
+      'sent' ||
+      'childRead' ||
+      'cancel' => actions.lastOrNull == 'spawn',
+      'report' || 'inbox' => actions.lastOrNull == 'read',
+      'consume' || 'claim' => state['jobs']['r1'] == 'received',
+      'reply' => state['phase'] == 'waiting',
+      'draft' => events.last['kind'] == 'reply',
+      _ => throw StateError('unknown cut'),
+    };
+  });
+  obs['prefix'] = s.snapshot();
+  await _process(s, item, obs);
+  obs['opened'] = s.snapshot();
+  require(!s.st['owner'], 'reopening granted access');
+  final committed = s.db.authorResult(book, 'worker');
+  obs['claimed'] = committed != null;
+  if (committed != null) {
+    final replay = await s.claim('worker', File('guard').readAsStringSync());
+    require(
+      digest(committed) == digest(replay) && !s.st['owner'],
+      'claim replay granted ownership',
+    );
+    obs['sameClaim'] = true;
+  }
+  final n = s.calls.length;
+  if (s.st['phase'] == 'unknown') {
+    obs['blocked'] = await _refusal(s.claim);
+    obs['retry'] = await _refusal(s.claim);
+    require(n == s.calls.length, 'resent unknown');
+    return;
+  }
+  if (s.st['phase'] != 'done' || s.st['linked'] != s.st['cursor']) {
+    await s.claim('resume');
+  }
+  require(s.calls.length == n, 'automatic dispatch on recovery');
+  obs['recovered'] = s.snapshot();
+  if (probe == 'cancel') {
+    final q = _control('cancelChild');
+    final result = await s.db.author(q);
+    require(digest(result) == digest(await s.db.author(q)), 'cancel replay');
+    obs['cancel'] = result['op'];
+    require(s.st['next'] == 'lead', 'child still active');
+    await s.step((_) => _finish());
+  } else {
+    await s.finish();
+  }
+}

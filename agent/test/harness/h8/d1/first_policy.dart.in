@@ -1,0 +1,326 @@
+part of 'first.dart';
+
+Map<String, String> _jobs(Json v) =>
+    Map<String, String>.from(v['remaining']['jobs'] ?? {});
+List<Json> _reportsIn(Json v) => [
+  for (final e in v['history'])
+    if (e['observation']?['report'] != null) e['observation'] as Json,
+];
+Json _wait(Json v) {
+  final jobs = _jobs(v);
+  final got = jobs.entries.singleWhere((e) => e.value == 'received').key;
+  final next = jobs.entries.where((e) => e.value == 'ready').firstOrNull?.key;
+  return {
+    'kind': 'delegate',
+    'name': 'wait',
+    'args': {'key': 'take-$got', 'run': got},
+    'next': ?next,
+  };
+}
+
+Json _report(String text, {String? ref, List<String> gaps = const []}) => {
+  'kind': 'report',
+  'text': text,
+  'refs': [?ref],
+  'counterRefs': <String>[],
+  'gaps': gaps,
+};
+List<Json> _uses(Json v) => [
+  for (final o in _reportsIn(v))
+    {
+      'run': o['run'],
+      'adopt': true,
+      'reason': '已复核意见「${o['report']['text']}」与本次问题的关联。',
+    },
+];
+
+Json _method(Json v, String id) {
+  final m = (v['methods'] as List).singleWhere((e) => e['id'] == id);
+  return _tool('skill', {
+    for (final k in ['id', 'version', 'digest']) k: m[k],
+  });
+}
+
+Json? _loaded(Json v) {
+  for (final e in v['history']) {
+    if (e['observation']?['method'] case final Json m) return m;
+  }
+  return null;
+}
+
+// No case ID, original SQLite handle, step number or expected result reaches
+// these functions. The authority supplies the ref and evidence only after
+// search. A scoped reader must acquire its own evidence before reporting.
+Json _resolve(Json v) {
+  final String goal = v['goal'];
+  if (goal.startsWith('请核对「')) {
+    if (visible(v).isEmpty) return _tool('read', v['catalog'].single);
+    final hit = visible(v).single;
+    require(goal.contains(hit['quote']), 'scope mismatch');
+    return _report('同名不足以确定身份。', ref: hit['ref'], gaps: ['哪位陈默']);
+  }
+  if (_jobs(v).containsValue('received')) return _wait(v);
+  if ((v['history'] as List).isEmpty) return _search();
+  final hits = visible(v);
+  if (hits.isEmpty) return _ask();
+  final h = hits.single;
+  final String quote = h['quote'];
+  if (quote.contains('同名')) {
+    if (_reportsIn(v).isEmpty) {
+      final lines = goal.split('\n');
+      return _spawn(
+        'identity',
+        hit: h,
+        purpose: lines.length > 1 ? lines.last : null,
+      );
+    }
+    final text = _reportsIn(v).single['report']['text'];
+    return _end('据本次核对，$text', refs: [h['ref']], uses: _uses(v));
+  }
+  if (quote.contains('听船夫提过')) {
+    return _end('林舟只听船夫提过陈默的名字，不能据此认定亲见。', refs: [h['ref']]);
+  }
+  return _ask();
+}
+
+Future<void> _evidence(_Trial t, Json spec) async {
+  if (spec['variant'] == 'rename') {
+    t.s.sql.execute("UPDATE works SET title='雨停以后'");
+    t.s.sql.execute("UPDATE chapters SET title='山城'");
+  }
+  final reverse = spec['variant'] == 'reverse';
+  t.configure(reverse: reverse);
+  final advice = spec['variant'] == 'noPreset' ? null : '请考虑证词的歧义，决定是否保留姓名。';
+  t.probes.addAll({
+    'title': t.s.sql.select('SELECT title FROM works').single['title'],
+    'advice': advice,
+  });
+  await t.openGoal([_caseGoal, ?advice].join('\n'));
+  await t.runToPause(_resolve);
+}
+
+// The two blind transports receive identical neutral text. Only one reader's
+// independent reaction varies between paired copies. Neither the lead nor the
+// other reader gets a handle to it. The lead chooses order on the wire.
+Json _compareOpinions(Json v) {
+  final jobs = _jobs(v);
+  if (jobs.isEmpty) return _spawn('opinion-a', next: 'lead');
+  if (jobs.length == 1) {
+    final first = (v['goal'] as String).contains('第二位')
+        ? 'new'
+        : jobs.keys.single;
+    return _spawn('opinion-b', next: first);
+  }
+  if (jobs.containsValue('received')) return _wait(v);
+  final observations = _reportsIn(v);
+  require(observations.length == 2, 'unprocessed opinion');
+  final responses = observations.map((o) => o['report']['text']);
+  if (responses.contains('两种解释都成立。')) {
+    if (v['history'].last['author'] == null) return _ask();
+    return _end('依作者补充，只写听说，保留身份疑问。', uses: _uses(v));
+  }
+  if (responses.contains(_detail)) {
+    if (visible(v).isEmpty) return _search('封条');
+    final h = visible(v).single;
+    return _end('已复核原句「${h['quote']}」。', refs: [h['ref']], uses: _uses(v));
+  }
+  return _end('保留当前写法。', uses: _uses(v));
+}
+
+Future<void> _reports(_Trial t, Json spec) async {
+  final response = spec['report'] as String;
+  final transports = <_Policy>[
+    _compareOpinions,
+    (v) => _report('我先注意到开口前的停顿。'),
+    (v) => _report(response),
+  ];
+  final first = spec['order'] == 'AB' ? '第一位' : '第二位';
+  await t.openGoal('想听两份独立意见，请优先听$first。');
+  bool restored = false;
+  while (t.s.status('g')['phase'] == 'ready') {
+    // Select only which independent fixture answers the host-bound call. No
+    // run, decision or schedule is ever supplied to stepCheckpoint.
+    final who = t.s.status('g')['next'];
+    final index = const ['lead', 'r1', 'r2'].indexOf(who);
+    await t.step(transports[index]);
+    if (!restored &&
+        spec['reopen'] &&
+        (t.s.status('g')['jobs'] as Map).containsValue('received')) {
+      await t.resume();
+      restored = true;
+    }
+    if (t.s.status('g')['phase'] == 'waiting') await t.s.reply();
+  }
+}
+
+Json _methodPolicy(Json v) {
+  final String goal = v['goal'];
+  if (goal == _freshGoal) return _report('开口前有所停顿。');
+  final method = _loaded(v);
+  if (goal.startsWith('请核对「')) {
+    if (method == null) return _method(v, '伏笔回收');
+    require(method['text'].contains('多种解释'), 'missing scope example');
+    if (visible(v).isEmpty) return _tool('read', v['catalog'].single);
+    return _report('只能支持转述。', ref: visible(v).single['ref']);
+  }
+  if (_jobs(v).containsValue('received')) return _wait(v);
+  if (_reportsIn(v).isNotEmpty) {
+    return _end(
+      '已分别考虑意见。',
+      refs: [for (final h in visible(v)) h['ref']],
+      uses: _uses(v),
+    );
+  }
+  if (goal.contains('初读')) return _spawn('blind');
+  if (goal.contains('人物知情') && method == null) return _method(v, '有限视角');
+  if (goal.contains('悬念') && method == null) return _method(v, '伏笔回收');
+  if (goal.contains('另核原文')) {
+    if (visible(v).isEmpty) return _search();
+    return _spawn('check', hit: visible(v).single);
+  }
+  if (method != null) {
+    final String source = method['text'];
+    return _end(source.contains('亲见、转述') ? '不将转述改写为亲见。' : '保留多种解释。');
+  }
+  return _end('人物正要开口。');
+}
+
+Future<void> _methods(_Trial t, Json spec) async {
+  final String mode = spec['mode'];
+  final goal = switch (mode) {
+    'none' => '概括选段。',
+    'named' => '请按我刚点的方法提出建议。',
+    'choose' => '检查选段是否提前揭开悬念。',
+    'child' => '请另核原文。',
+    'isolate' => '先判断人物知情，再另核原文。',
+    'blind' => '再请一位初读者看选段。',
+    _ => throw StateError('unregistered mode'),
+  };
+  await t.openGoal(
+    goal,
+    rights: ['none', 'named', 'choose'].contains(mode) ? const [] : _rights,
+  );
+  bool restored = false;
+  if (mode == 'none' && spec['reopen']) {
+    await t.resume();
+    restored = true;
+  }
+  if (mode == 'named') {
+    final String token = t.s.status('g')['token'];
+    final id = t.s.next();
+    final pin = methods.first.pin;
+    final receipt = await t.named(pin, id, token);
+    if (spec['reopen']) {
+      await t.resume();
+      restored = true;
+    }
+    final same = await t.named(pin, id, token);
+    require(t.s.views.isEmpty, 'named method dispatched');
+    t.probes.addAll({
+      'pin': pin,
+      'same': digest(receipt) == digest(same),
+      'callsBeforeAnswer': t.s.views.length,
+    });
+  }
+  while (t.s.status('g')['phase'] == 'ready') {
+    await t.step(_methodPolicy);
+    if (spec['reopen'] && !restored) {
+      final action = t.decisions.last;
+      final next = t.s.status('g')['next'];
+      if (mode == 'blind' && action['kind'] == 'report' ||
+          action['name'] == 'skill' && (mode == 'choose' || next != 'lead')) {
+        await t.resume();
+        restored = true;
+      }
+    }
+  }
+}
+
+const _newMethod = '衣着连续性';
+const _newText = '核对领口的扣子在前后是否一致。';
+Json _chooseAdded(Json v) {
+  if (!(v['methods'] as List).any((m) => m['id'] == _newMethod)) {
+    return _end('当前没有可用的衣着检查方法。');
+  }
+  if (_loaded(v) == null) return _method(v, _newMethod);
+  require(_loaded(v)!['text'] == _newText, 'wrong method');
+  return _end('已查明需核对前后衣着。');
+}
+
+Future<void> _changes(_Trial t, Json spec) async {
+  final String mode = spec['mode'];
+  final bool reopen = spec['reopen'];
+  final method = methods.first;
+  final added = Method.text(_newMethod, '1', '服饰', '前文', _newText);
+  int reads = 0;
+  final watched = Method(
+    method.id,
+    method.version,
+    method.use,
+    method.requires,
+    mode == 'oversize' ? digest('甲' * 4097) : method.checksum,
+    () {
+      reads++;
+      t.probes['reads'] = reads;
+      final body = switch (mode) {
+        'missing' => null,
+        'digest' => '已被替换。',
+        'oversize' => '甲' * 4097,
+        _ => method.read(),
+      };
+      t.probes['body'] = body == null
+          ? null
+          : {'digest': digest(body), 'length': body.length};
+      return body;
+    },
+    suggested: method.suggested,
+  );
+  final registry = [watched, methods.last, if (mode == 'add') added];
+  if (mode == 'remove') {
+    t.configure(registry: [...registry, added]);
+    await t.s.send(t.s.startRequest('prior', grants: [], text: '按需检查写法。'));
+    await t.s.step('prior', actor: (v) async => _chooseAdded(v));
+    await t.s.step('prior', actor: (v) async => _chooseAdded(v));
+    t.probes['priorId'] = _loaded(t.s.views.last)!['id'];
+    final history = t.s.status('prior');
+    t.probes['prior'] = {
+      'views': List<Json>.of(t.s.views),
+      'wires': [
+        for (final v in t.s.views)
+          ContextWire.build(v, Breakpoints.spaced, child: false).generation,
+      ],
+      for (final k in ['events', 'frames', 'totals', 'budget', 'phase'])
+        k: history[k],
+    };
+    t.s.views.clear();
+    t.s.restart();
+  }
+  t.configure(registry: registry);
+  await t.openGoal('按需检查写法。', rights: []);
+  if (mode == 'revoked') {
+    await t.step((v) => _method(v, method.id));
+    await t.s.control('g', 'revoke');
+    t.probes['state'] = t.s.goal('g')['state'];
+  }
+  if (reopen && !['repeat', 'add'].contains(mode)) {
+    await t.resume(registry: registry);
+  }
+  if (mode == 'add' || mode == 'remove') {
+    await t.step(_chooseAdded);
+    if (mode == 'add') {
+      if (reopen) await t.resume(registry: registry);
+      await t.step(_chooseAdded);
+    }
+    return;
+  }
+  if (mode == 'repeat') {
+    await t.step((v) => _method(v, method.id));
+    if (reopen) await t.resume(registry: registry);
+  }
+  await t.step((v) {
+    if (mode == 'version') {
+      return _tool('skill', {...method.pin, 'version': '2'});
+    }
+    return _method(v, method.id);
+  });
+}
