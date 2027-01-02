@@ -1,0 +1,24 @@
+{
+  "baseline": "226217f",
+  "source": "66dc4f5",
+  "format": 11,
+  "rounds": 3,
+  "groups": {
+    "owner": "Same isolate, second isolate, live process and after release, read-only archive",
+    "pages": "Two clients reconnect to one running goal, same and different request IDs",
+    "epochs": "No old writer after replacement, cancellation or late response",
+    "scans": "Chapter 100 hit / 99 miss / unvisited, before delivery, registration and acceptance",
+    "lifecycle": "Real condition and resolution, direct/search, observed and unobserved interval",
+    "fresh": "New verification after resolution, immutable old draft, unaffected alternative",
+    "fold": "Folded miss still dependent after reopening, same text restoration",
+    "knowledge": "Private knowledge miss, historical scope, truncated and inaccessible inputs",
+    "reports": "Reader sources on received and consumed reports, host-only pins",
+    "unknown": "Original result lookup, no blind retry, explicit new attempt and deduplication",
+    "siblings": "A delivered, B unknown, resume independently, retry B or abandon only B",
+    "waiting": "Cross days, question, answer, acknowledgement and explicit continuation",
+    "integrity": "Optional trace absent, corrupt or missing authoritative data fail closed",
+    "scale": "Compare recovery reads for short and long histories, no replay",
+    "cuts": "Committed versus interrupted decisions, local reads, control, cancellation and manuscript",
+    "authorCuts": "Registration and acceptance before/after transaction commit with lost response"
+  }
+}

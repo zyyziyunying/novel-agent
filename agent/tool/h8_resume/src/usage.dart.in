@@ -1,0 +1,154 @@
+part of 'sqlite_library.dart';
+
+// The transport, never a decision or a tool result, supplies usage. Offline
+// frame lengths are UTF-16 measurements, not estimates of provider tokens.
+final class CallUsage {
+  const CallUsage({this.receipt = const {}, this.estimate = const {}});
+  final Map<String, int> receipt, estimate;
+  static const fields = [
+    'inputTokens',
+    'outputTokens',
+    'cacheReadTokens',
+    'cacheWriteTokens',
+    'usdMicros',
+  ];
+
+  Json toJson() {
+    Json field(String name) {
+      final actual = receipt[name], projected = estimate[name];
+      if (actual != null && actual >= 0) {
+        return {'source': 'receipt', 'value': actual};
+      }
+      if (projected != null && projected >= 0) {
+        return {'source': 'estimate', 'value': projected};
+      }
+      return {'source': 'unknown', 'value': null};
+    }
+
+    return {for (final name in fields) name: field(name)};
+  }
+}
+
+extension CreationUsage on SqliteLibrary {
+  Json _usage() {
+    try {
+      return (_readUsage?.call() ?? const CallUsage()).toJson();
+    } on Object {
+      return const CallUsage().toJson();
+    }
+  }
+
+  String _localDay() =>
+      _calendar().toLocal().toIso8601String().substring(0, 10);
+
+  // Only explicit summaries and opted-in alerts need a scan. In particular,
+  // preparing an ordinary call never reads another branch for a balance.
+  Json creationUsage(String work, {String? goal, String? day}) {
+    _labOnly();
+    _requireWork(work);
+    final totals = <String, dynamic>{
+      for (final key in CallUsage.fields)
+        key: <String, dynamic>{'receipt': null, 'estimate': null, 'unknown': 0},
+    };
+    int calls = 0, unknownResults = 0, unavailable = 0;
+    for (final row in _db.select(
+      "SELECT data,checksum FROM calls WHERE work=? AND (? IS NULL OR goal=?) AND (? IS NULL OR day=?) AND sent=1",
+      [work, goal, goal, day, day],
+    )) {
+      if (_digest(row['data']) != row['checksum']) {
+        unavailable++;
+        continue;
+      }
+      final a = _json(row['data']);
+      calls++;
+      if (a['status'] == 'unknown') unknownResults++;
+      for (final key in CallUsage.fields) {
+        final Json sum = totals[key];
+        final Json? field = a['usage']?[key];
+        final source = field?['source'];
+        if (source == 'receipt' || source == 'estimate') {
+          sum[source] = (sum[source] ?? 0) + field!['value'];
+        } else {
+          sum['unknown']++;
+        }
+      }
+    }
+    return {
+      'attempts': calls,
+      'unknownResults': unknownResults,
+      'unavailable': unavailable,
+      ...totals,
+    };
+  }
+
+  // One optional rule per task and one per work/day. Acknowledgement applies
+  // only to this rule and period. Neither operation invokes the decision loop.
+  void setCreationAlert(
+    String work, {
+    String? goal,
+    int? usdMicros,
+    bool ask = false,
+  }) {
+    _labOnly();
+    if (_siteId != _lab['id']) throw _archived;
+    _requireWork(work);
+    if (goal != null) _goal(work, goal);
+    if (usdMicros == null) {
+      _db.execute('DELETE FROM cost_alerts WHERE work=? AND goal=?', [
+        work,
+        goal ?? '',
+      ]);
+      return;
+    }
+    if (usdMicros <= 0) throw const FormatException('费用提醒需大于零');
+    _db.execute('INSERT OR REPLACE INTO cost_alerts VALUES(?,?,?,?,NULL)', [
+      work,
+      goal ?? '',
+      usdMicros,
+      ask ? 1 : 0,
+    ]);
+  }
+
+  List<Json> creationAlerts(String work, String goal) {
+    _labOnly();
+    final result = <Json>[];
+    for (final rule in _db.select(
+      "SELECT * FROM cost_alerts WHERE work=? AND goal IN (?, '')",
+      [work, goal],
+    )) {
+      final daily = rule['goal'] == '';
+      final period = daily ? _localDay() : 'task';
+      if (rule['acknowledged'] == period) continue;
+      final usage = creationUsage(
+        work,
+        goal: daily ? null : goal,
+        day: daily ? period : null,
+      );
+      final Json fee = usage['usdMicros'];
+      final int paid = (fee['receipt'] ?? 0) + (fee['estimate'] ?? 0);
+      if (paid >= rule['threshold']) {
+        result.add({
+          'work': work,
+          'goal': rule['goal'],
+          'period': period,
+          'ask': rule['ask'] == 1,
+          'threshold': rule['threshold'],
+          'usdMicros': fee,
+          'unavailable': usage['unavailable'],
+        });
+      }
+    }
+    return result;
+  }
+
+  void acknowledgeCreationAlert(String work, String goal, Json shown) {
+    if (_siteId != _lab['id']) throw _archived;
+    if (!creationAlerts(work, goal).any((a) => digest(a) == digest(shown))) {
+      throw _invalidDraft;
+    }
+    _db.execute(
+      'UPDATE cost_alerts SET acknowledged=? WHERE work=? AND goal=?',
+      [shown['period'], work, shown['goal']],
+    );
+  }
+}

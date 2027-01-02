@@ -1,0 +1,486 @@
+part of 'sqlite_library.dart';
+
+extension CheckpointSessions on SqliteLibrary {
+  Json _checkpointBinding(String work, String root, Json goal) {
+    if (!const [8192, 16384].contains(_windowLimit)) throw _invalidDraft;
+    return {
+      'checkpoint': {
+        'control': goal['control'],
+        'epoch': _lab['epoch'],
+        'windowLimit': _windowLimit,
+        'evidence': evidenceRule,
+        'registry': _catalogHash,
+        'reverse': _reverse,
+      },
+    };
+  }
+
+  void _initializeProgress(String work, Json c) {
+    final ref = CheckpointRef(work, c['root'], c['session']);
+    final b = _Branch(
+      ref,
+      c,
+      {'owner': _service, 'generation': 0, 'cursor': 0},
+      _Progress.start(c),
+      _service,
+    );
+    final raw = jsonEncode(b.progress.state);
+    _db.execute('INSERT INTO task_progress VALUES(?,?,?,?,0,0,?,?)', [
+      ...ref._args,
+      _service,
+      raw,
+      b.seal(raw),
+    ]);
+  }
+
+  _Branch _branch(CheckpointRef ref) {
+    if (_closed || !_checkpoints) throw _archived;
+    final session = _authorSession(ref.work, ref.goal, ref.session);
+    final found = _db
+        .select(
+          'SELECT * FROM task_progress WHERE work=? AND goal=? AND session=?',
+          ref._args,
+        )
+        .firstOrNull;
+    if (found == null) throw _corrupt;
+    _loads++;
+    try {
+      final c = _json(session['context']);
+      final b = _Branch(
+        ref,
+        c,
+        {...found},
+        _Progress(_json(found['body'])),
+        _service,
+      );
+      final r = b.progress;
+      _requireEvent(
+        b.seal(found['body']) == found['checksum'] &&
+            r.state['scope'] == digest(c) &&
+            c['root'] == ref.goal &&
+            c['session'] == ref.session &&
+            c['basis']['work'] == ref.work &&
+            c['basis']['library'] == _lab['id'] &&
+            digest(jsonDecode(session['dialog'])) == digest(r.state['dialog']),
+      );
+      if (r.state['last'] != null) {
+        final result = _completion(r.state['last']);
+        _requireEvent(
+          result['scope'] == r.state['scope'] &&
+              result['cursor'] <= found['cursor'],
+        );
+      }
+      if (r.pending case final Json pending) {
+        final call = _call(ref, pending['request']);
+        _requireEvent(
+          call['run'] == pending['run'] &&
+              call['action'] == r.count &&
+              call['status'] == pending['status'],
+        );
+      }
+      return b;
+    } catch (_) {
+      throw _corrupt;
+    }
+  }
+
+  void _checkParent(CheckpointRef parent, {required bool replacing}) {
+    if (_stepping.containsKey(parent.session)) throw _busy;
+    final prior = _branch(parent);
+    if (replacing && prior.progress.pending?['status'] == 'unknown') {
+      throw _unknown;
+    }
+  }
+
+  void _validBranch(_Branch b, {bool audit = false}) {
+    if (_closed || _siteId != _lab['id']) throw _archived;
+    final ref = b.ref, c = b.context;
+    final live = _one(
+      'SELECT checksum FROM task_progress WHERE work=? AND goal=? AND session=?',
+      ref._args,
+    );
+    if (live['checksum'] != b.row['checksum']) throw _busy;
+    final goal = _goal(ref.work, ref.goal);
+    final row = _authorSession(ref.work, ref.goal, ref.session);
+    if (_lab['enabled'] != 1 ||
+        goal['state'] != 'active' ||
+        digest(c['checkpoint']) !=
+            digest(
+              _checkpointBinding(ref.work, ref.goal, goal)['checkpoint'],
+            ) ||
+        row['control'] != goal['control'] ||
+        goal['target'] != c['target'] ||
+        goal['permission'] != c['permission'] ||
+        goal['selection'] != c['selection'] ||
+        digest(_json(row['context'])) != b.progress.state['scope'] ||
+        !['running', 'waiting', 'paused'].contains(row['state']) &&
+            !(audit &&
+                b.progress.terminal &&
+                row['state'] == b.progress.phase) ||
+        digest(_basis(ref.work, c['basis']['chapter'])) != digest(c['basis'])) {
+      throw _invalidDraft;
+    }
+    _selection(ref.work, _json(c['selection']));
+    _checkEvidence(b);
+  }
+
+  void _excludeStep(String id) {
+    if (_checkpoints &&
+        _db.select('SELECT 1 FROM step_receipts WHERE id=?', [id]).isNotEmpty) {
+      throw _requestConflict;
+    }
+  }
+
+  Json _completion(String id) {
+    final row = _db.select('SELECT * FROM step_receipts WHERE id=?', [
+      id,
+    ]).firstOrNull;
+    if (row == null ||
+        row['receipt'] == '' ||
+        digest([id, row['fingerprint'], row['receipt'], row['outcome']]) !=
+            row['checksum']) {
+      throw _corrupt;
+    }
+    return _json(row['receipt']);
+  }
+
+  Json? _stepReceipt(String id, String fp) {
+    final row = _db.select(
+      'SELECT fingerprint,receipt FROM step_receipts WHERE id=?',
+      [id],
+    ).firstOrNull;
+    if (row != null) {
+      if (row['fingerprint'] != fp) throw _requestConflict;
+      if (row['receipt'] == '') throw _busy;
+      return _completion(id);
+    }
+    if (receipt(id) != null ||
+        _db.select(
+          'SELECT 1 FROM memory_runs WHERE request=? UNION ALL SELECT 1 FROM control_results WHERE request=?',
+          [id, id],
+        ).isNotEmpty) {
+      throw _requestConflict;
+    }
+    return null;
+  }
+
+  void _reserveId(String id, String fp) {
+    if (_stepReceipt(id, fp) != null) throw _busy;
+    _db.execute(
+      "INSERT INTO step_receipts(id,fingerprint,receipt) VALUES(?,?,'')",
+      [id, fp],
+    );
+  }
+
+  Json _finishStep(_Branch b, String id, Json outcome, {bool unsent = false}) {
+    final r = b.progress;
+    final result = <String, dynamic>{
+      'request': id,
+      'scope': r.state['scope'],
+      'phase': r.phase,
+      'cursor': b.row['cursor'],
+      'token': b.token,
+      'attempts': r.count,
+      'consumed': r.state['consumed'],
+      'refs': r.refs.keys.toList(),
+      if (unsent) 'notExecuted': true,
+      if (r.state['reason'] != null) 'reason': r.state['reason'],
+    };
+    final fp = _one('SELECT fingerprint FROM step_receipts WHERE id=?', [
+      id,
+    ])['fingerprint'];
+    final raw = jsonEncode(result), body = jsonEncode(outcome);
+    _db.execute(
+      "UPDATE step_receipts SET receipt=?,outcome=?,checksum=? WHERE id=? AND receipt=''",
+      [
+        raw,
+        body,
+        digest([id, fp, raw, body]),
+        id,
+      ],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+    return result;
+  }
+
+  // Caller holds a short write transaction. No await between CAS, updating the
+  // dialog, publishing the optional manuscript and completing the receipt.
+  void _save(
+    _Branch b,
+    String operation,
+    String request, {
+    bool complete = false,
+    bool claim = false,
+  }) {
+    final r = b.progress, row = b.row;
+    final previous = row['checksum'];
+    row['cursor']++;
+    if (claim) {
+      row['owner'] = _service;
+      row['generation']++;
+    }
+    if (complete) r.state['last'] = request;
+    final body = jsonEncode(r.state);
+    row['checksum'] = b.seal(body);
+    _db.execute(
+      '''UPDATE task_progress SET owner=?,generation=?,cursor=?,body=?,checksum=?
+       WHERE work=? AND goal=? AND session=? AND checksum=?''',
+      [
+        row['owner'],
+        row['generation'],
+        row['cursor'],
+        body,
+        row['checksum'],
+        ...b.ref._args,
+        previous,
+      ],
+    );
+    if (_db.updatedRows != 1) throw _busy;
+    final status = r.phase == 'ready' ? 'running' : r.phase;
+    final log = {
+      'attempts': r.count,
+      'tools': r.state['tools'],
+      'result': r.state['result']?['kind'] ?? status,
+      'text': ?r.state['result']?['text'],
+      'consumed': r.state['consumed'],
+    };
+    _db.execute(
+      'UPDATE sessions SET state=?,dialog=?,log=? WHERE work=? AND goal=? AND id=?',
+      [status, jsonEncode(r.state['dialog']), jsonEncode(log), ...b.ref._args],
+    );
+    if (r.phase == 'done') _deliverCheckpoint(b);
+    _db.execute('INSERT INTO task_trace VALUES(?,?,?,?,?)', [
+      b.ref.session,
+      row['cursor'],
+      operation,
+      _stamp(),
+      request,
+    ]);
+  }
+
+  Json _decodeCall(dynamic row) {
+    if (row == null || _digest(row['data']) != row['checksum']) throw _corrupt;
+    final c = _json(row['data']);
+    _requireEvent(
+      c['request'] == row['id'] &&
+          c['action'] == row['turn'] &&
+          c['day'] == row['day'] &&
+          c['sent'] == (row['sent'] == 1),
+    );
+    return c;
+  }
+
+  Json _call(CheckpointRef ref, String id) => _decodeCall(
+    _db.select(
+      'SELECT * FROM calls WHERE work=? AND goal=? AND session=? AND id=?',
+      [...ref._args, id],
+    ).firstOrNull,
+  );
+  List<Json> _calls(CheckpointRef ref) => [
+    for (final row in _db.select(
+      'SELECT * FROM calls WHERE work=? AND goal=? AND session=? ORDER BY turn',
+      ref._args,
+    ))
+      _decodeCall(row),
+  ];
+
+  void _updateCall(_Branch b, Json call) {
+    final raw = jsonEncode(call);
+    _db.execute(
+      'UPDATE calls SET data=?,checksum=?,sent=? WHERE work=? AND goal=? AND session=? AND id=?',
+      [
+        raw,
+        _digest(raw),
+        call['sent'] ? 1 : 0,
+        ...b.ref._args,
+        call['request'],
+      ],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+  }
+
+  bool _inFlight(CheckpointRef ref) => _stepping.values.any(
+    (b) => b.ref.work == ref.work && b.ref.goal == ref.goal,
+  );
+
+  Json checkpointStatus(CheckpointRef ref, {bool includeAttempts = true}) {
+    final b = _branch(ref), r = b.progress;
+    final active = _stepping.containsKey(ref.session);
+    final pending = r.pending;
+    final phase = active ? 'running' : pending?['status'] ?? r.phase;
+    String? blocked;
+    try {
+      _validBranch(b, audit: true);
+    } on LibraryFailure catch (e) {
+      blocked = e.code;
+    }
+    return {
+      'token': b.token,
+      'cursor': b.row['cursor'],
+      'generation': b.row['generation'],
+      'phase': phase,
+      'owner': b.owned && blocked == null && !r.terminal,
+      'next': r.next,
+      if (includeAttempts) 'calls': _calls(ref),
+      'sessionState': _authorSession(ref.work, ref.goal, ref.session)['state'],
+      'goalState': _goal(ref.work, ref.goal)['state'],
+      'attempts': r.count,
+      'tools': r.state['tools'],
+      'jobs': r.inbox,
+      'refs': r.refs.keys.toList(),
+      'consumed': r.state['consumed'],
+      'ranges': r.state['ranges'] ?? [],
+      'private': r.state['private'],
+      'reports': {
+        for (final j in r.jobs.entries)
+          if (j.value['report'] != null) j.key: j.value['report'],
+      },
+      'dialog': r.state['dialog'],
+      'result': ?r.state['result'],
+      'pending': ?pending,
+      'reason': ?r.state['reason'],
+      'blocked': ?(blocked ?? (phase == 'unknown' ? 'unknown' : null)),
+      if (blocked != null) 'changed': _changedReads(b).toList(),
+      'options': [
+        if (active)
+          'reconnect'
+        else if (blocked == null && !r.terminal) ...[
+          if (phase == 'unknown') ...[
+            'lookup',
+            'confirmRetry',
+            if (r.next != 'lead') 'cancelChild',
+          ] else if (!b.owned || phase == 'prepared')
+            'resume'
+          else if (phase == 'waiting' || phase == 'paused')
+            'reply'
+          else
+            'continue',
+          'stop',
+        ] else if (blocked != null)
+          'review',
+      ],
+    };
+  }
+
+  Json lookupAttempt(CheckpointRef ref, String request) {
+    final b = _branch(ref);
+    final a = _call(ref, request);
+    final status = a['status'];
+    final pending = b.progress.pending?['request'] == request;
+    final live = pending && _stepping.containsKey(ref.session);
+    final done = _db.select(
+      "SELECT outcome FROM step_receipts WHERE id=? AND receipt!=''",
+      [request],
+    ).firstOrNull;
+    String? blocked;
+    try {
+      _validBranch(b, audit: true);
+    } on LibraryFailure catch (e) {
+      blocked = e.code;
+    }
+    return {
+      'request': request,
+      'status': live ? 'running' : status,
+      'blocked': ?blocked,
+      if (done != null) ...{
+        'receipt': _completion(request),
+        if (blocked == null) 'decision': ?_json(done['outcome'])['decision'],
+      },
+      if (blocked == null && pending && !live && status == 'unknown') ...{
+        'warning': '原请求可能已收费，确认重试可能重复收费。',
+        'confirmation': digest([b.token, request, a['params'], a['wire']]),
+      },
+    };
+  }
+
+  Future<Json> restoreCheckpoint(
+    CheckpointRef ref, {
+    required String request,
+    required String token,
+  }) async {
+    if (_closed || _siteId != _lab['id']) throw _archived;
+    final fp = digest(['resume', ref._args, token]);
+    final old = _stepReceipt(readText(request), fp);
+    if (old != null) return old;
+    final b = _branch(ref), r = b.progress;
+    if (b.token != token || _inFlight(ref)) throw _busy;
+    if (r.pending?['status'] == 'unknown') throw _unknown;
+    final readOnly = r.terminal;
+    if (b.owned && !readOnly && r.pending?['status'] != 'prepared') throw _busy;
+    final result = _transaction(() {
+      _validBranch(b, audit: readOnly);
+      _reserveId(request, fp);
+      final pending = r.pending;
+      final unsent = pending?['status'] == 'prepared';
+      if (unsent) {
+        final a = _call(ref, pending!['request']);
+        _requireEvent(a['sent'] == false);
+        a['status'] = 'unsent';
+        _updateCall(b, a);
+        r.state.remove('pending');
+      }
+      if (!readOnly) _save(b, 'resume', request, claim: true);
+      if (unsent) {
+        _finishStep(b, pending!['request'], {'status': 'unsent'}, unsent: true);
+      }
+      final response = _finishStep(b, request, {'status': r.phase});
+      _boundary?.call('resume/before');
+      return response;
+    });
+    _authorWindows.remove(ref.session);
+    _boundary?.call('resume/after');
+    return result;
+  }
+
+  Json _cancelChild(AuthorRequest q) {
+    final j = q.data, id = q.id;
+    final ref = CheckpointRef(q.work, j['root'], j['session']);
+    final prior = _db.select(
+      'SELECT fp,data FROM control_results WHERE request=?',
+      [id],
+    ).firstOrNull;
+    if (prior != null) {
+      if (prior['fp'] != q.fingerprint) throw _requestConflict;
+      return _json(prior['data']);
+    }
+    final result = _transaction(() {
+      _excludeStep(id);
+      if (receipt(id) != null ||
+          _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
+            id,
+          ]).isNotEmpty) {
+        throw _requestConflict;
+      }
+      final b = _branch(ref), r = b.progress;
+      _validBranch(b);
+      final run = j['run'];
+      if (j['control'] != b.context['checkpoint']['control'] ||
+          !['received', 'ready'].contains(r.jobs[run]?['state']) ||
+          r.pending != null && r.pending!['run'] != run) {
+        throw _invalidDraft;
+      }
+      if (r.pending != null) r.state.remove('pending');
+      r.jobs[run]['state'] = 'cancelled';
+      if (r.next == run) r.state['next'] = 'lead';
+      _save(b, 'cancelChild', id, claim: b.owned);
+      final value = <String, dynamic>{
+        'work': q.work,
+        'root': ref.goal,
+        'request': id,
+        'session': ref.session,
+        'op': 'cancelChild',
+        'run': run,
+      };
+      _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
+        id,
+        q.fingerprint,
+        jsonEncode(value),
+      ]);
+      _boundary?.call('cancelChild/before');
+      return value;
+    });
+    _authorWindows.remove(ref.session);
+    _boundary?.call('cancelChild/after');
+    return result;
+  }
+}

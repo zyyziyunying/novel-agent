@@ -1,0 +1,220 @@
+part of 'sqlite_library.dart';
+
+// All authoritative writes use the same connection and transaction as the
+// work. The trace is disposable. Never read it to grant a capability.
+const _taskProgressSchema = '''
+CREATE TABLE service(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL);
+INSERT INTO service VALUES(1,0);
+CREATE TABLE task_progress(work TEXT,goal TEXT,session TEXT,owner INTEGER NOT NULL,
+  generation INTEGER NOT NULL,cursor INTEGER NOT NULL,body TEXT NOT NULL,checksum TEXT NOT NULL,
+  PRIMARY KEY(work,goal,session),FOREIGN KEY(work,goal,session) REFERENCES sessions(work,goal,id));
+CREATE TABLE step_receipts(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,receipt TEXT NOT NULL,
+  outcome TEXT,checksum TEXT);
+CREATE TABLE calls(id TEXT PRIMARY KEY REFERENCES step_receipts(id),work TEXT,goal TEXT,session TEXT,
+  turn INTEGER NOT NULL,day TEXT NOT NULL,sent INTEGER NOT NULL,data TEXT NOT NULL,checksum TEXT NOT NULL,
+  UNIQUE(work,goal,session,turn),FOREIGN KEY(work,goal,session) REFERENCES task_progress(work,goal,session));
+CREATE TABLE task_trace(session TEXT,cursor INTEGER,operation TEXT,stamp INTEGER,request TEXT);
+CREATE TABLE source_changes(work TEXT,number INTEGER,serial INTEGER NOT NULL,PRIMARY KEY(work,number));
+CREATE TABLE cost_alerts(work TEXT,goal TEXT,threshold INTEGER NOT NULL,ask INTEGER NOT NULL,
+ acknowledged TEXT,PRIMARY KEY(work,goal));
+CREATE TRIGGER reserve_step BEFORE INSERT ON receipts WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.id)
+ BEGIN SELECT RAISE(ABORT,'reserved'); END;
+CREATE TRIGGER reserve_step_control BEFORE INSERT ON control_results WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.request)
+ BEGIN SELECT RAISE(ABORT,'reserved'); END;
+CREATE TRIGGER fixed_step BEFORE UPDATE ON step_receipts WHEN OLD.receipt!=''
+ BEGIN SELECT RAISE(ABORT,'step already committed'); END;
+''';
+
+// Increment on the source transition itself, even if nobody looked at the
+// manuscript between opening and resolving a dispute.
+void _installRevisions(Database db) {
+  for (final (name, event, record) in [
+    ('chapter', 'INSERT ON chapters', 'NEW'),
+    ('removeChapter', 'DELETE ON chapters', 'OLD'),
+    (
+      'head',
+      'UPDATE OF head,review ON chapters WHEN NEW.head IS NOT OLD.head OR NEW.review IS NOT OLD.review',
+      'NEW',
+    ),
+    ('review', 'INSERT ON impact_reviews', 'NEW'),
+    ('resolve', 'UPDATE ON impact_reviews', 'NEW'),
+    ('remove', 'DELETE ON impact_reviews', 'OLD'),
+    ('memory', 'INSERT ON active_nodes', 'NEW'),
+    ('invalidate', 'DELETE ON active_nodes', 'OLD'),
+    ('rebind', 'UPDATE ON active_nodes', 'NEW'),
+  ]) {
+    db.execute('''CREATE TRIGGER change_$name AFTER $event BEGIN
+      INSERT INTO source_changes VALUES($record.work,$record.number,1)
+      ON CONFLICT(work,number) DO UPDATE SET serial=serial+1;
+    END;''');
+  }
+}
+
+const _corrupt = LibraryFailure('checkpoint_conflict', '步骤依据或回执不完整，已停止。');
+const _archived = LibraryFailure('archived', '隔离备份仅供查看。');
+const _busy = LibraryFailure('checkpoint_busy', '服务已在运行或进度已变化，请重新查看。');
+const _expired = LibraryFailure('expired', '本次调用超时。');
+const _unknown = LibraryFailure('unknown', '结果未知，请查询原请求。重新尝试可能重复收费。');
+void _requireEvent(bool ok) {
+  if (!ok) throw _corrupt;
+}
+
+Json _copyRecord(Json data) => _json(jsonEncode(data));
+final _elapsed = Stopwatch()..start();
+int _ticks() => _elapsed.elapsedMilliseconds;
+
+final class CheckpointRef {
+  const CheckpointRef(this.work, this.goal, this.session);
+  final String work, goal, session;
+  List<String> get _args => [work, goal, session];
+}
+
+final class _Branch {
+  _Branch(this.ref, this.context, this.row, this.progress, this.service);
+  final CheckpointRef ref;
+  final Json context, row;
+  final _Progress progress;
+  final int service;
+  int startedTick = 0, lastTick = 0;
+  String get token =>
+      digest([ref._args, service, row['generation'], row['checksum']]);
+  bool get owned => row['owner'] == service && service > 0;
+  String seal(String body) => _digest(
+    jsonEncode([
+      ref._args,
+      row['owner'],
+      row['generation'],
+      row['cursor'],
+      body,
+    ]),
+  );
+}
+
+// One current projection per session. Observations hold source locations,
+// never private chapter bodies. A completed decision is also kept by request.
+final class _Progress {
+  _Progress(this.state);
+  factory _Progress.start(Json context) => _Progress({
+    'scope': digest(context),
+    'phase': 'ready',
+    'next': 'lead',
+    'count': 0,
+    'tools': 0,
+    'history': {'lead': <Json>[]},
+    'jobs': <String, dynamic>{},
+    'refs': <String, dynamic>{},
+    'reads': <String, dynamic>{},
+    'folds': <String, dynamic>{},
+    'consumed': <String>[],
+    'keys': <String>[],
+    'dialog': <Json>[],
+    'loaded': <Json>[],
+    'private': false,
+  });
+  final Json state;
+  Json get jobs => state['jobs'];
+  Json get refs => state['refs'];
+  Json get inbox => {for (final j in jobs.entries) j.key: j.value['state']};
+  int get count => state['count'];
+  List history(String run) => state['history'][run];
+  String get next => state['next'];
+  String get phase => state['phase'];
+  Json? get pending => state['pending'];
+  bool get terminal =>
+      const ['done', 'answered', 'failed', 'stopped'].contains(phase);
+  void add(String run, Json entry) =>
+      history(run).add({'turn': count, ...entry});
+  void collected(String run, Json output) {
+    state.remove('pending');
+    _decision(run, output);
+  }
+
+  void _decision(String run, Json data) {
+    final Json d = Decision.parse(data['decision']).data;
+    final Json? o = data['observation'];
+    final child = run != 'lead';
+    if (o != null) {
+      state['tools']++;
+      if (d['name'] == 'skill') {
+        final Json method = o['method'];
+        _requireEvent(
+          method['text'] is String &&
+              method['text'].length <= 4096 &&
+              digest(method['text']) == method['digest'] &&
+              digest(d['args']) == digest(Map.of(method)..remove('text')) &&
+              !(state['loaded'] as List).any(
+                (m) => m['run'] == run && m['id'] == method['id'],
+              ),
+        );
+        state['loaded'].add(<String, dynamic>{'run': run, ...d['args']});
+      }
+      if (d['kind'] == 'delegate') {
+        final Json args = d['args'];
+        _requireEvent(!child && !state['keys'].contains(args['key']));
+        state['keys'].add(args['key']);
+        final String key = o['run'];
+        switch (d['name']) {
+          case 'spawn':
+            _requireEvent(
+              key == 'r${jobs.length + 1}' &&
+                  jobs.values.where((j) => j['state'] == 'ready').length < 4,
+            );
+            jobs[key] = {
+              'parent': run,
+              'state': 'ready',
+              'spec': args,
+              if (args['mode'] == 'scoped') 'intent': readText(o['intent']),
+              'run': key,
+            };
+            state['history'][key] = <Json>[];
+          case 'wait':
+            _requireEvent(
+              args['run'] == key &&
+                  jobs[key]?['state'] == 'received' &&
+                  digest(o['report']) == digest(jobs[key]['report']),
+            );
+            jobs[key]['state'] = 'consumed';
+            state['consumed'].add(key);
+          case 'cancel':
+            _requireEvent(args['run'] == key && jobs[key] != null);
+            jobs[key]['state'] = 'cancelled';
+          default:
+            throw _corrupt;
+        }
+      } else {
+        _requireEvent(d['kind'] == 'tool');
+        for (final Json pin in o['matches'] ?? []) {
+          final String ref = pin['ref'];
+          _requireEvent(!refs.containsKey(ref));
+          refs[ref] = {'run': run, 'pin': pin};
+        }
+        if (data['private'] == true) state['private'] = true;
+      }
+      add(run, {'decision': d, 'observation': o});
+      state['next'] = _route(run, d, o);
+      _requireEvent(next == 'lead' || jobs[next]?['state'] == 'ready');
+    } else if (child) {
+      _requireEvent(d['kind'] == 'report' && jobs[run]['state'] == 'ready');
+      state['next'] = 'lead';
+      jobs[run]['state'] = 'received';
+      jobs[run]['report'] = d;
+    } else if (['ask', 'wait'].contains(d['kind'])) {
+      state['phase'] = 'waiting';
+      add(run, {'decision': d});
+      state['dialog'].add(d);
+    } else {
+      state['phase'] = switch (d['kind']) {
+        'answer' => 'answered',
+        'replace' => 'done',
+        'stop' => 'stopped',
+        _ => throw _corrupt,
+      };
+      state['result'] = d;
+      for (final j in jobs.values) {
+        if (!['consumed', 'cancelled'].contains(j['state'])) {
+          j['state'] = 'cancelled';
+        }
+      }
+    }
+  }
+}

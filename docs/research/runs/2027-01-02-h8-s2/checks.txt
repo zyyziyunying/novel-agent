@@ -1,0 +1,38 @@
+2027-01-02  H8-S2 隔离候选，等待作者验收
+起点 226217f，S1 实现 66dc4f5，软件 0.3.0，macOS arm64，Dart 3.13.7，Python 3.14.6。
+只使用新建合成库、模拟决定与用量、可控时钟及本地进程。没有真实模型调用、旧库接入或迁移。
+
+S2 主验收和补测
+python3 -B agent/tool/h8_resume.py run  16 组 × 3 轮，48 条，去除轮号后三轮一致
+其中 13 个操作在提交前后各强杀一次，三轮共 78 次，验证标记与退出码 −9。重开与恢复没有隐式派发。
+同进程同 isolate、另一 isolate、另一进程争用 9 次均拒绝。连接释放后其他 isolate 与进程共 6 次均能打开。
+实际扫描 27 例，命中及未命中各 9 例阻断，未读 9 例允许。争议解除 24 例，已读 18 例仍失效，无关 6 例可用。
+python3 -B agent/tool/h8_resume.py supplement  7 组独立补测，含双客户端、提交前超时、明确失败、原执行者迟到、在途争议、记忆恢复和缺失证据
+python3 -B docs/research/runs/2027-01-02-h8-s2/verify.py --rerun  S2 主验收、补测、S2 上的 S1 主验收与补测四份输出均逐字节一致
+python3 -B docs/research/runs/2027-01-02-h8-s2/check_tampering.py  24 种同步改写均被拒绝
+python3 -B agent/tool/h8_resume.py measure  两版各预热一次，2、40、112 次查证各 3 轮共 18 条。中位数见 metrics.json。
+宿主差异文件按实际装配路径计，含注释、空行。S1 为 23 份 7220 行，S2 为 14 份候选加 6 份沿用共 6348 行。
+计时包含关闭后重新开库、完整状态、显式恢复，另列到下次模拟决定为止的总耗时。不含外部供应商调用。
+
+历史基线与回归，单独计分
+第五次审核原件和交接副本各 10 项摘要通过。临时重新装配 D1 定稿，原 scan、lifecycle、owner_compare 的输出分别为 3154、3702、1086 字节，与原件和 S1 对照逐字节一致。
+python3 -B docs/research/runs/2027-01-02-h8-s1/verify.py --rerun  S1 原宿主 72 条和补测 8 组逐字节一致，含 21 次强杀
+python3 -B docs/research/runs/2027-01-02-h8-d1/replay.py  7 批逐字节一致，R4 对照 36 条及 D1 候选 576 条，合计 612 条，含 72 次强杀。另有复审三版各 30 条，15 次独立强杀。
+python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py  复算通过，含 22 份历史清单 525 项摘要及原档 2112 条兼容记录
+shasum -a 256 -c docs/research/runs/2027-01-02-h8-d1/SHA256SUMS  92 项通过
+shasum -a 256 -c docs/research/runs/2027-01-02-h8-s1/SHA256SUMS  44 项通过
+本轮重跑历史兼容回归 2112 条，全部通过原校验
+python3 -B docs/research/runs/2027-01-02-h8-d1/regress.py  第一段重跑 R4 候选 612、复审 80、R1 至 R3 各 106、155、343，共 1296 条，均与原档逐字节相同。
+旧 H8.5 的 author 批次在沙箱读取开机标识时中断。在能读取此标识的本机环境使用原 regress.run 重新执行 fixed 全部 532 条和 candidate 全部 284 条。不计前一次的部分输出。
+将两段本轮新输出交给原 regress.verify，G01–G12 共 816 条及合计 2112 条通过。未调整冻结驱动、原始样本或门槛。
+
+工程检查
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  既有 1144 项通过
+dart test agent/test/harness/h8/resume_test.dart -j 1 -r expanded  新增 4 项通过，包含入口限制、复算、反向对照和 6 组快速测试、7 组补测。分批合计 1148 项。
+python3 -B -m unittest discover -s tool/s5  43 项通过
+dart analyze  无问题
+python3 -B agent/tool/h8_resume.py analyze  隔离 Dart 代码与测试按 --fatal-infos 通过
+python3 -B agent/tool/h8_resume.py format  30 份装配模板，0 处变化
+dart format --output=none --set-exit-if-changed agent/test/harness/h8/resume_test.dart  0 处变化
+dart run tool/version.dart --check  0.3.0，4 个 pubspec 与 CHANGELOG 一致
+git diff --check  通过

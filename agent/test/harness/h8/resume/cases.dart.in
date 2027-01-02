@@ -1,0 +1,456 @@
+// Synthetic creation host. All DB paths are issued inside isolated().
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'package:crypto/crypto.dart';
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/openai_decision.dart'
+    show actionSchema, parseDecisionResponse;
+import 'package:novel_agent/src/harness/harness.dart' show Decide;
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_agent/src/harness/skills.dart' show methods;
+import 'package:novel_contracts/novel_contracts.dart';
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart' show book, setBody, dispute;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../studio.dart';
+part 'controls.dart';
+part 'review.dart';
+part 'privacy.dart';
+part 'interrupt.dart';
+part 'scenarios.dart';
+part 'sources.dart';
+part 'faults.dart';
+part 'supplement.dart';
+
+const rights = ['read', 'edit', 'delegate', 'share'];
+const quote = '陈默这个名字，林舟只听船夫提过。';
+const adjacent = '渡口忽然落起了小雨，送信的人已经走远。';
+const answer = {'kind': 'answer', 'text': '选段没有说明相识经过。', 'refs': <String>[]};
+const report = {
+  'kind': 'report',
+  'text': '像是听说。',
+  'refs': <String>[],
+  'counterRefs': <String>[],
+  'gaps': <String>[],
+};
+const question = {'kind': 'ask', 'text': '已有材料不足，请补充依据或决定是否仅写听说。'};
+const mainRef = CheckpointRef(book, 'g', 'g');
+late Json plan;
+
+Json tool(String name, Json args) => {
+  'kind': 'tool',
+  'name': name,
+  'args': args,
+};
+Json read(Json v, int n) =>
+    tool('read', v['catalog'].singleWhere((p) => p['chapter'] == n));
+Json submitDraft(Json v) => {
+  'kind': 'replace',
+  'text': '林舟只听船夫提过陈默的名字',
+  'refs': [visible(v).first['ref']],
+};
+Json spawn({
+  String key = 'one',
+  List<String> refs = const [],
+  String? next,
+  int until = 101,
+}) => {
+  'kind': 'delegate',
+  'name': 'spawn',
+  'next': ?next,
+  'args': {
+    'mode': refs.isEmpty ? 'fresh' : 'scoped',
+    'key': key,
+    'until': until,
+    'refs': refs,
+    'question': '核对这句',
+    'stop': '有依据即停',
+    'purpose': '核实姓名',
+    'deliverable': 'observation',
+  },
+};
+Json take(int n, {String? key}) => {
+  'kind': 'delegate',
+  'name': 'wait',
+  'args': {'key': key ?? 'w$n', 'run': 'r$n'},
+};
+Json use(int n) => {'run': 'r$n', 'adopt': true, 'reason': '依据一致'};
+Future<String> denied(
+  String expected,
+  FutureOr<Object?> Function() action,
+) async {
+  String? got;
+  try {
+    await action();
+  } on LibraryFailure catch (e) {
+    got = e.code;
+  } on Denied catch (e) {
+    got = e.reason;
+  }
+  require(got == expected, 'expected $expected, got $got');
+  return got!;
+}
+
+class Lab extends Studio {
+  Lab({super.limit = 16384}) : super(plan) {
+    db.close();
+    open();
+    seedBook(sql, 101);
+    setBody(sql, 101, plan['original']);
+    setBody(sql, 2, plan['first']);
+    setBody(sql, 3, plan['late']);
+    setBody(sql, 11, '船夫的私信暗号是水鸟。');
+    setBody(sql, 100, quote);
+    setBody(sql, 99, adjacent);
+  }
+  int ticks = 1000;
+  DateTime now = DateTime(2027, 1, 2, 12);
+  CallUsage Function() usage = () => const CallUsage();
+  final wires = <Json>[];
+  int automatic = 0;
+  Decide? actor;
+  void Function(String)? fault;
+  void open() {
+    db = site.open(
+      windowLimit: limit,
+      onOpen: (d) => sql = d,
+      ticks: () => ticks,
+      calendar: () => now,
+      usage: () => usage(),
+      boundary: (name) => fault?.call(name),
+      fixture: (v) async {
+        final f = actor;
+        if (f == null) {
+          automatic++;
+          throw StateError('implicit dispatch');
+        }
+        actor = null;
+        views.add(v);
+        final w = wires.last;
+        require(jsonEncode(w).length <= limit, 'oversized wire');
+        require(
+          !v.containsKey('remaining') && v['progress'] is Json,
+          'old ledger on wire',
+        );
+        return f(v);
+      },
+    )..auditFrame = wires.add;
+    require(sql.userVersion == 11, 'schema');
+  }
+
+  @override
+  void restart() {
+    db.close();
+    open();
+    db.authorView(book);
+  }
+
+  Future<void> begin({
+    List<String> grants = rights,
+    String text = '请核实林舟认得陈默吗？',
+  }) async {
+    await send(startRequest('g', grants: grants, text: text));
+  }
+
+  @override
+  Future<Json> step(
+    String session, {
+    Decide? actor,
+    Json? schedule,
+    String run = 'lead',
+    String? token,
+    String? request,
+  }) async {
+    require(this.actor == null, 'concurrent fixture');
+    this.actor = actor;
+    try {
+      return await db.stepCheckpoint(
+        ref(session),
+        token: token ?? status(session)['token'],
+        request: request ?? next(),
+        run: run,
+        schedule: schedule,
+      );
+    } finally {
+      this.actor = null;
+    }
+  }
+
+  Future<Json> sendAction(Json d, [String session = 'g']) =>
+      step(session, actor: (_) async => d);
+  Future<Json> reply([String session = 'g']) => db.stepCheckpoint(
+    ref(session),
+    token: status(session)['token'],
+    request: next(),
+    reply: plan['correction'],
+  );
+  Future<Json> resume([String session = 'g']) => db.restoreCheckpoint(
+    ref(session),
+    token: status(session)['token'],
+    request: next(),
+  );
+  Future<Json> reopen([String session = 'g']) async {
+    restart();
+    return resume(session);
+  }
+
+  int get units => wires.fold(0, (n, w) => n + jsonEncode(w).length);
+  void checkCalls([String session = 'g']) {
+    final List calls = status(session)['calls'];
+    final sent = calls.where((a) => a['sent'] == true).toList();
+    require(
+      sent.length == views.length && views.length == wires.length,
+      'wire count',
+    );
+    for (final (i, w) in wires.indexed) {
+      require(
+        sent[i]['wire'] ==
+                sha256.convert(utf8.encode(jsonEncode(w))).toString() &&
+            sent[i]['inner'] == jsonEncode(w).length,
+        'attempt wire',
+      );
+    }
+  }
+}
+
+Future<T> sample<T>(Future<T> Function(Lab s) run, {int limit = 16384}) async {
+  final s = Lab(limit: limit);
+  try {
+    final result = await run(s);
+    require(
+      s.automatic == 0 && s.wires.length == s.views.length,
+      'implicit calls',
+    );
+    return result;
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<Json> _long(Lab s, {int count = 22, bool withMiss = false}) async {
+  final terms = [
+    for (var i = 0; i < count; i++) '证词${i.toString().padLeft(2, '0')}',
+  ];
+  setBody(s.sql, 100, (terms.join('、') + quote).padRight(510, '雾'));
+  for (var n = 93; n < 100; n++) {
+    setBody(s.sql, n, withMiss && n == 99 ? adjacent : '');
+  }
+  await s.begin();
+  for (final (i, t) in terms.indexed) {
+    await s.search('g', t);
+    if (i == 13) await s.reopen();
+  }
+  final beforeRestart = s.units;
+  await s.reopen();
+  require(s.views.length == count, 'hidden calls on restart');
+  await s.step('g', actor: (v) async => submitDraft(v));
+  final st = s.status('g');
+  require(
+    st['tools'] == count && st['phase'] == 'done' && s.draft('g')['valid'],
+    'long draft',
+  );
+  require((st['ranges'] as List).isNotEmpty, 'long did not fold');
+  s.checkCalls();
+  return {
+    'calls': st['attempts'],
+    'tools': st['tools'],
+    'beforeRestart': beforeRestart,
+    'ranges': st['ranges'],
+    'units': s.units,
+    'peak': s.wires
+        .map((w) => jsonEncode(w).length)
+        .reduce((a, b) => a > b ? a : b),
+  };
+}
+
+Future<Json> _goal(Lab s) async {
+  // Independent alternate versions on an unchanged selection. Each handoff
+  // begins at the same parent so no test-only quota increase is needed.
+  setBody(s.sql, 101, "潮声里${'渡口' * 1800}。灯火未灭。");
+  await s.send(
+    s.request('g', 'start', {
+      'chapter': 'c101',
+      'version': 'v101',
+      'start': 3,
+      'end': 3603,
+      'grants': rights,
+      'text': '查明名字。'.padRight(800, '舟'),
+    }, id: 'g'),
+  );
+  var output = 0;
+  for (var i = 0; i < 108; i++) {
+    final id = i == 0 ? 'g' : 'b$i';
+    if (i > 0) {
+      await s.control(
+        'g',
+        'add',
+        id: id,
+        fields: {'session': 'g', 'text': '修改$i。'},
+      );
+    }
+    final d = {...answer, 'text': '另拟$i'.padRight(1900, '声')};
+    output += jsonEncode(d).length;
+    await s.sendAction(d, id);
+    if (i == 32) s.restart();
+  }
+  s.restart();
+  await s.control(
+    'g',
+    'add',
+    id: 'later',
+    fields: {'session': 'g', 'text': '核验后作答。'},
+  );
+  await s.sendAction(answer, 'later');
+  output += jsonEncode(answer).length;
+  require(
+    s.status('later')['phase'] == 'answered' &&
+        s.units > 1000000 &&
+        output > 200000,
+    'totals',
+  );
+  return {
+    'calls': s.wires.length,
+    'units': s.units,
+    'output': output,
+    'oldSimulatedFee': s.units + 4 * output,
+  };
+}
+
+Future<Json> _jobs(Lab s) async {
+  await s.begin();
+  for (var n = 1; n <= 9; n++) {
+    await s.sendAction(spawn(key: 's$n'));
+    await s.sendAction(report);
+    if (n == 8) await s.reopen();
+    await s.sendAction(take(n));
+  }
+  await s.sendAction({
+    ...answer,
+    'uses': [for (var n = 1; n <= 9; n++) use(n)],
+  });
+  final st = s.status('g');
+  require(
+    st['phase'] == 'answered' && st['consumed'].length == 9,
+    'sequential',
+  );
+  s.checkCalls();
+  return {'calls': st['attempts'], 'jobs': st['jobs'], 'units': s.units};
+}
+
+Future<Json> _child(Lab s) async {
+  for (var n = 93; n <= 100; n++) {
+    setBody(s.sql, n, '证人$n。');
+  }
+  await s.begin();
+  await s.search('g', '证人');
+  await s.step(
+    'g',
+    actor: (v) async => spawn(refs: [for (final h in visible(v)) h['ref']]),
+  );
+  for (var n = 93; n <= 100; n++) {
+    await s.step('g', actor: (v) async => read(v, n));
+  }
+  await s.reopen();
+  await s.step(
+    'g',
+    actor: (v) async => {
+      ...report,
+      'refs': [visible(v).last['ref']],
+    },
+  );
+  await s.sendAction(take(1));
+  await s.sendAction({
+    ...answer,
+    'uses': [use(1)],
+  });
+  final st = s.status('g');
+  require(st['phase'] == 'answered' && st['consumed'].length == 1, 'child');
+  s.checkCalls();
+  return {
+    'childCalls': (st['calls'] as List).where((a) => a['run'] == 'r1').length,
+    'tools': st['tools'],
+  };
+}
+
+Future<void> main(List<String> args) async {
+  if (args.first == 'contender') {
+    stdout.writeln(_second(args[1]));
+    return;
+  }
+  if (args.first == 'fault') return _faultWorker(args);
+  if (args.first == 'worker') return _worker(args);
+  const data = 'docs/research/runs';
+  plan = jsonDecode(File('$data/2026-12-31-h83/cases.json').readAsStringSync());
+  final Json cases = jsonDecode(
+    File('$data/2027-01-02-h8-s1/cases.json').readAsStringSync(),
+  );
+  if (args.single == 'supplement') {
+    final Json specs = jsonDecode(
+      File('$data/2027-01-02-h8-s2/supplement.json').readAsStringSync(),
+    );
+    return isolated(() async {
+      for (final name in specs.keys) {
+        stderr.writeln('supplement $name');
+        stdout.writeln(jsonEncode({'id': name, ...await _extra(name)}));
+      }
+    });
+  }
+  if (args.single == 'review') {
+    final Json review = jsonDecode(
+      File('$data/2027-01-02-h8-s1/review.json').readAsStringSync(),
+    );
+    return isolated(() async {
+      for (final id in review.keys) {
+        stderr.writeln('review $id');
+        stdout.writeln(jsonEncode({'id': id, ...await _review(id)}));
+      }
+    });
+  }
+  if (args.single != 's1') {
+    final Json matrix = jsonDecode(
+      File('$data/2027-01-02-h8-s2/cases.json').readAsStringSync(),
+    );
+    final full = args.single == 'run';
+    final selected = full
+        ? matrix['groups'].keys
+        : args.single == 'smoke'
+        ? ['owner', 'pages', 'scans', 'lifecycle', 'unknown', 'integrity']
+        : [args.single];
+    return isolated(() async {
+      for (
+        var round = 1;
+        round <= (full ? matrix['rounds'] as int : 1);
+        round++
+      ) {
+        for (final String name in selected) {
+          stderr.writeln('S2 $round $name');
+          final result = await _scenario(name);
+          stdout.writeln(jsonEncode({'id': name, 'round': round, ...result}));
+        }
+      }
+    });
+  }
+  await isolated(() async {
+    for (var round = 1; round <= (cases['rounds'] as int); round++) {
+      for (final String id in cases['cases'].keys) {
+        stderr.writeln('S1 $round $id');
+        final result = await switch (id) {
+          'long' => sample(_long),
+          'goal' => sample(_goal),
+          'jobs' => sample(_jobs),
+          'child' => sample(_child),
+          'literal' => _literal(),
+          'blind' => _blind(),
+          'scope' => _scope(),
+          'cuts' => _cuts(),
+          _ => _control(id),
+        };
+        stdout.writeln(jsonEncode({'id': id, 'round': round, ...result}));
+      }
+    }
+  });
+}

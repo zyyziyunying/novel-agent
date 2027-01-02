@@ -1,0 +1,425 @@
+part of 'cases.dart';
+
+Future<Json> _scenario(String id) async {
+  switch (id) {
+    case 'scans':
+      return _scans();
+    case 'lifecycle':
+      return _lifecycle();
+    case 'fresh':
+      return sample(_fresh);
+    case 'fold':
+      return _fold();
+    case 'knowledge':
+      return _knowledge();
+    case 'reports':
+      return _reports();
+    case 'owner':
+      return sample(_owner);
+    default:
+      return _more(id);
+  }
+}
+
+String _second(String ticket) {
+  try {
+    final db = AuthorSite.fromTicket(ticket).open();
+    db.close();
+    return 'opened';
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+Future<String> _isolate(String ticket) => Isolate.run(() => _second(ticket));
+Future<String> _process(String ticket) async {
+  final result = await Process.run(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    'contender',
+    ticket,
+  ]);
+  require(
+    result.exitCode == 0 && result.stderr == '',
+    'child open failed ${result.stderr}',
+  );
+  return (result.stdout as String).trim();
+}
+
+Future<Json> _owner(Lab s) async {
+  await s.begin();
+  final before = s.status('g')['token'];
+  final ticket = s.site.ticket;
+  final blocked = [
+    _second(ticket),
+    await _isolate(ticket),
+    await _process(ticket),
+  ];
+  require(
+    blocked.every((v) => v == 'checkpoint_busy') &&
+        s.status('g')['token'] == before,
+    'second writer',
+  );
+  await denied('checkpoint_busy', () => s.site.backup());
+  s.db.close();
+  final released = [await _isolate(ticket), await _process(ticket)];
+  require(released.every((v) => v == 'opened'), 'no release');
+  final copy = s.site.backup().restore();
+  try {
+    require(!copy.checkpointStatus(mainRef)['owner'], 'archive authority');
+    await denied(
+      'archived',
+      () => copy.restoreCheckpoint(mainRef, token: before, request: 'backup'),
+    );
+  } finally {
+    copy.close();
+  }
+  s.open();
+  await denied(
+    'checkpoint_busy',
+    () => s.db.stepCheckpoint(mainRef, token: before, request: 'stale'),
+  );
+  await s.resume();
+  await s.sendAction(answer);
+  require(s.views.length == 1, 'automatic');
+  return {
+    'active': blocked,
+    'released': released,
+    'backup': 'archived',
+    'calls': 1,
+  };
+}
+
+Future<void> _lost(Lab s, String request) async {
+  try {
+    await s.step(
+      'g',
+      request: request,
+      actor: (_) async => throw TimeoutException('missing'),
+    );
+    throw StateError('lost response not detected');
+  } on TimeoutException {
+    require(s.status('g')['phase'] == 'unknown', 'unsafe lost result');
+  }
+}
+
+Future<Json> _retry(Lab s, String original, String id, Json response) async {
+  final info = s.db.lookupAttempt(mainRef, original);
+  final token = s.status('g')['token'];
+  require(info['warning'] != null && info['status'] == 'unknown', 'lookup');
+  await denied(
+    'draft_conflict',
+    () => s.db.retryUnknown(
+      mainRef,
+      token: token,
+      original: original,
+      confirmation: 'obsolete',
+      request: id,
+    ),
+  );
+  Future<Json> retry() => s.db.retryUnknown(
+    mainRef,
+    token: token,
+    original: original,
+    confirmation: info['confirmation'],
+    request: id,
+  );
+  s.actor = (_) async => response;
+  final result = await retry();
+  require(
+    digest(result) == digest(await retry()) && s.actor == null,
+    'duplicate retry',
+  );
+  return result;
+}
+
+Future<Json> _more(String id) async {
+  if (id == 'cuts' || id == 'authorCuts') return _faults(id);
+  if (id == 'scale') return _scale();
+  if (id == 'siblings') return _siblings();
+  if (id == 'integrity') return _integrity();
+  return sample((s) async {
+    await s.begin();
+    switch (id) {
+      case 'pages':
+        final entered = Completer<void>(), result = Completer<Json>();
+        final original = s.status('g')['token'];
+        final run = s.step(
+          'g',
+          request: 'clientA',
+          actor: (v) {
+            entered.complete();
+            return result.future;
+          },
+        );
+        await entered.future;
+        final view = s.status('g');
+        require(
+          view['phase'] == 'running' && view['options'].contains('reconnect'),
+          'reconnection',
+        );
+        for (final other in ['clientA', 'clientB']) {
+          await denied(
+            'checkpoint_busy',
+            () => s.db.stepCheckpoint(mainRef, token: original, request: other),
+          );
+        }
+        await denied('checkpoint_busy', () => s.resume());
+        result.complete(answer);
+        final done = await run;
+        final receipt = await s.db.stepCheckpoint(
+          mainRef,
+          token: original,
+          request: 'clientA',
+        );
+        require(
+          digest(done) == digest(receipt) && s.views.length == 1,
+          'second execution',
+        );
+        return {
+          'during': view['phase'],
+          'after': done['phase'],
+          'calls': s.views.length,
+        };
+      case 'epochs':
+        await s.sendAction(spawn());
+        final entered = Completer<void>(), result = Completer<Json>();
+        s.usage = () => const CallUsage(receipt: {'usdMicros': 52});
+        final run = s.step(
+          'g',
+          request: 'delayed',
+          actor: (v) {
+            entered.complete();
+            return result.future;
+          },
+        );
+        await entered.future;
+        final old = s.status('g');
+        await s.control(
+          'g',
+          'cancelChild',
+          fields: {'session': 'g', 'run': 'r1'},
+        );
+        result.complete(report);
+        await denied('checkpoint_busy', () => run);
+        await denied(
+          'checkpoint_busy',
+          () =>
+              s.db.stepCheckpoint(mainRef, token: old['token'], request: 'old'),
+        );
+        final next = s.status('g');
+        require(
+          next['generation'] > old['generation'] &&
+              next['reports'].isEmpty &&
+              s.db.creationUsage(book)['usdMicros']['receipt'] == 52,
+          'late result',
+        );
+        await s.sendAction(answer);
+        return {
+          'late': 'blocked',
+          'jobs': next['jobs'],
+          'after': s.status('g')['phase'],
+        };
+      case 'unknown':
+        await _lost(s, 'lost');
+        s.restart();
+        await denied('unknown', () => s.resume());
+        await _retry(s, 'lost', 'retry', answer);
+        s.restart();
+        final orig = s.db.lookupAttempt(mainRef, 'lost'),
+            current = s.db.lookupAttempt(mainRef, 'retry');
+        final usage = s.db.creationUsage(book);
+        require(
+          orig['confirmation'] == null &&
+              orig['status'] == 'unknown' &&
+              current['receipt']['phase'] == 'answered' &&
+              s.views.length == 2 &&
+              usage['unknownResults'] == 1,
+          'retry reused old attempt',
+        );
+        return {
+          'old': orig['status'],
+          'new': current['receipt']['phase'],
+          'calls': s.views.length,
+          'unknown': usage['unknownResults'],
+        };
+      case 'waiting':
+        await s.sendAction(question);
+        s.now = s.now.add(const Duration(days: 5));
+        s.restart();
+        final pending = s.status('g');
+        require(
+          pending['dialog'].last['text'] == question['text'],
+          'question lost',
+        );
+        await s.resume();
+        await s.reply();
+        await s.reopen();
+        require(
+          s.views.length == 1 &&
+              s.status('g')['dialog'].last['author'] == plan['correction'],
+          'lost reply',
+        );
+        await s.sendAction(answer);
+        return {
+          'pending': pending['phase'],
+          'after': s.status('g')['phase'],
+          'calls': s.views.length,
+          'days': 5,
+        };
+      default:
+        throw StateError(id);
+    }
+  });
+}
+
+Future<Json> _siblings() async {
+  final rows = <Json>[];
+  for (final retry in [true, false]) {
+    rows.add(
+      await sample((s) async {
+        await s.begin();
+        await s.sendAction(spawn());
+        await s.sendAction(report);
+        await s.sendAction(spawn(key: 'second'));
+        await _lost(s, 'missingReader');
+        s.restart();
+        final before = s.status('g');
+        require(
+          before['reports']['r1']['text'] == report['text'] &&
+              before['jobs']['r1'] == 'received' &&
+              before['phase'] == 'unknown' &&
+              s.views.length == 4,
+          'sibling lost',
+        );
+        if (retry) {
+          await _retry(s, 'missingReader', 'replaceReader', {
+            ...report,
+            'text': '名字只是听说。',
+          });
+        } else {
+          await s.control(
+            'g',
+            'cancelChild',
+            fields: {'session': 'g', 'run': 'r2'},
+          );
+          await s.resume();
+        }
+        await s.sendAction(take(1));
+        if (retry) await s.sendAction(take(2));
+        await s.sendAction({
+          ...answer,
+          'uses': [use(1), if (retry) use(2)],
+        });
+        final after = s.status('g');
+        require(
+          after['phase'] == 'answered' &&
+              after['jobs']['r1'] == 'consumed' &&
+              s.db.lookupAttempt(mainRef, 'missingReader')['confirmation'] ==
+                  null,
+          'revised report',
+        );
+        return {'retry': retry, 'jobs': after['jobs'], 'calls': s.views.length};
+      }),
+    );
+  }
+  return {'rows': rows};
+}
+
+Future<Json> _integrity() async {
+  final rows = <Json>[];
+  for (final loss in ['trace', 'current', 'receipt', 'call']) {
+    rows.add(
+      await sample((s) async {
+        await s.begin();
+        await _read(s, 100);
+        s.sql.execute('DELETE FROM task_trace');
+        await s.reopen();
+        await _draft(s);
+        s.sql.execute('DELETE FROM task_trace');
+        s.restart();
+        final p = await s.register('g');
+        final rev = s.db.revision;
+        switch (loss) {
+          case 'trace':
+            s.sql.execute('DELETE FROM task_trace');
+          case 'current':
+            s.sql.execute("UPDATE task_progress SET body='{}'");
+          case 'receipt':
+            s.sql.execute(
+              'PRAGMA foreign_keys=OFF; DELETE FROM step_receipts; PRAGMA foreign_keys=ON;',
+            );
+          case 'call':
+            s.sql.execute("UPDATE calls SET data='{}' WHERE turn=1");
+        }
+        if (loss == 'trace') {
+          s.restart();
+          await s.decide(p['proposal'], accept: true);
+          require(s.db.revision == rev + 1, 'required audit log');
+        } else {
+          try {
+            await s.decide(p['proposal'], accept: true);
+            throw StateError('missing evidence accepted $loss');
+          } on LibraryFailure catch (e) {
+            require(
+              ['checkpoint_conflict', 'draft_conflict'].contains(e.code) &&
+                  s.db.revision == rev,
+              'unsafe failure',
+            );
+          }
+        }
+        return {'loss': loss, 'commits': s.db.revision - rev};
+      }),
+    );
+  }
+  return {'rows': rows};
+}
+
+Future<Json> _scale() async {
+  final rows = <Json>[];
+  for (final count in [2, 40]) {
+    rows.add(
+      await sample((s) async {
+        await s.begin();
+        for (int n = 93; n < 100; n++) {
+          setBody(s.sql, n, '');
+        }
+        setBody(
+          s.sql,
+          100,
+          [for (int n = 0; n < count; n++) '检索$n'].join('、').padRight(510, '雾'),
+        );
+        for (int n = 0; n < count; n++) {
+          await s.search('g', '检索$n');
+        }
+        final trace = s.sql
+            .select('SELECT count(*) AS n FROM task_trace')
+            .single['n'];
+        s.sql.execute('DELETE FROM task_trace');
+        s.restart();
+        final before = s.views.length;
+        final status = s.status('g');
+        final reads = s.db.progressReads;
+        final watch = Stopwatch()..start();
+        await s.db.restoreCheckpoint(
+          mainRef,
+          request: s.next(),
+          token: status['token'],
+        );
+        watch.stop();
+        stderr.writeln('resume $count ${watch.elapsedMicroseconds} us');
+        final delta = s.db.progressReads - reads;
+        require(delta == 1 && s.views.length == before, 'unexpected replay');
+        await s.sendAction(answer);
+        return {
+          'prior': count,
+          'traceRemoved': trace,
+          'progressReads': delta,
+          'automatic': s.automatic,
+          'calls': s.views.length,
+        };
+      }),
+    );
+  }
+  return {'rows': rows};
+}

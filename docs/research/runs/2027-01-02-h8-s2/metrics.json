@@ -1,0 +1,66 @@
+{
+  "lines": {
+    "newFiles": 14,
+    "retired": 8,
+    "s1": 7220,
+    "s2": 6348,
+    "shared": 6
+  },
+  "matrix": {
+    "kills": 78,
+    "lifecycleAllowed": 6,
+    "lifecycleBlocked": 18,
+    "scansAllowed": 9,
+    "scansBlocked": 18
+  },
+  "measurements": {
+    "10/112": {
+      "commits": 784,
+      "progressBytes": null,
+      "restoreUs": 985764,
+      "throughNextUs": 1201228,
+      "totalUs": 1082574,
+      "verifiedFrames": 112
+    },
+    "10/2": {
+      "commits": 14,
+      "progressBytes": null,
+      "restoreUs": 15547,
+      "throughNextUs": 100659,
+      "totalUs": 82293,
+      "verifiedFrames": 2
+    },
+    "10/40": {
+      "commits": 280,
+      "progressBytes": null,
+      "restoreUs": 196413,
+      "throughNextUs": 326572,
+      "totalUs": 271667,
+      "verifiedFrames": 40
+    },
+    "11/112": {
+      "commits": 448,
+      "progressBytes": 79216,
+      "restoreUs": 7309,
+      "throughNextUs": 95026,
+      "totalUs": 43486,
+      "verifiedFrames": 0
+    },
+    "11/2": {
+      "commits": 8,
+      "progressBytes": 1948,
+      "restoreUs": 1084,
+      "throughNextUs": 40870,
+      "totalUs": 32921,
+      "verifiedFrames": 0
+    },
+    "11/40": {
+      "commits": 160,
+      "progressBytes": 28603,
+      "restoreUs": 3254,
+      "throughNextUs": 59266,
+      "totalUs": 37508,
+      "verifiedFrames": 0
+    }
+  }
+}

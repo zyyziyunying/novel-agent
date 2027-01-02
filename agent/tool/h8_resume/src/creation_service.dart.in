@@ -1,0 +1,71 @@
+part of 'sqlite_library.dart';
+
+/// A capability for local author clients. Neither site tickets nor database
+/// handles are sent to them. Closing a reply port cannot cancel an accepted
+/// command. Only the owner of the service can release its connection.
+final class CreationService {
+  CreationService(AuthorSite site, {required Decide fixture})
+    : _store = site.open(fixture: fixture) {
+    _requests.listen((message) async {
+      if (message case (SendPort client, Json command)) {
+        try {
+          client.send(await _handle(command));
+        } on LibraryFailure catch (e) {
+          client.send({'error': e.code});
+        } on Denied catch (e) {
+          client.send({'error': e.reason});
+        } on Object {
+          client.send({'error': 'invalid_command'});
+        }
+      }
+    });
+  }
+  final SqliteLibrary _store;
+  final _requests = ReceivePort();
+  SendPort get endpoint => _requests.sendPort;
+  void close() {
+    _requests.close();
+    _store.close();
+  }
+
+  Future<Json> _handle(Json q) async {
+    final op = q['operation'];
+    if (op == 'work') {
+      return _store.authorView(q['work'], request: q['request']);
+    }
+    if (op == 'author') {
+      return _store.author(AuthorRequest.fromJson(q['command']));
+    }
+    if (op == 'decide') {
+      final c = LibraryCommand.fromJson(q['command']);
+      if (!['acceptProposal', 'rejectProposal'].contains(c.operation)) {
+        throw _invalidDraft;
+      }
+      return _store.authorDecision(c) ?? (throw _invalidDraft);
+    }
+    final ref = CheckpointRef(q['work'], q['goal'], q['session']);
+    return switch (op) {
+      'view' => _store.checkpointStatus(ref, includeAttempts: false),
+      'lookup' => _store.lookupAttempt(ref, q['request']),
+      'resume' => await _store.restoreCheckpoint(
+        ref,
+        token: q['token'],
+        request: q['request'],
+      ),
+      'continue' => await _store.stepCheckpoint(
+        ref,
+        token: q['token'],
+        request: q['request'],
+        reply: q['reply'],
+      ),
+      'retry' => await _store.retryUnknown(
+        ref,
+        token: q['token'],
+        request: q['request'],
+        original: q['original'],
+        confirmation: q['confirmation'],
+      ),
+      _ => throw _invalidDraft,
+    };
+  }
+}

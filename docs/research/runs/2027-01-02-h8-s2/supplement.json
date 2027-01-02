@@ -1,0 +1,9 @@
+{
+  "clients": "Two isolates use the same service. Disconnect one before result and reconnect without duplicate work.",
+  "deadline": "Timeout at final result commit rolls back the draft, retains known usage and never offers retry after revocation.",
+  "failed": "Only an explicit transport failure permits a new ordinary attempt. An uncertain call cannot be retried via the branch command.",
+  "late": "An interrupted owner returns after the replacement attempt. Only the new result is visible.",
+  "targets": "A dispute begins and ends while a result is in flight. Do not publish.",
+  "roundTrip": "Invalidate and restore a memory node, keep an unrelated goal usable.",
+  "missing": "Inaccessible material is a gap and cannot be cited. Missing required step data blocks only the affected branch."
+}

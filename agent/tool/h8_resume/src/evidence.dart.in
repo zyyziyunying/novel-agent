@@ -1,0 +1,178 @@
+part of 'sqlite_library.dart';
+
+extension _Evidence on SqliteLibrary {
+  int _sourceChange(String work, int chapter) =>
+      _db.select(
+        'SELECT serial FROM source_changes WHERE work=? AND number=?',
+        [work, chapter],
+      ).firstOrNull?['serial'] ??
+      (throw _corrupt);
+
+  // The host records actual reads, including misses. This index is private
+  // and never confers a citation or expands a delegation grant.
+  void _observe(_Branch b, String run, Json outcome) {
+    final Json? observation = outcome['observation'];
+    final Json reads = b.progress.state['reads'];
+    for (final Json range in observation?['scanned'] ?? []) {
+      if (range['missing'] == true) continue;
+      _requireEvent(
+        range['digest'] is String &&
+            range['units'] == range['end'] - range['start'],
+      );
+      final Json pin = {
+        if (range['source'] == 'prose')
+          'id': _one('SELECT id FROM chapters WHERE work=? AND number=?', [
+            b.ref.work,
+            range['chapter'],
+          ])['id'],
+        for (final k in [
+          'chapter',
+          'version',
+          'start',
+          'end',
+          'source',
+          'observer',
+          'document',
+          'digest',
+        ])
+          if (range.containsKey(k)) k: range[k],
+      };
+      final key = digest([run, pin]);
+      final current = _sourceChange(b.ref.work, pin['chapter']);
+      if (reads[key] != null && reads[key]['serial'] != current) {
+        throw _invalidDraft;
+      }
+      reads[key] = {
+        'run': run,
+        'pin': pin,
+        'serial': current,
+        'hit': range['returned'] > 0 || reads[key]?['hit'] == true,
+      };
+    }
+  }
+
+  List<Json> _dependencies(_Progress r) => [
+    for (final item in (r.state['reads'] as Json).values) item['pin'],
+  ];
+  List<Json> _pinsFor(_Progress r, {String? run}) => [
+    for (final v in r.refs.values)
+      if (run == null || v['run'] == run)
+        Map<String, dynamic>.of(v['pin'])..remove('ref'),
+  ];
+
+  Set<int> _changedReads(_Branch b) {
+    final w = b.ref.work;
+    final changed = <int>{};
+    final Json reads = b.progress.state['reads'];
+    for (final e in reads.entries) {
+      final Json p = e.value['pin'];
+      final int chapter = p['chapter'];
+      _requireEvent(e.key == digest([e.value['run'], p]));
+      if (e.value['serial'] != _sourceChange(w, chapter) ||
+          _db
+              .select(
+                '''SELECT 1 FROM chapters c WHERE work=? AND number=? AND review=0
+              AND NOT EXISTS (SELECT 1 FROM impact_reviews r WHERE r.work=c.work
+              AND r.number=c.number AND r.decision IS NULL)''',
+                [w, chapter],
+              )
+              .isEmpty) {
+        changed.add(chapter);
+      }
+    }
+    return changed;
+  }
+
+  void _checkEvidence(_Branch b) {
+    if (_changedReads(b).isNotEmpty) throw _invalidDraft;
+    final c = b.context;
+    _verifySources(b.ref.work, {
+      ...c,
+      'dependencies': _dependencies(b.progress),
+    }, _concealed(b.ref.work, c['basis']['number']));
+  }
+
+  List<String> _inputDigests(_Branch b) {
+    final attempts = _calls(b.ref);
+    _requireEvent(attempts.length == b.progress.count);
+    final inputs = <String>[];
+    for (final (i, a) in attempts.indexed) {
+      _requireEvent(a['action'] == i + 1);
+      if (a['sent'] == true) inputs.add(a['wire']);
+    }
+    return inputs;
+  }
+
+  void _deliverCheckpoint(_Branch b) {
+    final c = b.context, r = b.progress;
+    final Json result = r.state['result'];
+    final String fragment = result['text'];
+    final s = _selection(b.ref.work, _json(c['selection']));
+    final full = _checkedBody(
+      s,
+      fragment,
+      _concealed(b.ref.work, c['basis']['number']),
+    );
+    final key = digest([r.state['scope'], b.row['checksum'], fragment]);
+    final proof = {
+      ...c,
+      'id': key,
+      'origin': '主创',
+      'fragment': fragment,
+      'full': digest(full),
+      'binding': r.state['scope'],
+      'attempt': r.count,
+      'committed': b.row['checksum'],
+      'sources': _pinsFor(r, run: 'lead'),
+      'dependencies': _dependencies(r),
+      'reads': r.state['reads'],
+      'received': [],
+      'loadedMethods': r.state['loaded'],
+      'selectionCited': false,
+      'cited': [for (final id in result['refs']) r.refs[id]['pin']],
+      'reports': [
+        for (final id in r.state['consumed'])
+          {
+            'run': id,
+            'text': r.jobs[id]['report']['text'],
+            'claim': r.jobs[id]['report'],
+            'transfer': r.jobs[id]['spec']['refs'],
+            'sources': _pinsFor(r, run: id),
+            'use': (result['uses'] as List?)
+                ?.where((u) => u['run'] == id)
+                .firstOrNull,
+          },
+      ],
+      'inputs': _inputDigests(b),
+    };
+    _db.execute('INSERT INTO manuscripts VALUES(?,?,?,?,?)', [
+      ...b.ref._args,
+      key,
+      _put(jsonEncode(proof)),
+    ]);
+  }
+
+  void _checkDelivery(Json row, Json c, Json proof) {
+    final b = _branch(CheckpointRef(row['work'], row['goal'], row['id']));
+    final r = b.progress;
+    if (r.phase != 'done' ||
+        r.pending != null ||
+        b.row['checksum'] != proof['committed'] ||
+        c['checkpoint']['registry'] != _catalogHash ||
+        _lab['epoch'] != c['checkpoint']['epoch'] ||
+        digest(_inputDigests(b)) != digest(proof['inputs']) ||
+        digest(r.state['loaded']) != digest(proof['loadedMethods']) ||
+        digest(r.state['reads']) != digest(proof['reads']) ||
+        digest(_dependencies(r)) != digest(proof['dependencies']) ||
+        r.state['result']['text'] != proof['fragment'] ||
+        !_sameReports(r, proof)) {
+      throw _invalidDraft;
+    }
+    // _validateDraft also re-reads the sources in this transaction.
+    if (_changedReads(b).isNotEmpty) throw _invalidDraft;
+    final result = _completion(r.state['last']);
+    if (result['phase'] != 'done' || result['cursor'] != b.row['cursor']) {
+      throw _corrupt;
+    }
+  }
+}

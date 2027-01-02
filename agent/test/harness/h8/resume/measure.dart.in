@@ -1,0 +1,135 @@
+// Identical input and decision paths on S1 and S2. No test writes to a
+// frozen library. Only a fresh temporary workspace is used for each run.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_baseline.dart' show seedBook;
+import '../../../../tool/h7_retrieval_fixture.dart' show setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../studio.dart';
+
+Future<Json> trial(Json plan, int count) async {
+  final s = Studio(plan);
+  s.db.close();
+  var calls = 0, commits = 0;
+  void open() {
+    s.db = s.site.open(
+      onOpen: (db) => s.sql = db,
+      fixture: (v) async {
+        final i = calls++;
+        if (i == count) {
+          return {'kind': 'answer', 'text': '已核对。', 'refs': <String>[]};
+        }
+        return {
+          'kind': 'tool',
+          'name': 'search',
+          'args': {'query': '检索$i'},
+        };
+      },
+    );
+  }
+
+  open();
+  try {
+    final schema = s.sql.userVersion;
+    seedBook(s.sql, 101);
+    setBody(s.sql, 101, plan['original']);
+    for (int n = 93; n < 100; n++) {
+      setBody(s.sql, n, '');
+    }
+    setBody(
+      s.sql,
+      100,
+      [for (int n = 0; n < count; n++) '检索$n'].join('、').padRight(510, '雾'),
+    );
+    await s.send(s.startRequest('g'));
+    final ref = s.ref('g');
+    final subscription = s.sql.commits.listen((_) {
+      commits++;
+    });
+    var st = s.status('g');
+    final start = st['cursor'] as int;
+    for (int i = 0; i < count; i++) {
+      st = await s.db.stepCheckpoint(
+        ref,
+        token: st['token'],
+        request: s.next(),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    await subscription.cancel();
+    final progressBytes = schema == 11
+        ? s.sql
+              .select(
+                'SELECT length(CAST(body AS BLOB)) AS n FROM task_progress',
+              )
+              .single['n']
+        : null;
+    s.db.close();
+    final watch = Stopwatch()..start();
+    open();
+    final openUs = watch.elapsedMicroseconds;
+    final before = s.status('g');
+    final viewUs = watch.elapsedMicroseconds - openUs;
+    final dynamic service = s.db;
+    final prior = schema == 11 ? service.progressReads as int : 0;
+    final startUs = watch.elapsedMicroseconds;
+    final restored = await s.db.restoreCheckpoint(
+      ref,
+      token: before['token'],
+      request: 'resume',
+    );
+    watch.stop();
+    final reads = schema == 11 ? (service.progressReads as int) - prior : null;
+    require(calls == count, 'automatic');
+    final turn = Stopwatch()..start();
+    final next = await s.db.stepCheckpoint(
+      ref,
+      token: restored['token'],
+      request: 'finish',
+    );
+    turn.stop();
+    require(
+      calls == count + 1 && next['phase'] == 'answered',
+      'no continuation',
+    );
+    return {
+      'format': schema,
+      'turns': count,
+      'workCommits': commits,
+      'journalCommits': schema == 10 ? st['cursor'] - start : 0,
+      'progressRows': reads,
+      'progressBytes': progressBytes,
+      'journalRows': schema == 10 ? before['cursor'] : 0,
+      'verifiedFrames': restored['verifiedFrames'] ?? 0,
+      'verifiedUnits': restored['verifiedUnits'] ?? 0,
+      'openUs': openUs,
+      'statusUs': viewUs,
+      'restoreUs': watch.elapsedMicroseconds - startUs,
+      'totalUs': watch.elapsedMicroseconds,
+      'nextUs': turn.elapsedMicroseconds,
+      'calls': calls,
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    await trial(plan, 4);
+    for (var round = 1; round <= 3; round++) {
+      for (final count in [2, 40, 112]) {
+        stdout.writeln(
+          jsonEncode({'round': round, ...await trial(plan, count)}),
+        );
+      }
+    }
+  });
+}

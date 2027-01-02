@@ -1,0 +1,208 @@
+part of 'cases.dart';
+
+Future<Json> _remote(SendPort port, Json command, {bool detach = false}) =>
+    Isolate.run(() async {
+      final response = ReceivePort();
+      try {
+        final Json q = {'work': book, 'goal': 'g', 'session': 'g', ...command};
+        port.send((response.sendPort, q));
+        if (detach) return <String, dynamic>{};
+        return await response.first.timeout(const Duration(seconds: 10))
+            as Json;
+      } finally {
+        response.close();
+      }
+    });
+
+Future<Json> _clients(Lab s) async {
+  final command = s.startRequest('g').data;
+  s.db.close();
+  final entered = Completer<void>(), result = Completer<Json>();
+  int calls = 0;
+  final service = CreationService(
+    s.site,
+    fixture: (_) {
+      calls++;
+      entered.complete();
+      return result.future;
+    },
+  );
+  try {
+    final port = service.endpoint;
+    final started = await _remote(port, {
+      'operation': 'author',
+      'command': command,
+    });
+    require(started['session'] == 'g', 'start failed $started');
+    Future<Json> view() => _remote(port, {'operation': 'view'});
+    final first = await view();
+    final Json work = {
+      'operation': 'continue',
+      'token': first['token'],
+      'request': 'client1',
+    };
+    await _remote(port, work, detach: true);
+    await entered.future.timeout(const Duration(seconds: 10));
+    final running = await view();
+    final blocked = await _remote(port, {...work, 'request': 'client2'});
+    require(
+      blocked['error'] == 'checkpoint_busy' && running['phase'] == 'running',
+      'double continue',
+    );
+    result.complete(answer);
+    final reply = await view();
+    final replay = await _remote(port, work);
+    require(
+      reply['phase'] == 'answered' &&
+          replay['phase'] == 'answered' &&
+          calls == 1,
+      'disconnect',
+    );
+    return {
+      'during': running['phase'],
+      'other': blocked['error'],
+      'after': reply['phase'],
+      'calls': calls,
+    };
+  } finally {
+    service.close();
+  }
+}
+
+Future<Json> _extra(String name) => sample((s) async {
+  if (name == 'clients') return _clients(s);
+  if (name == 'deadline') {
+    await s.begin();
+    s.usage = () => const CallUsage(receipt: {'usdMicros': 8});
+    s.fault = (event) {
+      if (event == 'result/check') s.ticks += 60000;
+    };
+    await denied(
+      'expired',
+      () => s.step('g', request: 'limit', actor: (_) async => answer),
+    );
+    s.fault = null;
+    s.restart();
+    final state = s.status('g');
+    require(
+      state['phase'] == 'unknown' &&
+          state['result'] == null &&
+          s.db.creationUsage(book)['usdMicros']['receipt'] == 8,
+      'late commit',
+    );
+    await s.control('g', 'revoke');
+    final old = s.db.lookupAttempt(mainRef, 'limit');
+    require(old['confirmation'] == null, 'revoked retry');
+    return {'phase': state['phase'], 'fee': 8, 'revoked': true};
+  }
+  if (name == 'failed') {
+    await s.begin();
+    final failed = await s.step(
+      'g',
+      actor: (_) async => throw const ConfirmedCallFailure(),
+    );
+    require(
+      failed['reason'] == 'confirmedFailure' && failed['phase'] == 'ready',
+      'explicit failure',
+    );
+    await s.reopen();
+    require(s.views.length == 1, 'retried on reopen');
+    await _lost(s, 'lost');
+    await denied(
+      'unknown',
+      () => s.control('g', 'retry', fields: {'session': 'g'}),
+    );
+    await _retry(s, 'lost', 'again', answer);
+    return {
+      'failed': failed['reason'],
+      'attempts': s.views.length,
+      'after': s.status('g')['phase'],
+    };
+  }
+  if (name == 'roundTrip') {
+    await _memory(s);
+    await s.begin(grants: [...rights, 'memory']);
+    await s.search('g', '陈默', memory: true);
+    await _draft(s);
+    final p = await s.register('g');
+    final node = s.sql
+        .select(
+          "SELECT node FROM active_nodes WHERE work='ferry' AND number=100",
+        )
+        .single['node'];
+    s.sql.execute("DELETE FROM active_nodes WHERE work='ferry' AND number=100");
+    s.sql.execute("INSERT INTO active_nodes VALUES('ferry',100,?)", [node]);
+    s.restart();
+    final deniedOld = await denied(
+      'draft_conflict',
+      () => s.decide(p['proposal'], accept: true),
+    );
+    await s.send(s.startRequest('other'));
+    await s.sendAction(answer, 'other');
+    return {'old': deniedOld, 'independent': s.status('other')['phase']};
+  }
+  if (name == 'missing') {
+    dispute(s.sql, 99);
+    await s.begin();
+    await s.search('g', '陈默');
+    final state = _snapshot(s);
+    final range = state['history']['lead'].first['observation']['scanned']
+        .firstWhere((e) => e['chapter'] == 99);
+    require(
+      range['missing'] == true &&
+          range['returned'] == 0 &&
+          (state['reads'] as Json).values.every(
+            (e) => e['pin']['chapter'] != 99,
+          ) &&
+          s.status('g')['refs'].length == 1,
+      'missing treated as knowledge',
+    );
+    await s.send(s.startRequest('intact'));
+    s.sql.execute(
+      "DELETE FROM calls WHERE session='g'; DELETE FROM task_progress WHERE session='g'",
+    );
+    await denied('checkpoint_conflict', () => s.status('g'));
+    await s.sendAction(answer, 'intact');
+    return {
+      'missing': 'gap',
+      'damaged': 'blocked',
+      'other': s.status('intact')['phase'],
+    };
+  }
+  if (name == 'targets') await _memory(s);
+  await s.begin();
+  if (name == 'targets') await _read(s, 100);
+  final entered = Completer<void>(), done = Completer<Json>();
+  final run = s.step(
+    'g',
+    request: 'oldcall',
+    actor: (v) {
+      entered.complete();
+      return done.future;
+    },
+  );
+  await entered.future;
+  if (name == 'targets') {
+    await _resolve(s, await _issue(s, 100));
+    done.complete(submitDraft(s.views.last));
+    await denied('draft_conflict', () => run);
+    require(s.goal('g')['drafts'].isEmpty, 'stale draft');
+    return {'drafts': 0, 'changed': s.status('g')['changed']};
+  }
+  require(name == 'late', 'unknown case');
+  s.restart();
+  await _retry(s, 'oldcall', 'newcall', {...answer, 'text': '重新核对后的回答。'});
+  done.complete({...answer, 'text': '迟到的旧回答。'});
+  await denied('archived', () => run);
+  final st = s.status('g');
+  require(
+    s.db.lookupAttempt(mainRef, 'newcall')['decision']['text'] ==
+        st['result']['text'],
+    'missing original result',
+  );
+  require(
+    st['result']['text'] == '重新核对后的回答。' && st['attempts'] == 2,
+    'stale owner published',
+  );
+  return {'attempts': st['attempts'], 'phase': st['phase'], 'old': 'archived'};
+});

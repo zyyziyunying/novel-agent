@@ -1,0 +1,350 @@
+part of 'sqlite_library.dart';
+
+extension AuthorRuns on SqliteLibrary {
+  Json authorView(String w, {String? request}) {
+    _labOnly();
+    _requireWork(w);
+    final lab = _lab;
+    return {
+      'enabled': lab['enabled'] == 1,
+      'epoch': lab['epoch'],
+      'work': w,
+      if (request != null) 'receipt': authorResult(w, request),
+      'goals': [
+        for (final g in _db.select(
+          'SELECT * FROM goals WHERE work=? ORDER BY rowid DESC',
+          [w],
+        ))
+          {
+            ...g,
+            'selection': _json(g['selection']),
+            'sessions': [
+              for (final a in _db.select(
+                'SELECT id,state,log,context,dialog FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC',
+                [w, g['id']],
+              ))
+                {
+                  'id': a['id'],
+                  for (final k in [
+                    'grants',
+                    'instruction',
+                    'observer',
+                    'parent',
+                    'target',
+                  ])
+                    k: _json(a['context'])[k],
+                  'state': a['state'],
+                  'dialog': jsonDecode(a['dialog']),
+                  'log': a['log'] == null ? null : _json(a['log']),
+                },
+            ],
+            'drafts': [
+              for (final d in _db.select(
+                '''SELECT m.*,r.id proposal,r.round,p.status FROM manuscripts m LEFT JOIN registration r ON m.work=r.work AND m.id=r.draft LEFT JOIN proposals p ON p.work=r.work AND p.id=r.id WHERE m.work=? AND m.goal=? ORDER BY m.rowid''',
+                [w, g['id']],
+              ))
+                _showDraft({...d}),
+            ],
+          },
+      ],
+    };
+  }
+
+  Json? authorResult(String w, String id) {
+    final row = _db.select(
+      'SELECT data FROM author_results WHERE request=? UNION ALL SELECT data FROM control_results WHERE request=?',
+      [id, id],
+    ).firstOrNull;
+    if (row == null) return null;
+    final result = _json(row['data']);
+    return result['work'] == w ? result : null;
+  }
+
+  Json _showDraft(Json row) {
+    final data = <String, dynamic>{
+      for (final k in ['id', 'session', 'status', 'proposal', 'round'])
+        k: row[k],
+    };
+    try {
+      final proof = _json(_get(row['proof'], '工作稿'));
+      for (final k in [
+        'fragment',
+        'sources',
+        'cited',
+        'reports',
+        'received',
+        'selectionCited',
+        'target',
+        'permission',
+        'attempt',
+        'origin',
+        'revision',
+      ]) {
+        data[k] = proof[k];
+      }
+      _validateDraft(row['work'], row['goal'], row['id']);
+      data['valid'] =
+          row['round'] == null ||
+          row['round'] == _goal(row['work'], row['goal'])['round'];
+    } on Object {
+      data['valid'] = false;
+      data['reason'] = '来源、授权或稿件已失效，请重新查证。';
+    }
+    return data;
+  }
+
+  Future<Json> author(
+    AuthorRequest q, {
+    void Function(String)? checkpoint,
+    bool background = false,
+    HistorySelection? history,
+  }) async {
+    _labOnly();
+    final j = q.data, w = q.work, id = q.id, op = q.op;
+    if (_checkpoints && _siteId != _lab['id']) throw _archived;
+    final root = op == 'start' ? id : j['root'] as String?;
+    if (history != null &&
+        (op != 'start' ||
+            history._page._store != this ||
+            history._page._request.fingerprint != q.fingerprint)) {
+      throw _invalidDraft;
+    }
+    final fp = history == null
+        ? q.fingerprint
+        : digest([q.fingerprint, history._ticket]);
+    if (_checkpoints && op == 'cancelChild') {
+      final result = _cancelChild(q);
+      checkpoint?.call('committed');
+      return result;
+    }
+    if (!_checkpoints || op == 'wake' || op == 'resume') throw _invalidDraft;
+    final response = _transaction(() {
+      _requireWork(w);
+      final old = _db.select('SELECT * FROM control_results WHERE request=?', [
+        id,
+      ]).firstOrNull;
+      if (old != null) {
+        if (old['fp'] != fp) throw _requestConflict;
+        return _json(old['data']);
+      }
+      _excludeStep(id);
+      if (op == 'register') {
+        final result = _register(q);
+        checkpoint?.call('registering');
+        return result;
+      }
+      if (receipt(id) != null ||
+          _db.select('SELECT 1 FROM memory_runs WHERE request=?', [
+            id,
+          ]).isNotEmpty) {
+        throw _requestConflict;
+      }
+      final lab = _lab;
+      final result = <String, dynamic>{
+        'work': w,
+        'request': id,
+        'root': root,
+        'op': op,
+      };
+      if (root == null) {
+        if (j['epoch'] != lab['epoch']) throw _invalidDraft;
+        // Enabling an enabled site is a receipt-only operation. A new
+        // request must not invalidate live sessions across the library.
+        if (!_checkpoints || op != 'enable' || lab['enabled'] != 1) {
+          _db.execute('UPDATE lab SET enabled=?,epoch=epoch+1', [
+            op == 'enable' ? 1 : 0,
+          ]);
+        }
+        if (op == 'disable') {
+          _db.execute(
+            "UPDATE sessions SET state='cancelled' WHERE state IN ('running','waiting','paused','retryable')",
+          );
+        }
+      } else {
+        // A completed session can outlive disable/enable. Its grants cannot.
+        if (_checkpoints && const ['add', 'retry', 'correct'].contains(op)) {
+          final parent =
+              j['session'] ??
+              _one(
+                'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
+                [w, root],
+              )['id'];
+          final context = _json(_authorSession(w, root, parent)['context']);
+          if (context['checkpoint']['epoch'] != lab['epoch']) {
+            throw _invalidDraft;
+          }
+        }
+        if (op == 'start') {
+          _expected(j['revision']);
+          final s = Selection(
+            w,
+            j['chapter'],
+            j['version'],
+            body(w, j['chapter'], j['version']),
+            j['start'],
+            j['end'],
+          );
+          if (s.end - s.start > 4096) throw const FormatException('请缩小选段');
+          _selection(w, s.visible);
+          _db.execute("INSERT INTO goals VALUES(?,?,1,1,1,1,'active',?,?)", [
+            w,
+            root,
+            jsonEncode(s.visible),
+            j['text'],
+          ]);
+        } else {
+          final g = _goal(w, root);
+          if (g['control'] != j['control'] || g['state'] != 'active') {
+            throw _invalidDraft;
+          }
+          if (_checkpoints && (op == 'add' || op == 'retry')) {
+            final String parent =
+                j['session'] ??
+                _one(
+                  'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
+                  [w, root],
+                )['id'];
+            _checkParent(
+              CheckpointRef(w, root, parent),
+              replacing: op == 'retry',
+            );
+          }
+          if (op == 'stop' || op == 'revoke' || op == 'correct') {
+            _db.execute(
+              "UPDATE sessions SET state='cancelled' WHERE work=? AND goal=? AND state IN ('running','waiting','paused','retryable')",
+              [w, root],
+            );
+            _db.execute(
+              'UPDATE goals SET control=control+1,target=target+?,permission=permission+?,state=?,goal=? WHERE work=? AND id=?',
+              [
+                op == 'correct' ? 1 : 0,
+                op == 'revoke' ? 1 : 0,
+                op == 'correct' ? 'active' : op,
+                j['text'] ?? g['goal'],
+                w,
+                root,
+              ],
+            );
+          }
+          if (op == 'reselect') {
+            if (_stepping.values.any(
+              (b) => b.ref.work == w && b.ref.goal == root,
+            )) {
+              throw _busy;
+            }
+            _db.execute(
+              'UPDATE goals SET round=round+1,control=control+1 WHERE work=? AND id=?',
+              [w, root],
+            );
+          }
+          if (op == 'cancel' || op == 'retry') {
+            final a = _authorSession(w, root, j['session']);
+            if (['cancelled', 'superseded'].contains(a['state'])) {
+              throw _invalidDraft;
+            }
+            _db.execute(
+              'UPDATE sessions SET state=? WHERE work=? AND goal=? AND id=?',
+              [
+                op == 'cancel' ? 'cancelled' : 'superseded',
+                w,
+                root,
+                j['session'],
+              ],
+            );
+          }
+        }
+        if ({'start', 'correct', 'add', 'retry'}.contains(op)) {
+          _expected(j['revision']);
+          if (lab['enabled'] != 1) throw _invalidDraft;
+          final g = _goal(w, root);
+          final s = _selection(w, _json(g['selection']));
+          final basis = _basis(w, s.chapter);
+          final parent = op == 'start'
+              ? null
+              : j['session'] ??
+                    _one(
+                      'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
+                      [w, root],
+                    )['id'];
+          final row = parent == null ? null : _authorSession(w, root, parent);
+          final prev = row == null ? null : _json(row['context']);
+          if (prev != null &&
+              op != 'correct' &&
+              (prev['target'] != g['target'] ||
+                  prev['permission'] != g['permission'] ||
+                  digest(prev['basis']) != digest(basis))) {
+            throw _invalidDraft;
+          }
+          if (op == 'add' &&
+              ['cancelled', 'superseded'].contains(row?['state'])) {
+            throw _invalidDraft;
+          }
+          final observer = prev?['observer'] ?? j['observer'];
+          final answers = [
+            if (row != null)
+              for (final m in jsonDecode(row['dialog']))
+                if (m['author'] != null) '回答：${m['author']}',
+          ];
+          final inherited = [prev?['instruction'], ...answers].join('\n');
+          final instruction = switch (op) {
+            'add' => "$inherited\n补充：${j['text']}",
+            'retry' => inherited,
+            _ => g['goal'],
+          };
+          if (instruction.length > 4096) {
+            throw const FormatException('分支要求过长，请更正目标');
+          }
+          if (_blocked(_concealed(w, basis['number']), [
+            instruction,
+            s.visible,
+            observer,
+          ])) {
+            throw _visibility;
+          }
+          final rights = _narrow(prev?['grants'] ?? j['grants'] ?? ['edit'], j);
+          if (observer != null) {
+            rights.removeWhere(
+              (k) => ['read', 'reference', 'share'].contains(k),
+            );
+          }
+          if (history != null) history._page._check();
+          final Json? inheritedHistory = prev?['history'];
+          final reuse =
+              (op == 'add' || op == 'retry') && inheritedHistory != null;
+          final context = <String, dynamic>{
+            'history': ?(history?._ticket ?? (reuse ? inheritedHistory : null)),
+            if (_checkpoints) ..._checkpointBinding(w, root, g),
+            'root': root,
+            'session': id,
+            'parent': parent,
+            'grants': rights,
+            'observer': observer,
+            'target': g['target'],
+            'permission': g['permission'],
+            'selection': g['selection'],
+            'revision': revision,
+            'basis': basis,
+            'instruction': instruction,
+          };
+
+          result['session'] = id;
+          _db.execute(
+            "INSERT INTO sessions VALUES(?,?,?,?,'running',?,'[]',NULL)",
+            [w, root, id, g['control'], jsonEncode(context)],
+          );
+          _initializeProgress(w, context);
+        }
+      }
+      _db.execute('INSERT INTO control_results VALUES(?,?,?)', [
+        id,
+        fp,
+        jsonEncode(result),
+      ]);
+      _boundary?.call('control/$op/before');
+      return result;
+    });
+    _boundary?.call('control/$op/after');
+    checkpoint?.call('committed');
+    return response;
+  }
+}

@@ -1,0 +1,243 @@
+part of 'sqlite_library.dart';
+
+// Format 11 is restricted to new synthetic sites and their sealed backups.
+const _authorSchema = '''
+CREATE TABLE lab(id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, epoch INTEGER NOT NULL);
+CREATE TABLE goals(work TEXT REFERENCES works(id),id TEXT,control INTEGER,target INTEGER,permission INTEGER,round INTEGER,state TEXT,selection TEXT,goal TEXT,PRIMARY KEY(work,id));
+CREATE TABLE sessions(work TEXT,goal TEXT,id TEXT,control INTEGER,state TEXT,context TEXT NOT NULL,dialog TEXT NOT NULL,log TEXT,PRIMARY KEY(work,goal,id),FOREIGN KEY(work,goal) REFERENCES goals(work,id));
+CREATE TABLE manuscripts(work TEXT,goal TEXT,session TEXT,id TEXT,proof TEXT NOT NULL REFERENCES objects(hash),
+ PRIMARY KEY(work,id),UNIQUE(work,goal,id),FOREIGN KEY(work,goal,session) REFERENCES sessions(work,goal,id));
+CREATE TABLE registration(work TEXT,id TEXT,goal TEXT,round INTEGER,draft TEXT,proof TEXT NOT NULL,root TEXT NOT NULL,request TEXT UNIQUE REFERENCES receipts(id),rev INTEGER,
+ PRIMARY KEY(work,id),UNIQUE(work,goal,round),UNIQUE(work,draft),FOREIGN KEY(work,goal,draft) REFERENCES manuscripts(work,goal,id));
+CREATE TABLE author_results(request TEXT PRIMARY KEY REFERENCES receipts(id),data TEXT NOT NULL);
+CREATE TABLE control_results(request TEXT PRIMARY KEY,fp TEXT NOT NULL,data TEXT NOT NULL);
+ALTER TABLE versions ADD COLUMN units INTEGER NOT NULL;
+CREATE TRIGGER reserve_control BEFORE INSERT ON receipts WHEN EXISTS(SELECT 1 FROM control_results WHERE request=NEW.id)
+ BEGIN SELECT RAISE(ABORT,'reserved'); END;
+ALTER TABLE proposals ADD COLUMN kind TEXT NOT NULL CHECK(kind IN ('ordinary','dynamic'));
+ALTER TABLE proposals ADD COLUMN origin TEXT CHECK((kind='ordinary' AND origin IS NULL) OR (kind='dynamic' AND origin IS NOT NULL AND origin=id));
+CREATE TRIGGER require_registration BEFORE INSERT ON proposals WHEN NEW.kind='dynamic'
+ AND NOT EXISTS(SELECT 1 FROM registration WHERE work=NEW.work AND id=NEW.id AND root=NEW.root)
+ BEGIN SELECT RAISE(ABORT,'origin'); END;
+CREATE TRIGGER immutable_origin BEFORE UPDATE OF kind,origin,root,candidate,work,id ON proposals
+ BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER immutable_draft BEFORE UPDATE ON manuscripts BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER immutable_registration BEFORE UPDATE ON registration BEGIN SELECT RAISE(ABORT,'immutable'); END;
+PRAGMA user_version=11;
+''';
+
+final class AuthorSite {
+  AuthorSite._(this.token, this.identity, this.schema);
+  final String token, identity, schema;
+  String get ticket =>
+      base64Url.encode(utf8.encode(jsonEncode([token, identity, schema])));
+  factory AuthorSite.fromTicket(String ticket) {
+    final parts = items(
+      jsonDecode(utf8.decode(base64Url.decode(ticket))),
+      readText,
+    );
+    if (parts.length != 3 ||
+        !RegExp(r'^h8s2-book-[a-zA-Z0-9_]+$').hasMatch(parts.first)) {
+      throw const FormatException('合成票据无效');
+    }
+    return AuthorSite._(parts.first, parts[1], parts.last);
+  }
+
+  static Directory get _base {
+    final dir = Directory(
+      '${Directory.current.resolveSymbolicLinksSync()}/.local',
+    )..createSync();
+    _real(dir);
+    return dir;
+  }
+
+  static void _real(FileSystemEntity file) {
+    if (file.resolveSymbolicLinksSync() != file.path) {
+      throw const FormatException('拒绝目录或文件别名');
+    }
+  }
+
+  Directory get _dir => Directory('${_base.path}/$token');
+  static String _identity(File file) {
+    _real(file);
+    final stat = Process.runSync('/usr/bin/stat', [
+      if (Platform.isMacOS) ...['-f', '%d:%i:%l'] else ...['-c', '%d:%i:%h'],
+      file.path,
+    ]);
+    final value = stat.stdout.toString().trim();
+    if (stat.exitCode != 0 || !RegExp(r'^\d+:\d+:1$').hasMatch(value)) {
+      throw const FormatException('合成文件身份异常');
+    }
+    return value;
+  }
+
+  static String _layout(Database db) {
+    final rows = db.select(
+      "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
+    );
+    final checkpoints = rows.any((r) => r['name'] == 'task_progress');
+    if (checkpoints != (db.userVersion == 11)) {
+      throw const FormatException('检查点结构与合成库格式不符');
+    }
+    return digest([for (final r in rows) r.values.toList()]);
+  }
+
+  static String _paths(Directory root) {
+    _real(root);
+    final active = Directory('${root.path}/store-v3');
+    _real(active);
+    final path = '${active.path}/library.sqlite';
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      if (FileSystemEntity.typeSync('$path$suffix', followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        _identity(File('$path$suffix'));
+      }
+    }
+    return digest([_identity(File(path))]);
+  }
+
+  static AuthorSite create({
+    void Function(String)? checkpoint,
+    bool checkpoints = true,
+  }) {
+    if (!checkpoints) throw const FormatException('仅支持完整步骤格式');
+    final dir = _base.createTempSync('h8s2-book-');
+    final id = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
+
+    final stage = dir.createTempSync('.new-');
+    final file = '${stage.path}/library.sqlite';
+    final store = SqliteLibrary._(sqlite3.open(file));
+    late final String schema;
+    try {
+      final db = store._db;
+      db.execute('PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;');
+      store._transaction(() {
+        db.execute(_schema);
+        db.execute(_modelSchema);
+        db.execute(_storySchema);
+        db.execute(_taskSchema);
+        store._installImpact();
+        store._upgradeInventory();
+        store._installWorkflows();
+        db.execute(_authorSchema);
+        db.execute(_taskProgressSchema);
+        _installRevisions(db);
+        db.execute("INSERT INTO state VALUES(0,0,NULL,0)");
+        db.execute('INSERT INTO lab VALUES(?,1,0)', [id]);
+      });
+      store._integrity(db);
+      schema = _layout(db);
+      if (db.userVersion != 11) {
+        throw const FormatException('非合成格式');
+      }
+    } finally {
+      store.close();
+    }
+    checkpoint?.call('beforePublish');
+    stage.renameSync('${dir.path}/store-v3');
+    checkpoint?.call('published');
+    return AuthorSite._(id, _paths(dir), schema);
+  }
+
+  // All service clients share this one connection. A PRAGMA result alone
+  // isn't an ownership claim. The first committed write acquires the lock.
+  SqliteLibrary open({
+    void Function(Database)? onOpen,
+    Decide? fixture,
+    int Function()? ticks,
+    DateTime Function()? calendar,
+    CallUsage Function()? usage,
+    int windowLimit = 16384,
+    void Function(String)? boundary,
+  }) {
+    if (_paths(_dir) != identity) throw _corrupt;
+    final db = sqlite3.open(
+      '${_dir.path}/${SqliteLibrary.fileName}',
+      mode: OpenMode.readWrite,
+    );
+    try {
+      if (db.select('PRAGMA locking_mode=EXCLUSIVE').single.values.first !=
+              'exclusive' ||
+          db.userVersion != 11 ||
+          _layout(db) != schema ||
+          db.select('PRAGMA journal_mode=WAL').single.values.first != 'wal') {
+        throw _corrupt;
+      }
+      db.execute('PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
+      final store = SqliteLibrary._(db)
+        .._readTicks = ticks ?? _ticks
+        .._calendar = calendar ?? DateTime.now
+        .._readUsage = usage
+        .._windowLimit = windowLimit
+        .._fixture = fixture ?? authorFixture
+        .._siteId = token
+        .._checkpoints = true
+        .._boundary = boundary;
+      if (store._lab['id'] != token) throw _archived;
+      store._service = store._transaction(() {
+        db.execute('UPDATE service SET generation=generation+1 WHERE id=1');
+        if (db.updatedRows != 1 || _paths(_dir) != identity) throw _corrupt;
+        return db
+                .select('SELECT generation FROM service WHERE id=1')
+                .single['generation']
+            as int;
+      });
+      store._integrity(db);
+      store._installStory(null, null);
+      onOpen?.call(db);
+      return store;
+    } on Object catch (e) {
+      db.dispose();
+      if (e is SqliteException && (e.resultCode == 5 || e.resultCode == 6)) {
+        throw _busy;
+      }
+      rethrow;
+    }
+  }
+
+  // Take the same gate as a normal service. The restored copy can be inspected
+  // but can't run an author command, advance a step or take over the original.
+  AuthorBackup backup() {
+    final owner = open();
+    try {
+      final dir = _base.createTempSync('h8s2-backup-');
+      final file = File('${dir.path}/library.sqlite');
+      owner._db.execute('VACUUM INTO ?', [file.path]);
+      return AuthorBackup._(
+        file,
+        _identity(file),
+        sha256.convert(file.readAsBytesSync()).toString(),
+      );
+    } finally {
+      owner.close();
+    }
+  }
+}
+
+final class AuthorBackup {
+  AuthorBackup._(this._file, this._identity, this._checksum);
+  final File _file;
+  final String _identity, _checksum;
+  SqliteLibrary restore() {
+    if (AuthorSite._identity(_file) != _identity ||
+        sha256.convert(_file.readAsBytesSync()).toString() != _checksum) {
+      throw _corrupt;
+    }
+    final db = sqlite3.open(
+      _file.uri.replace(query: 'immutable=1').toString(),
+      uri: true,
+      mode: OpenMode.readOnly,
+    );
+    try {
+      if (db.userVersion != 11) throw _corrupt;
+      final copy = SqliteLibrary._(db)
+        .._checkpoints = true
+        .._siteId = 'archive';
+      copy._integrity(db);
+      return copy;
+    } catch (_) {
+      db.dispose();
+      rethrow;
+    }
+  }
+}

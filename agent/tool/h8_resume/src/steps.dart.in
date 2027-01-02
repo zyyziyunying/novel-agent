@@ -1,0 +1,674 @@
+part of 'sqlite_library.dart';
+
+const _singleMs = 60000;
+
+/// Only the transport can attest that a request failed without a result.
+/// A lost connection or a timeout is never sufficient evidence.
+final class ConfirmedCallFailure implements Exception {
+  const ConfirmedCallFailure();
+}
+
+extension CheckpointSteps on SqliteLibrary {
+  int _stamp() => _calendar().millisecondsSinceEpoch;
+
+  int _timeout(_Branch b) {
+    final now = _readTicks();
+    if (now < b.lastTick ||
+        now < b.startedTick ||
+        now - b.startedTick >= _singleMs) {
+      throw _expired;
+    }
+    b.lastTick = now;
+    return _singleMs - (now - b.startedTick);
+  }
+
+  // This window accepts chapter prose and memory facts. Keep plans and
+  // documents out of both the live room and replay until they have their
+  // own citation policy. Do not reinterpret a historical grant as local.
+  List<Passage> _windowMaterials(
+    String work,
+    Json context,
+    List<String> hidden,
+  ) => _materials(work, {
+    ...context,
+    'grants': [
+      for (final k in context['grants'])
+        if (k != 'reference') k,
+    ],
+  }, hidden);
+
+  Set<Tool> _windowTools(Json context) {
+    final List rights = context['grants'];
+    final Json? history = context['history'];
+    if (history != null && !rights.contains(_requiredRight(history))) return {};
+    return {
+      if (rights.contains('read')) ...[Tool.read, Tool.search],
+      if (rights.contains('memory')) Tool.knowledge,
+    };
+  }
+
+  AuthorWindow _newWindow(
+    _Branch b,
+    String run,
+    List<Passage> grants,
+    Json task,
+  ) => AuthorWindow(
+    context: b.context,
+    savedTurns: [
+      for (final entry in b.progress.history(run)) entry['turn'] as int,
+    ],
+    savedFolds: b.progress.state['folds'][run] ?? [],
+    local: [
+      if (run != 'lead' || b.context['history'] == null)
+        for (final g in grants) {...g.pin, 'source': g.source.name},
+    ],
+    run: run,
+    childTask: run == 'lead' ? null : task,
+    limit: _windowLimit,
+    current: () => !_closed,
+    permits: (v) => !_blocked(_concealed(b.ref.work, task['until']), v),
+  );
+
+  Json _visibleProof(Json f) => {
+    'inner': f['units'],
+    'wire': f['wire'],
+    for (final k in [
+      'ranges',
+      'visible',
+      'view',
+      'originalUnits',
+      'hydratedUnits',
+    ])
+      k: f[k],
+  };
+
+  Json _progress(_Progress r, String run, ReadingRoom room) => {
+    if (run == 'lead') 'jobs': r.inbox,
+    if (run == 'lead' || r.jobs[run]['spec']['mode'] == 'scoped')
+      'readUnitsPerQuery': room.limit,
+  };
+
+  String _params(Json task) => digest([
+    OpenAiWriter.sol.id,
+    'high',
+    task['policy'],
+    task['tools'],
+    task['methods'],
+    2048,
+  ]);
+
+  // Rehydrate only already authorized references, by exact source digest.
+  Json _hydrate(Json entry, List<Passage> grants, String w) {
+    final copy = _copyRecord(entry);
+    for (final Json m in copy['observation']?['matches'] ?? []) {
+      final pin = Map<String, dynamic>.of(m)..remove('ref');
+      final g = grants
+          .where(
+            (g) =>
+                g.source.name == pin['source'] &&
+                g.pin.entries.every((p) => pin[p.key] == p.value),
+          )
+          .firstOrNull;
+      final quote = g?.load();
+      if (g == null ||
+          quote == null ||
+          g.current?.call() == false ||
+          digest(
+                _source(w, {...g.pin, 'source': g.source.name, 'quote': quote}),
+              ) !=
+              digest(pin)) {
+        throw _invalidDraft;
+      }
+      m
+        ..remove('id')
+        ..remove('digest')
+        ..['quote'] = quote;
+    }
+    return copy;
+  }
+
+  Json _settlement(
+    _Branch b,
+    String run,
+    Json d,
+    ReadingRoom room,
+    Set<Tool> tools,
+    Selection selection,
+    List<String> hidden,
+  ) {
+    final r = b.progress, c = b.context;
+    final child = run != 'lead';
+    final result = <String, dynamic>{'decision': d};
+    final List rights = c['grants'];
+    switch (d['kind']) {
+      case 'tool':
+        final tool = Tool.values.byName(d['name']);
+        if (!tools.contains(tool)) throw const Denied('unauthorizedTool');
+        if (tool == Tool.read &&
+            !room.catalog.any((v) => digest(v) == digest(d['args']))) {
+          throw const Denied('notTransferable');
+        }
+        if (tool == Tool.skill) {
+          result['observation'] = _method(b, run, d['args'], hidden);
+          break;
+        }
+        var i = 0;
+        final o = room.query(tool, d['args'], () => '$run/e${r.count}-${++i}', (
+          g,
+        ) {
+          if (g.current?.call() == false) throw _invalidDraft;
+        });
+        if (_blocked(hidden, o)) throw _visibility;
+        for (final Json hit in o['matches']) {
+          if (!child && !room.canForward(hit, room.until)) {
+            result['private'] = true;
+          }
+        }
+        result['observation'] = {
+          ...o,
+          'matches': [
+            for (final hit in o['matches'])
+              {..._source(b.ref.work, hit), 'ref': hit['ref']},
+          ],
+        };
+      case 'delegate':
+        final Json a = d['args'];
+        if (child ||
+            !rights.contains('delegate') ||
+            r.state['keys'].contains(a['key'])) {
+          throw const Denied('delegation');
+        }
+        if (d['name'] == 'spawn') {
+          final fresh = a['mode'] == 'fresh';
+          if (a['until'] > room.until ||
+              a['deliverable'] != 'observation' ||
+              !['fresh', 'scoped'].contains(a['mode']) ||
+              fresh && (a['refs'].isNotEmpty || a['until'] != room.until) ||
+              !fresh &&
+                  (r.state['private'] == true ||
+                      !rights.contains('read') ||
+                      !rights.contains('share') ||
+                      a['refs'].isEmpty ||
+                      (a['refs'] as List).toSet().length != a['refs'].length ||
+                      r.refs.values.any(
+                        (v) =>
+                            v['run'] == 'lead' &&
+                            !room.canForward(v['pin'], a['until']),
+                      ))) {
+            throw const Denied('privateMaterial');
+          }
+          if (!fresh && a['until'] < room.until) {
+            final withheld = _concealed(b.ref.work, a['until']);
+            // An earlier cutoff may conceal even a previously shareable
+            // quote, including an unforwarded one folded out of the view.
+            if (withheld.isNotEmpty) {
+              _verifySources(b.ref.work, {
+                ...c,
+                'dependencies': _pinsFor(r, run: 'lead'),
+              }, withheld);
+            }
+            final String text = selection.visible['text'];
+            if (_blocked(
+              [...withheld, if (text.runes.length > 1) text],
+              [a['question'], a['stop']],
+            )) {
+              throw const Denied('privateMaterial');
+            }
+          }
+          for (final id in a['refs']) {
+            if (r.refs[id]?['run'] != 'lead' ||
+                !room.canForward(r.refs[id]['pin'], a['until'])) {
+              throw const Denied('notTransferable');
+            }
+          }
+          final earlier = a['until'] < room.until;
+          if (!fresh &&
+              !earlier &&
+              !const [
+                '有依据即停',
+                '有依据就回答，证据不足时给出缺口',
+                '列出依据和缺口后停止。',
+              ].contains(a['stop'])) {
+            throw const Denied('privateMaterial');
+          }
+          result['observation'] = {
+            'run': 'r${r.jobs.length + 1}',
+            if (!fresh) 'intent': earlier ? '核对这句' : _question(a, r),
+          };
+        } else {
+          final job = r.jobs[a['run']];
+          if (job == null ||
+              !['cancel', 'wait'].contains(d['name']) ||
+              ['cancelled', 'consumed'].contains(job['state']) ||
+              d['name'] == 'wait' && job['state'] != 'received') {
+            throw const Denied('unavailableReport');
+          }
+          result['observation'] = {
+            'run': a['run'],
+            if (d['name'] == 'wait') 'report': job['report'],
+          };
+        }
+      case 'report':
+        if (!child) throw const Denied('invalidReport');
+      case 'replace':
+        if (child || !rights.contains('edit')) throw _invalidDraft;
+        _checkedBody(selection, d['text'], hidden);
+      default:
+        if (child) throw const Denied('expectedReport');
+    }
+    return result;
+  }
+
+  Future<Json> stepCheckpoint(
+    CheckpointRef ref, {
+    required String token,
+    String run = 'lead',
+    String? reply,
+    String? request,
+    Json? schedule,
+  }) {
+    if (run != 'lead' || schedule != null) throw _invalidDraft;
+    return _advanceCreation(ref, token: token, reply: reply, request: request);
+  }
+
+  /// Only a new, explicitly confirmed attempt can replace an uncertain send.
+  Future<Json> retryUnknown(
+    CheckpointRef ref, {
+    required String token,
+    required String original,
+    required String confirmation,
+    required String request,
+  }) => _advanceCreation(
+    ref,
+    token: token,
+    request: request,
+    retry: original,
+    confirmation: confirmation,
+  );
+
+  Future<Json> _advanceCreation(
+    CheckpointRef ref, {
+    required String token,
+    String? reply,
+    String? request,
+    Json? method,
+    String? retry,
+    String? confirmation,
+  }) async {
+    if (_closed || _siteId != _lab['id']) throw _archived;
+    final id = readText(request ?? 'step-$token');
+    final fp = digest([
+      'advance',
+      ref._args,
+      token,
+      reply,
+      method,
+      retry,
+      confirmation,
+    ]);
+    final old = _stepReceipt(id, fp);
+    if (old != null) return old;
+    if (_inFlight(ref)) throw _busy;
+    final b = _branch(ref), r = b.progress;
+    if (b.token != token) throw _busy;
+    _validBranch(b);
+    if (retry != null) {
+      if (r.pending?['status'] != 'unknown' ||
+          r.pending?['request'] != retry ||
+          lookupAttempt(ref, retry)['confirmation'] != confirmation) {
+        throw _invalidDraft;
+      }
+      _authorWindows.remove(ref.session);
+    } else if (!b.owned) {
+      throw _busy;
+    }
+    final local = r.pending?['status'] == 'local';
+    if (r.pending != null && retry == null && !local) throw _busy;
+    final hidden = _concealed(ref.work, b.context['basis']['number']);
+    if (method != null || reply != null) {
+      if (r.pending != null) throw _busy;
+      final op = method == null ? 'reply' : 'method';
+      final result = _transaction(() {
+        _reserveId(id, fp);
+        final Json change;
+        if (method != null) {
+          if (r.phase != 'ready' || r.next != 'lead') throw _busy;
+          change = {
+            'decision': {'kind': 'tool', 'name': 'skill', 'args': method},
+            'observation': _method(b, 'lead', method, hidden, author: true),
+          };
+          r.collected('lead', change);
+        } else {
+          final text = readText(reply);
+          final grants = b.context['grants'];
+          if (!['paused', 'waiting'].contains(r.phase) ||
+              text.length > 1024 ||
+              _blocked(hidden, text) ||
+              digest(_narrow(grants, {'text': text})) != digest(grants)) {
+            throw _invalidDraft;
+          }
+          change = {'author': text};
+          r.state.remove('reason');
+          r.state['phase'] = 'ready';
+          r.state['next'] = 'lead';
+          r.add('lead', change);
+          r.state['dialog'].add(change);
+        }
+        _save(b, op, id, complete: true);
+        final value = _finishStep(b, id, change);
+        _boundary?.call('$op/before');
+        return value;
+      });
+      _boundary?.call('$op/after');
+      return result;
+    }
+    if (r.phase != 'ready' ||
+        r.next != 'lead' && r.jobs[r.next]?['state'] != 'ready') {
+      throw _busy;
+    }
+    if (!local && creationAlerts(ref.work, ref.goal).any((a) => a['ask'])) {
+      throw const LibraryFailure('cost_confirmation', '已达到您选择的费用提醒金额，请确认后继续。');
+    }
+    _stepping[ref.session] = b;
+    try {
+      final finished = await _execute(
+        b,
+        id,
+        fp,
+        hidden,
+        retry: retry,
+        local: local,
+      );
+      _boundary?.call('step/return');
+      return finished;
+    } on Object catch (e) {
+      if (e is! Denied || e.reason != 'noProgress') {
+        _authorWindows.remove(ref.session);
+      }
+      rethrow;
+    } finally {
+      _stepping.remove(ref.session);
+      if (r.terminal) _authorWindows.remove(ref.session);
+    }
+  }
+
+  void _prepare(
+    _Branch b,
+    String id,
+    String fp,
+    String? retry,
+    Json task,
+    Json view,
+    Json frame,
+  ) {
+    final r = b.progress, ref = b.ref;
+    b.lastTick = b.startedTick = _readTicks();
+    _transaction(() {
+      _validBranch(b);
+      _reserveId(id, fp);
+      final int turn = r.count + 1;
+      final call = <String, dynamic>{
+        'request': id,
+        'fp': fp,
+        'run': r.next,
+        'action': turn,
+        'retryOf': ?retry,
+        'service': _service,
+        'generation': b.row['generation'] + (retry == null ? 0 : 1),
+        'params': _params(task),
+        'input': digest(view),
+        'day': _localDay(),
+        'started': _stamp(),
+        'status': 'prepared',
+        'sent': false,
+        ..._visibleProof(frame),
+      };
+      final raw = jsonEncode(call);
+      _db.execute('INSERT INTO calls VALUES(?,?,?,?,?,?,0,?,?)', [
+        id,
+        ...ref._args,
+        turn,
+        call['day'],
+        raw,
+        _digest(raw),
+      ]);
+      r.state['count'] = turn;
+      r.state.remove('reason');
+      r.state['ranges'] = frame['ranges'];
+      r.state['folds'][r.next] = frame['ranges'];
+      r.state['pending'] = <String, dynamic>{
+        'request': id,
+        'run': r.next,
+        'status': 'prepared',
+      };
+      _save(b, 'prepare', id, claim: retry != null);
+      _boundary?.call('prepare/before');
+    });
+    _boundary?.call('prepare/after');
+    _transaction(() {
+      _validBranch(b);
+      _timeout(b);
+      final a = _call(ref, id)
+        ..['status'] = 'unknown'
+        ..['sent'] = true;
+      _updateCall(b, a);
+      r.pending!['status'] = 'unknown';
+      _save(b, 'sent', id);
+      _boundary?.call('sent/before');
+    });
+    _boundary?.call('sent/after');
+  }
+
+  // The actual callback occurs outside any transaction. Once its decision
+  // asks for a read, persist that intent before entering the local tool.
+  Future<Json> _execute(
+    _Branch b,
+    String id,
+    String fp,
+    List<String> hidden, {
+    required String? retry,
+    required bool local,
+  }) async {
+    final r = b.progress, c = b.context, ref = b.ref, run = r.next;
+    final child = run != 'lead';
+    final Json? job = r.jobs[run];
+    final int n = c['basis']['number'], until = job?['spec']['until'] ?? n;
+    final all = _windowMaterials(ref.work, c, hidden);
+    if (until < n) hidden = _concealed(ref.work, until);
+    final grants = _projectGrants(r, run, all);
+    final room = ReadingRoom(
+      ref.work,
+      until,
+      grants,
+      observer: child ? null : c['observer'],
+      adopted: grants.map((g) => g.document).whereType<DocumentReference>(),
+    );
+    final tools = _actionsFor(c, job);
+    final selection = _selection(ref.work, _json(c['selection']));
+    final task = _headerFor(c, job, selection, room, tools);
+    final String original = local ? r.pending!['request'] : id;
+    Json? measurement;
+    late Json decision;
+    late Json outcome;
+    try {
+      if (local) {
+        decision = r.pending!['decision'];
+      } else {
+        final history = [
+          for (final Json entry in r.history(run))
+            _hydrate(
+              Map<String, dynamic>.of(entry)..remove('turn'),
+              grants,
+              ref.work,
+            ),
+        ];
+        final view = <String, dynamic>{
+          ...task,
+          'history': history,
+          'progress': _progress(r, run, room),
+        };
+        final window = (_authorWindows[ref.session] ??= {}).putIfAbsent(
+          run,
+          () => _newWindow(b, run, grants, task),
+        );
+        decision = await window.decide(
+          view,
+          attempt: r.count + 1,
+          receipts: r.refs,
+          actor: (inner) async {
+            final frame = window.lastFrame;
+            _prepare(b, id, fp, retry, task, view, frame);
+            _validBranch(b);
+            if (auditFrame != null) {
+              final wire = ContextWire.build(
+                inner,
+                Breakpoints.spaced,
+                child: child,
+              );
+              _requireEvent(
+                sha256.convert(wire.bytes).toString() == frame['wire'],
+              );
+              auditFrame!(_copyRecord(wire.generation));
+            }
+            final ms = _timeout(b);
+            final raw = await _fixture(
+              inner,
+            ).timeout(Duration(milliseconds: ms));
+            final size = jsonEncode(raw).length;
+            measurement = {
+              'output': size,
+              'usage': _usage(),
+              'ended': _stamp(),
+            };
+            _validBranch(b);
+            _timeout(b);
+            if (size > 2048) throw const Denied('outputLimit');
+            return raw;
+          },
+        );
+        _validBranch(b);
+        _checkHandoff(b, run, decision);
+        if (decision['kind'] == 'tool' && decision['name'] != 'skill') {
+          _transaction(() {
+            _validBranch(b);
+            _timeout(b);
+            final a = _call(ref, id)
+              ..addAll(measurement!)
+              ..['status'] = 'local';
+            _updateCall(b, a);
+            r.pending!
+              ..['status'] = 'local'
+              ..['decision'] = decision;
+            _save(b, 'selected', id);
+            _boundary?.call('selected/before');
+            _boundary?.call('result/check');
+            _timeout(b);
+          });
+          _boundary?.call('selected/after');
+        }
+      }
+      outcome = _settlement(b, run, decision, room, tools, selection, hidden);
+    } on ConfirmedCallFailure {
+      _authorWindows.remove(ref.session);
+      return _commitStep(
+        b,
+        id,
+        fp,
+        original,
+        {'reason': 'confirmedFailure'},
+        {'usage': _usage(), 'ended': _stamp()},
+        status: 'failed',
+      );
+    } on Object catch (e) {
+      if (!_closed && measurement != null) {
+        final pause = e is Denied && e.reason == 'noProgress';
+        if (e == _expired ||
+            e == _invalidDraft ||
+            e == _busy ||
+            e is Denied && e.reason == 'staleProjection') {
+          _late(b, original, measurement!);
+        } else {
+          final result = _commitStep(
+            b,
+            id,
+            fp,
+            original,
+            {'reason': pause ? 'noProgress' : 'invalid'},
+            measurement,
+            status: pause ? 'pause' : 'invalid',
+          );
+          if (pause) return result;
+        }
+      }
+      rethrow;
+    }
+    return _commitStep(b, id, fp, original, outcome, measurement);
+  }
+
+  void _late(_Branch b, String id, Json measurement) {
+    if (_closed) return;
+    _transaction(() {
+      final call = _call(b.ref, id);
+      if (call['status'] == 'unknown' && call['ended'] == null) {
+        call.addAll(measurement);
+        _updateCall(b, call);
+      }
+    });
+  }
+
+  Json _commitStep(
+    _Branch b,
+    String id,
+    String fp,
+    String original,
+    Json outcome,
+    Json? measurement, {
+    String status = 'settle',
+  }) {
+    final r = b.progress, run = r.next;
+    final operation = outcome['decision']?['kind'] == 'report'
+        ? 'received'
+        : status;
+    final returned = r.pending?['status'] == 'unknown' && measurement != null;
+    late final Json result;
+    try {
+      result = _transaction(() {
+        _validBranch(b);
+        if (!b.owned || r.pending?['request'] != original) throw _busy;
+        if (id != original) _reserveId(id, fp);
+        final a = _call(b.ref, original)
+          ..addAll(measurement ?? {})
+          ..['status'] = status;
+        _updateCall(b, a);
+        if (status == 'settle') {
+          _observe(b, run, outcome);
+          r.collected(run, outcome);
+        } else {
+          r.state.remove('pending');
+          r.state['phase'] = switch (status) {
+            'pause' => 'paused',
+            'failed' => 'ready',
+            _ => 'failed',
+          };
+          r.state['reason'] = outcome['reason'];
+        }
+        _save(b, operation, id, complete: true);
+        if (id != original) _finishStep(b, original, outcome);
+        final receipt = _finishStep(b, id, outcome);
+        _boundary?.call('$operation/before');
+        // Local tool work can resume days later. Only an outstanding model
+        // response carries a single-call deadline into this transaction.
+        if (returned) {
+          _boundary?.call('result/check');
+          _timeout(b);
+        }
+        return receipt;
+      });
+    } on LibraryFailure catch (e) {
+      if (e == _expired && measurement != null) _late(b, original, measurement);
+      rethrow;
+    }
+    _boundary?.call('$operation/after');
+    return result;
+  }
+}

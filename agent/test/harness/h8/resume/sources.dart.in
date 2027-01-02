@@ -1,0 +1,322 @@
+part of 'cases.dart';
+
+Future<void> _memory(Lab s) async {
+  setBody(s.sql, 98, '渡口已有人送信。');
+  s.model.run = (c) => switch (c.number) {
+    98 => [event('渡口已有人送信。', subject: '渡口', property: '送信', value: '信件已送出')],
+    99 => [event(adjacent, subject: '天气', property: '变化', value: '雨天')],
+    100 => [event(quote, subject: '陈默', property: '来源', value: '船夫提过')],
+    _ => [],
+  };
+  await s.act('rebuildMemory');
+}
+
+Future<String> _issue(Lab s, int n) async {
+  final events = s.db.impacts(book)['events'];
+  await s.act('addCondition', {
+    'target': events.firstWhere((e) => e['number'] == n)['anchor'],
+    'source': events.firstWhere((e) => e['number'] == 98)['fact'],
+    'type': 'cause',
+    'mode': 'absent',
+  });
+  final issue = s.db.impacts(book)['reviews'].single;
+  require(issue['number'] == n, 'wrong issue');
+  return issue['id'];
+}
+
+Future<void> _resolve(Lab s, String issue) =>
+    s.act('resolveImpact', {'id': issue, 'reason': '作者保留不可靠叙述，后文需保持质疑。'});
+
+Json _snapshot(Lab s, [String id = 'g']) => jsonDecode(
+  s.sql.select('SELECT body FROM task_progress WHERE session=?', [
+    id,
+  ]).single['body'],
+);
+Future<void> _read(Lab s, int chapter, [String id = 'g']) =>
+    s.step(id, actor: (v) async => read(v, chapter));
+Future<void> _draft(Lab s, [String id = 'g']) =>
+    s.step(id, actor: (v) async => submitDraft(v));
+
+Future<Json> _scans() async {
+  final rows = <Json>[];
+  for (final kind in ['hit', 'miss', 'unvisited']) {
+    for (final stage in ['draft', 'register', 'accept']) {
+      rows.add(
+        await sample((s) async {
+          await s.begin();
+          if (kind == 'unvisited') {
+            await _read(s, 100);
+          } else {
+            await s.search('g', '陈默');
+          }
+          final n = kind == 'hit' ? 100 : 99;
+          final List seen = (_snapshot(s)['reads'] as Json).values
+              .where((e) => e['pin']['chapter'] == n)
+              .toList();
+          require(
+            kind == 'unvisited'
+                ? seen.isEmpty
+                : seen.single['hit'] == (kind == 'hit'),
+            'scan coverage',
+          );
+          require(s.status('g')['refs'].length == 1, 'miss minted ref');
+          if (stage != 'draft') await _draft(s);
+          final registered = stage == 'accept' ? await s.register('g') : null;
+          dispute(s.sql, n);
+          s.restart();
+          final revision = s.db.revision;
+          Future<Json> advance() async {
+            if (stage == 'draft') {
+              await s.resume();
+              await _draft(s);
+            }
+            final p = registered ?? await s.register('g');
+            return s.decide(p['proposal'], accept: true);
+          }
+
+          if (kind == 'unvisited') {
+            await advance();
+            require(s.db.revision > revision, 'legitimate control');
+          } else {
+            await denied('draft_conflict', advance);
+            require(
+              s.db.revision == revision && s.status('g')['changed'].contains(n),
+              'unsafe write',
+            );
+          }
+          return {
+            'kind': kind,
+            'stage': stage,
+            'read': seen.isNotEmpty,
+            'accepted': s.db.revision > revision,
+          };
+        }),
+      );
+    }
+  }
+  return {'rows': rows};
+}
+
+Future<Json> _lifecycle() async {
+  final rows = <Json>[];
+  for (final n in [100, 99]) {
+    for (final search in [true, false]) {
+      for (final observe in [true, false]) {
+        rows.add(
+          await sample((s) async {
+            await _memory(s);
+            await s.begin();
+            if (search) {
+              await s.search('g', '陈默');
+            } else {
+              await _read(s, 100);
+            }
+            await _draft(s);
+            final p = await s.register('g');
+            require(s.draft('g')['valid'], 'invalid initial');
+            final touched = search || n == 100;
+            final issue = await _issue(s, n);
+            if (observe) {
+              s.restart();
+              require(s.draft('g')['valid'] != touched, 'open dispute');
+              if (touched) {
+                await denied(
+                  'draft_conflict',
+                  () => s.decide(p['proposal'], accept: true),
+                );
+              }
+            }
+            await _resolve(s, issue);
+            s.restart();
+            final before = s.db.revision;
+            final valid = s.draft('g')['valid'];
+            require(valid != touched, 'automatic revival');
+            if (touched) {
+              await denied(
+                'draft_conflict',
+                () => s.decide(p['proposal'], accept: true),
+              );
+              require(s.db.revision == before, 'old proposal executed');
+            } else {
+              await s.decide(p['proposal'], accept: true);
+              require(
+                s.db.revision == before + 1,
+                'unread dispute affected draft',
+              );
+            }
+            return {
+              'chapter': n,
+              'search': search,
+              'observed': observe,
+              'valid': valid,
+              'accepted': s.db.revision > before,
+            };
+          }),
+        );
+      }
+    }
+  }
+  return {'rows': rows};
+}
+
+Future<Json> _fresh(Lab s) async {
+  await _memory(s);
+  await s.begin();
+  await _read(s, 100);
+  await _draft(s);
+  final p = await s.register('g');
+  await s.control(
+    'g',
+    'add',
+    id: 'sibling',
+    fields: {'session': 'g', 'text': '独立检查。'},
+  );
+  await _read(s, 99, 'sibling');
+  await _draft(s, 'sibling');
+  await _resolve(s, await _issue(s, 100));
+  s.restart();
+  require(
+    !s.draft('g')['valid'] && s.draft('sibling')['valid'],
+    'affected draft isolation',
+  );
+  await denied('draft_conflict', () => s.decide(p['proposal'], accept: true));
+  await s.control('g', 'reselect');
+  await s.control(
+    'g',
+    'add',
+    id: 'fresh',
+    fields: {'session': 'g', 'text': '重新查证。'},
+  );
+  await _read(s, 100, 'fresh');
+  await _draft(s, 'fresh');
+  final replacement = await s.register('fresh');
+  require(
+    replacement['proposal'] != p['proposal'] && !s.draft('g')['valid'],
+    'unchanged authority',
+  );
+  await s.decide(replacement['proposal'], accept: true);
+  return {
+    'old': 'blocked',
+    'sibling': 'valid',
+    'new': 'accepted',
+    'selectionRound': s.goal('g')['round'],
+  };
+}
+
+Future<Json> _fold() async {
+  final folded = await sample((s) async {
+    await _long(s, withMiss: true);
+    final hidden = s.status('g')['ranges'];
+    final p = await s.register('g');
+    final reads = (_snapshot(s)['reads'] as Json).values;
+    require(
+      reads.any((e) => e['pin']['chapter'] == 99 && !e['hit']),
+      'lost read',
+    );
+    dispute(s.sql, 99);
+    s.restart();
+    await denied('draft_conflict', () => s.decide(p['proposal'], accept: true));
+    return hidden;
+  });
+  final restored = await sample((s) async {
+    await s.begin();
+    await _read(s, 100);
+    await _draft(s);
+    final p = await s.register('g');
+    await s.act('saveChapter', {'chapterId': 'c100', 'body': '后来才听说。'});
+    await s.act('restoreVersion', {'chapterId': 'c100', 'versionId': 'v100'});
+    s.restart();
+    require(!s.draft('g')['valid'], 'same text revival');
+    return await denied(
+      'draft_conflict',
+      () => s.decide(p['proposal'], accept: true),
+    );
+  });
+  return {'ranges': folded, 'restore': restored};
+}
+
+Future<Json> _knowledge() async {
+  final memory = await sample((s) async {
+    await _memory(s);
+    await s.begin(grants: [...rights, 'memory']);
+    await s.search('g', '雨声', memory: true);
+    final hit = (_snapshot(s)['reads'] as Json).values.firstWhere(
+      (e) => e['pin']['chapter'] == 99,
+    );
+    require(
+      hit['pin']['source'] == 'memory' &&
+          !hit['hit'] &&
+          s.status('g')['refs'].isEmpty,
+      'memory miss',
+    );
+    await _read(s, 100);
+    await _draft(s);
+    final p = await s.register('g');
+    await _resolve(s, await _issue(s, 99));
+    s.restart();
+    return await denied(
+      'draft_conflict',
+      () => s.decide(p['proposal'], accept: true),
+    );
+  });
+  final history = await sample((s) async {
+    await s.start('g');
+    await _read(s, 2);
+    await s.reopen();
+    dispute(s.sql, 2);
+    return await denied('draft_conflict', () => _draft(s));
+  });
+  final truncated = await sample((s) async {
+    setBody(s.sql, 99, '雾' * 4096);
+    await s.begin();
+    await s.search('g', '陈默');
+    final o = _snapshot(s)['history']['lead'].first['observation'];
+    require(
+      o['truncated'] == true && o['scanned'].length == 1,
+      'unvisited tail',
+    );
+    dispute(s.sql, 99);
+    await _draft(s);
+    return s.draft('g')['valid'];
+  });
+  return {'memory': memory, 'history': history, 'truncated': truncated};
+}
+
+Future<Json> _reports() async {
+  final rows = <String>[];
+  for (final consume in [false, true]) {
+    rows.add(
+      await sample((s) async {
+        await s.begin();
+        await _read(s, 100);
+        await s.step(
+          'g',
+          actor: (v) async => spawn(refs: [visible(v).single['ref']]),
+        );
+        await _read(s, 100);
+        await s.step(
+          'g',
+          actor: (v) async => {
+            ...report,
+            'refs': [visible(v).single['ref']],
+          },
+        );
+        if (consume) await s.sendAction(take(1));
+        final reads = (_snapshot(s)['reads'] as Json).values;
+        require(
+          reads.map((e) => e['run']).toSet().length == 2,
+          'reader source ownership',
+        );
+        require(!jsonEncode(s.wires).contains('"serial"'), 'private receipt');
+        dispute(s.sql, 100);
+        s.restart();
+        require(
+          s.status('g')['reports']['r1']['text'] == report['text'],
+          'lost historical report',
+        );
+        return await denied('draft_conflict', () => s.resume());
+      }),
+    );
+  }
+  return {'received': rows.first, 'consumed': rows.last};
+}

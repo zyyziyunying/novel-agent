@@ -1,0 +1,7 @@
+{"id":"clients","during":"running","other":"checkpoint_busy","after":"answered","calls":1}
+{"id":"deadline","phase":"unknown","fee":8,"revoked":true}
+{"id":"failed","failed":"confirmedFailure","attempts":3,"after":"answered"}
+{"id":"late","attempts":2,"phase":"answered","old":"archived"}
+{"id":"targets","drafts":0,"changed":[100]}
+{"id":"roundTrip","old":"draft_conflict","independent":"answered"}
+{"id":"missing","missing":"gap","damaged":"blocked","other":"answered"}

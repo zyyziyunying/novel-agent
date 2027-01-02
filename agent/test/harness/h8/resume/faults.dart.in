@@ -1,0 +1,281 @@
+part of 'cases.dart';
+
+// A worker opens the same synthetic site only after the original has closed.
+// Flush proof at the selected transaction edge before a real process kill.
+Future<void> _faultWorker(List<String> args) async {
+  final site = AuthorSite.fromTicket(args[1]), op = args[2], edge = args[3];
+  final Json fields = jsonDecode(args[4]);
+  var armed = false, calls = 0;
+  final hook = switch (op) {
+    'register' || 'accept' || 'reject' => 'transaction',
+    'stop' => 'control/stop',
+    'read' || 'draft' => 'settle',
+    _ => op,
+  };
+  final db = site.open(
+    fixture: (v) async {
+      calls++;
+      return switch (op) {
+        'selected' || 'read' => read(v, 100),
+        'draft' => submitDraft(v),
+        'received' => report,
+        _ => answer,
+      };
+    },
+    boundary: (name) {
+      if (!armed || name != '$hook/$edge') return;
+      File('cut-${site.token}').writeAsStringSync(
+        jsonEncode({'op': op, 'edge': edge, 'callbacks': calls}),
+        flush: true,
+      );
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('SIGKILL failed');
+    },
+  );
+  String token() => db.checkpointStatus(mainRef)['token'];
+  if (['register', 'cancelChild', 'stop'].contains(op)) {
+    armed = true;
+    await db.author(AuthorRequest.fromJson(fields));
+  } else if (['accept', 'reject'].contains(op)) {
+    armed = true;
+    db.authorDecision(
+      LibraryCommand(
+        requestId: 'decision',
+        expectedRevision: fields['revision'],
+        target: CommandTarget.work(book),
+        operation: op == 'accept' ? 'acceptProposal' : 'rejectProposal',
+        payload: {'proposalId': fields['proposal']},
+      ),
+    );
+  } else {
+    armed = op == 'resume';
+    await db.restoreCheckpoint(mainRef, token: token(), request: 'claim');
+    armed = true;
+    await db.stepCheckpoint(
+      mainRef,
+      token: token(),
+      request: 'call',
+      reply: op == 'reply' ? '只保留听说。' : null,
+    );
+  }
+  throw StateError('worker missed $hook/$edge');
+}
+
+Future<Json> _kill(Lab s, String op, String edge, Json fields) async {
+  final ticket = s.site.ticket;
+  s.db.close();
+  final process = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    'fault',
+    ticket,
+    op,
+    edge,
+    jsonEncode(fields),
+  ]);
+  final err = process.stderr.transform(utf8.decoder).join(),
+      out = process.stdout.transform(utf8.decoder).join();
+  final code = await process.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      process.kill(ProcessSignal.sigkill);
+      throw TimeoutException('hung $op');
+    },
+  );
+  final log = await err;
+  require(
+    code == -9 && log.isEmpty && (await out).isEmpty,
+    '$op $edge $code $log',
+  );
+  final Json mark = jsonDecode(File('cut-${s.site.token}').readAsStringSync());
+  require(mark['op'] == op && mark['edge'] == edge, 'wrong worker');
+  final before = s.views.length;
+  s.open();
+  require(
+    s.views.length == before && s.automatic == 0,
+    'automatic call after kill',
+  );
+  return {...mark, 'exit': code};
+}
+
+Future<Json> _faults(String group) async {
+  final author = group == 'authorCuts';
+  final rows = <Json>[];
+  for (final op
+      in author
+          ? ['register', 'accept', 'reject']
+          : [
+              'resume',
+              'prepare',
+              'sent',
+              'selected',
+              'read',
+              'received',
+              'reply',
+              'cancelChild',
+              'stop',
+              'draft',
+            ]) {
+    for (final edge in ['before', 'after']) {
+      rows.add(
+        await sample((s) async {
+          if (author) await _memory(s);
+          await s.begin();
+          final committed = edge == 'after';
+          if (op == 'reply') await s.sendAction(question);
+          if (['received', 'cancelChild'].contains(op)) {
+            await s.sendAction(spawn());
+          }
+          if (author || op == 'draft') await _read(s, 100);
+          if (author) await _draft(s);
+          final q = switch (op) {
+            'register' => s.registration('g'),
+            'cancelChild' => s.request('g', 'cancelChild', {
+              'session': 'g',
+              'run': 'r1',
+            }),
+            'stop' => s.request('g', 'stop', {}),
+            _ => null,
+          };
+          final p = author && op != 'register' ? await s.register('g') : null;
+          final decision = p == null
+              ? null
+              : s.decision(
+                  p['proposal'],
+                  accept: op == 'accept',
+                  id: 'decision',
+                );
+          final rev = s.db.revision;
+          final mark = await _kill(
+            s,
+            op,
+            edge,
+            q?.data ?? {'revision': rev, 'proposal': ?p?['proposal']},
+          );
+          if (author) {
+            final already = s.db.authorResult(book, q?.id ?? 'decision');
+            require(
+              (already != null) == committed &&
+                  s.db.revision == rev + (committed ? 1 : 0),
+              'half author operation',
+            );
+            for (var i = 0; i < 2; i++) {
+              if (q != null) {
+                await s.send(q);
+              } else {
+                final response = await s.submit(decision!);
+                require(
+                  response['reused'] == (i == 1 || committed),
+                  'reapplied',
+                );
+              }
+            }
+            final body = (await s.db.load()).work(book).chapters.last.body;
+            final edits = s.sql
+                .select(
+                  "SELECT count(*) AS n FROM versions WHERE work='ferry' AND chapter='c101'",
+                )
+                .single['n'];
+            final accepted = op == 'accept';
+            require(
+              s.db.revision == rev + 1 &&
+                  edits == (accepted ? 2 : 1) &&
+                  (body != plan['original']) == accepted &&
+                  s.db.covered(book) == (accepted ? 100 : 101),
+              'author transaction $op $edge $edits',
+            );
+            return {
+              ...mark,
+              'priorReceipt': already != null,
+              'commits': s.db.revision - rev,
+              'versions': edits,
+              'coverage': s.db.covered(book),
+            };
+          }
+          final st = s.status('g');
+          final expectedCalls =
+              ['selected', 'read', 'received', 'draft'].contains(op) ? 1 : 0;
+          require(
+            mark['callbacks'] == expectedCalls && !st['owner'],
+            'bad dispatch $op',
+          );
+          final expected = switch (op) {
+            'prepare' => committed ? 'prepared' : 'ready',
+            'sent' => committed ? 'unknown' : 'prepared',
+            'selected' => committed ? 'local' : 'unknown',
+            'read' => committed ? 'ready' : 'local',
+            'received' => committed ? 'ready' : 'unknown',
+            'reply' => committed ? 'ready' : 'waiting',
+            'draft' => committed ? 'done' : 'unknown',
+            _ => 'ready',
+          };
+          require(
+            st['phase'] == expected,
+            '$op $edge ${st['phase']} vs $expected',
+          );
+          final before = s.views.length;
+          if (expected == 'unknown') {
+            await denied('unknown', () => s.resume());
+            require(
+              s.db.lookupAttempt(mainRef, 'call')['warning'] != null,
+              'missing retry warning',
+            );
+          } else if (op == 'stop' && committed) {
+            await denied('draft_conflict', () => s.resume());
+          } else if (expected != 'done') {
+            await s.resume();
+            if (expected == 'prepared') {
+              require(
+                s.status('g')['calls'].last['status'] == 'unsent',
+                'wrong unsent',
+              );
+            }
+            if (expected == 'local') {
+              await s.db.stepCheckpoint(
+                mainRef,
+                token: s.status('g')['token'],
+                request: s.next(),
+              );
+              require(
+                s.status('g')['refs'].length == 1,
+                'failed to resume read',
+              );
+            }
+          }
+          if (op == 'received') {
+            require(
+              (st['jobs']['r1'] == 'received') == committed,
+              'missing report',
+            );
+          }
+          if (op == 'cancelChild') {
+            require(
+              (st['jobs']['r1'] == 'cancelled') == committed,
+              'half cancel',
+            );
+          }
+          if (op == 'reply') {
+            require(
+              (st['dialog'].last['author'] != null) == committed,
+              'lost reply',
+            );
+          }
+          if (op == 'draft') {
+            require(
+              (s.goal('g')['drafts'].length == 1) == committed,
+              'half draft',
+            );
+          }
+          require(s.views.length == before, 'repeated model request');
+          return {
+            ...mark,
+            'phase': expected,
+            'automatic': s.automatic,
+            'resumedCalls': s.views.length - before,
+          };
+        }),
+      );
+    }
+  }
+  return {'rows': rows};
+}

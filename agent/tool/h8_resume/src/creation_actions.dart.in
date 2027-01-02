@@ -1,0 +1,219 @@
+part of 'sqlite_library.dart';
+
+// This routing instruction is part of the same decision, never a separate
+// dispatch. A child only controls its own next tool; report returns to lead.
+String _route(String run, Json d, Json observation) {
+  if (run != 'lead') return run;
+  final spawn = d['kind'] == 'delegate' && d['name'] == 'spawn';
+  final String key = d['next'] ?? (spawn ? 'new' : 'lead');
+  if (key == 'new' && spawn) return observation['run'];
+  return key;
+}
+
+extension _Autonomy on SqliteLibrary {
+  // Only the host renders the two fields shown to a scoped reader. An
+  // unrestricted rationale stays on the lead side in 'purpose'. A literal
+  // excerpt must be the complete text of a grant chosen for this handoff.
+  String _question(Json args, _Progress r) {
+    const prefix = '请核验这处，参考：';
+    final String requested = args['question'];
+    if (requested.startsWith(prefix)) {
+      final quote = requested.substring(prefix.length);
+      if (!(args['refs'] as List).any(
+        (id) => r.refs[id]?['pin']?['digest'] == digest(quote),
+      )) {
+        throw const Denied('privateMaterial');
+      }
+      return '核对这句';
+    }
+    return switch (requested) {
+      '依据' || '核对这句' => '核对这句',
+      '反证' => '反证',
+      '知情' => '知情',
+      _ => throw const Denied('privateMaterial'),
+    };
+  }
+
+  String _readerGoal(String intent) => switch (intent) {
+    '核对这句' => '只据所指原句，哪些事实有依据，哪些仍有疑问？',
+    '反证' => '只据所指原句，哪些地方互相矛盾？',
+    '知情' => '只据所指原句，人物如何得知信息？',
+    _ => throw const Denied('privateMaterial'),
+  };
+
+  String get _catalogHash =>
+      digest([for (final m in _methods) m.describe(Tool.values.toSet())]);
+
+  Iterable<Method> _allowedMethods(Json? job) {
+    if (job == null) return _methods;
+    if (job['spec']['mode'] != 'scoped') return const [];
+    // Pin the whole reviewed description. A matching body does not authorize
+    // a replacement example, use case, tool suggestion or visibility flag.
+    final reviewed = methods.singleWhere(
+      (m) => m.id == '伏笔回收' && m.version == '1',
+    );
+    final allowed = digest(reviewed.describe(Tool.values.toSet()));
+    return _methods.where(
+      (m) => digest(m.describe(Tool.values.toSet())) == allowed,
+    );
+  }
+
+  Json _method(
+    _Branch b,
+    String run,
+    Json pin,
+    List<String> hidden, {
+    bool author = false,
+  }) {
+    Tool.skill.validate(pin);
+    final r = b.progress;
+    final m = _allowedMethods(
+      r.jobs[run],
+    ).where((m) => digest(m.pin) == digest(pin)).firstOrNull;
+    if (m == null) throw const Denied('methodUnavailable');
+    if ((r.state['loaded'] as List).any(
+      (a) => a['run'] == run && a['id'] == m.id,
+    )) {
+      throw const Denied('noProgress');
+    }
+    final body = m.read();
+    if (body == null ||
+        body.isEmpty ||
+        body.length > 4096 ||
+        digest(body) != m.checksum ||
+        _blocked(hidden, [pin, body])) {
+      throw const Denied('methodUnavailable');
+    }
+    return {
+      'method': {...m.pin, 'text': body},
+      if (author) 'origin': 'author',
+    };
+  }
+
+  bool _sameReports(_Progress r, Json proof) {
+    final Json result = r.state['result'];
+    final expected = [
+      for (final id in r.state['consumed'])
+        {
+          'run': id,
+          'text': r.jobs[id]['report']['text'],
+          'claim': r.jobs[id]['report'],
+          'transfer': r.jobs[id]['spec']['refs'],
+          'sources': _pinsFor(r, run: id),
+          'use': (result['uses'] as List).singleWhere((u) => u['run'] == id),
+        },
+    ];
+    return digest(expected) == digest(proof['reports']) &&
+        digest([for (final id in result['refs']) r.refs[id]['pin']]) ==
+            digest(proof['cited']);
+  }
+
+  // Re-derive the exact same grant for a new turn and when continuing.
+  // A scoped child can neither widen the range nor reuse the lead's ref ID.
+  List<Passage> _projectGrants(_Progress r, String run, List<Passage> all) {
+    if (run == 'lead') return all;
+    final Json spec = r.jobs[run]['spec'];
+    if (spec['mode'] == 'fresh') return [];
+    final selected = <Passage>[];
+    for (final id in spec['refs']) {
+      final record = r.refs[id];
+      if (record?['run'] != 'lead') throw _invalidDraft;
+      final pin = record['pin'];
+      final g = all
+          .where(
+            (p) =>
+                p.transferable &&
+                p.source == Source.prose &&
+                p.chapter <= spec['until'] &&
+                p.pin.entries.every((e) => pin[e.key] == e.value),
+          )
+          .firstOrNull;
+      if (g == null || g.current?.call() == false) throw _invalidDraft;
+      if (!selected.contains(g)) selected.add(g);
+    }
+    if (selected.isEmpty) throw _invalidDraft;
+    return selected;
+  }
+
+  Set<Tool> _actionsFor(Json c, Json? job) {
+    final tools = <Tool>{
+      if (job == null) ..._windowTools(c),
+      if (job?['spec']?['mode'] == 'scoped') Tool.read,
+      if (_allowedMethods(job).isNotEmpty) Tool.skill,
+    };
+    return c['checkpoint']['reverse'] == true
+        ? tools.toList().reversed.toSet()
+        : tools;
+  }
+
+  Json _headerFor(
+    Json c,
+    Json? job,
+    Selection selection,
+    ReadingRoom room,
+    Set<Tool> tools,
+  ) {
+    final List rights = c['grants'];
+    final scoped = job?['spec']?['mode'] == 'scoped';
+    final child = job != null;
+    final canShare =
+        rights.contains('share') &&
+        rights.contains('read') &&
+        (c['history'] == null ||
+            c['history']['share'] == true && c['history']['kind'] == 'prose');
+    return {
+      'goal': !child
+          ? c['instruction']
+          : scoped
+          ? _readerGoal(job['intent'])
+          : '独立阅读选段，报告直观感受。',
+      if (scoped) 'stop': '列出依据和缺口后停止。',
+      'canEdit': !child && rights.contains('edit'),
+      if (!child && rights.contains('delegate'))
+        'collaboration': {
+          'modes': ['fresh', if (canShare) 'scoped'],
+          'operations': ['spawn', 'wait', 'cancel'],
+        },
+      if (!child) 'target': c['target'],
+      if (!child) 'permission': c['permission'],
+      'policy': 'creation-s1',
+      if (room.until == c['basis']['number'])
+        'selection': child
+            ? {'text': selection.visible['text']}
+            : selection.visible,
+      'until': room.until,
+      if (!child) 'observer': ?c['observer'],
+      'tools': [for (final t in tools) t.description],
+      if (tools.contains(Tool.read)) 'catalog': room.catalog,
+      if (tools.contains(Tool.skill))
+        'methods': [
+          for (final m in _allowedMethods(job))
+            {...m.describe(tools), if (scoped) 'view': 'scoped'},
+        ],
+    };
+  }
+
+  // Routing and outstanding reports are independent of cost.
+  void _checkHandoff(_Branch b, String run, Json d) {
+    final r = b.progress;
+    final kind = d['kind'];
+    final child = run != 'lead';
+    final ready = r.jobs.values.where((j) => j['state'] == 'ready').length;
+    final inbox = r.jobs.values.where((j) => j['state'] == 'received').length;
+    final spawn = kind == 'delegate' && d['name'] == 'spawn';
+    final complete = kind == 'delegate' && !spawn;
+    if (spawn && ready >= 4) throw const Denied('concurrencyLimit');
+    final next = d['next'] ?? 'lead';
+    if (d.containsKey('next') &&
+        (child ||
+            next != 'lead' &&
+                !(spawn && d['next'] == 'new') &&
+                (r.jobs[next]?['state'] != 'ready' ||
+                    complete && next == d['args']['run']))) {
+      throw const Denied('route');
+    }
+    if ((kind == 'answer' || kind == 'replace') && ready + inbox > 0) {
+      throw const Denied('outstanding');
+    }
+  }
+}
