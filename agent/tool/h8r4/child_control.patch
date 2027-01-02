@@ -1,0 +1,19 @@
+--- a/child_control.dart
++++ b/child_control.dart
+@@ -250,5 +250,6 @@
+   // A different command can retire the child before an interrupted
+   // cancellation is retried. Never leave that old claim live indefinitely.
+-  void _closeUnusedCancellations(_Branch b, {bool retired = false}) {
++  bool _closeUnusedCancellations(_Branch b, {bool retired = false}) {
++    var changed = false;
+     final r = b.replay;
+     for (final row in _db.select(
+@@ -272,5 +273,7 @@
+       );
+       _transferCancellation(q, row['receipt'], executed: false);
+-    }
++      changed = true;
++    }
++    return changed;
+   }
+

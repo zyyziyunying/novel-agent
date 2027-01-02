@@ -1,0 +1,380 @@
+// E tests combine independent controls. X cuts run only on the R4 overlay.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+part 'cross_review.dart';
+
+const _answer = '只写听说。';
+const _ref = CheckpointRef(book, 'g', 'g');
+
+AuthorRequest _cancel(String id) => AuthorRequest.fromJson({
+  'work': book,
+  'root': 'g',
+  'control': 1,
+  'session': 'g',
+  'revision': 0,
+  'id': id,
+  'op': id == 'close' ? 'cancel' : 'cancelChild',
+  if (id != 'close') 'run': 'r1',
+});
+
+Future<Json> _attempt(Future<Json> Function() fn) async {
+  try {
+    final v = await fn();
+    return {
+      for (final k in [
+        'op',
+        'phase',
+        'request',
+        'historical',
+        'released',
+        'notExecuted',
+        'kind',
+        'cursor',
+      ])
+        if (v.containsKey(k)) k: v[k],
+      'token': v.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  } on Denied catch (e) {
+    return {'error': e.reason};
+  }
+}
+
+Future<void> _worker(List<String> args) async {
+  final [ticket, hook, session, command, arg] = args;
+  late final SqliteLibrary db;
+  db = AuthorSite.fromTicket(ticket).open(
+    boot: () => 'test-boot',
+    ticks: () => command == 'expire' ? 181000 : 1000,
+    windowLimit: 16384,
+    boundary: (p) {
+      if (p != hook) return;
+      File('cut').writeAsStringSync(p, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('missed kill');
+    },
+    fixture: (_) async {
+      if (command == 'unknown') await db.author(_cancel('two'));
+      throw StateError('unexpected invocation');
+    },
+  );
+  final ref = CheckpointRef(book, 'g', session);
+  if (command == 'new') {
+    await db.author(AuthorRequest.fromJson(jsonDecode(arg)));
+  } else if (['close', 'one', 'two'].contains(command)) {
+    await db.author(_cancel(command));
+  } else {
+    final String guard = db.checkpointStatus(ref)['token'];
+    File('guard').writeAsStringSync(guard, flush: true);
+    await db.restoreCheckpoint(ref, token: guard, request: 'claim-$command');
+    if (command == 'reply' || command == 'reserve' || command == 'unknown') {
+      final String token = db.checkpointStatus(ref)['token'];
+      File('step-token').writeAsStringSync(token, flush: true);
+      await db.stepCheckpoint(
+        ref,
+        token: token,
+        request: 'step',
+        run: command == 'unknown' ? 'r1' : 'lead',
+        reply: command == 'reply' ? _answer : null,
+      );
+    }
+  }
+  throw StateError('unreached $hook');
+}
+
+Future<void> _kill(
+  Rehearsal s,
+  List<Json> cuts,
+  String hook,
+  String op, {
+  String session = 'g',
+  Json? input,
+}) async {
+  s.db.close();
+  File('cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    s.site.ticket,
+    hook,
+    session,
+    op,
+    jsonEncode(input),
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final err = child.stderr.transform(utf8.decoder).join();
+  final exit = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException(hook);
+    },
+  );
+  final log = '${await out}${await err}';
+  final hit = File('cut').readAsStringSync();
+  require(
+    exit == -9 && hit == hook && log.isEmpty,
+    '$op $hook $exit $hit $log',
+  );
+  cuts.add({'hook': hit, 'exit': exit});
+  s.open();
+}
+
+Json _snapshot(Rehearsal s, [String key = 'g']) {
+  final t = s.db.checkpointStatus(CheckpointRef(book, 'g', key));
+  final row = s.sql.select('SELECT state,dialog FROM sessions WHERE id=?', [
+    key,
+  ]).single;
+  return {
+    for (final k in [
+      'cursor',
+      'linked',
+      'phase',
+      'attempts',
+      'generation',
+      'blocked',
+      'owner',
+      'totals',
+      'jobs',
+    ])
+      k: t[k],
+    'state': row['state'],
+    'answers': [
+      for (final m in jsonDecode(row['dialog']))
+        if (m['author'] != null) m['author'],
+    ],
+    'events': [
+      for (final e in t['events']) [e['kind'], e['at']],
+    ],
+    'stops': [
+      for (final m in s.sql.select(
+        'SELECT at FROM clock_stops WHERE session=?',
+        [key],
+      ))
+        m['at'],
+    ],
+  };
+}
+
+Future<void> _observe(
+  Rehearsal s,
+  String id,
+  Json item,
+  Json obs,
+  List<Json> cuts,
+) async {
+  final first = item['first'], hook = item['hook'];
+  final reopen = item['reopen'] ?? true;
+  Future<Json> recover([String key = 'g']) => _attempt(() => s.recover(key));
+  Future<Json> replay(String session, {bool reply = false}) => _attempt(
+    () => s.db.stepCheckpoint(
+      s.ref(session),
+      request: 'step',
+      token: File('step-token').readAsStringSync(),
+      reply: reply ? _answer : null,
+    ),
+  );
+  if (item['kind'] == 'correct-reply' ||
+      hook?.startsWith('r4/reply-') == true) {
+    final key = hook == null ? 'fix' : 'g';
+    await s.start('g');
+    if (key == 'fix') {
+      await s.control(
+        'g',
+        'correct',
+        id: key,
+        fields: {'text': s.plan['correction']},
+      );
+      final search = await _attempt(() => s.search(key, '客舟第1号'));
+      obs['search'] = search;
+      if (search.containsKey('error')) {
+        obs['firstFailure'] = _snapshot(s, key);
+        return;
+      }
+    } else {
+      await s.search('g', '陈默');
+    }
+    await s.ask(key);
+    await _kill(s, cuts, 'journal/reply', 'reply', session: key);
+    obs['gap'] = _snapshot(s, key);
+    if (hook == null) {
+      if (first == 'recover') obs['early'] = await recover(key);
+      await s.act('saveChapter', {'chapterId': 'c2', 'body': s.plan['sealed']});
+      s.restart();
+    } else {
+      s.now += 180000;
+      await _kill(s, cuts, hook, 'expire');
+      obs['committed'] = _snapshot(s, key);
+    }
+    obs['restore'] = await recover(key);
+    obs['original'] = await replay(key, reply: true);
+    if (reopen) s.restart();
+    obs['again'] = await replay(key, reply: true);
+    obs['end'] = _snapshot(s, key);
+  } else if (item['kind'] == 'siblings' ||
+      hook == 'r4/closed' ||
+      hook?.startsWith('r4/release') == true) {
+    await s.start('g');
+    await s.control(
+      'g',
+      'add',
+      id: 'b',
+      fields: {'session': 'g', 'text': '先问作者。'},
+    );
+    await s.ask('b');
+    await _kill(s, cuts, 'journal/reserve', 'reserve');
+    obs['gap'] = _snapshot(s);
+    if (first == 'recover') obs['early'] = await recover();
+    if (hook != null) await _kill(s, cuts, hook, 'close');
+    obs['hasCancel'] = s.db.authorResult(book, 'close') != null;
+    if (hook == null) await s.db.author(_cancel('close'));
+    obs['closed'] = _snapshot(s);
+    s.now += 7200000;
+    s.restart();
+    obs['claim'] = await recover('b');
+    obs['prior'] = _snapshot(s);
+    obs['original'] = await replay('g');
+    obs['reply'] = await _attempt(() => s.reply('b'));
+    obs['step'] = await _attempt(() => s.search('b', '陈默'));
+    if (reopen) s.restart();
+    obs['again'] = await replay('g');
+    obs['control'] = await _attempt(() => s.db.author(_cancel('close')));
+    obs['end'] = _snapshot(s);
+    obs['other'] = _snapshot(s, 'b');
+  } else if (item['kind'] == 'two-cancels' ||
+      hook?.startsWith('r4/unused-') == true) {
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    await s.step(
+      'g',
+      schedule: spawn('reader', blind: true)..['args']['until'] = 101,
+    );
+    await _kill(s, cuts, 'intent/after', 'one');
+    if (hook == null) await _kill(s, cuts, 'journal/cancelChild', 'two');
+    obs['gap'] = _snapshot(s);
+    if (first == 'recover') obs['early'] = await recover();
+    s.now += 180000;
+    s.restart();
+    if (hook != null) {
+      await _kill(s, cuts, hook, 'expire');
+      obs['committed'] = s.db.authorResult(book, 'one') != null;
+    }
+    obs['restore'] = await recover();
+    for (final k in ['original', 'again']) {
+      if (k == 'again' && reopen) s.restart();
+      obs[k] = [
+        for (final no in ['one', if (hook == null) 'two'])
+          await _attempt(() => s.db.author(_cancel(no))),
+      ];
+    }
+    obs['pending'] = s.sql
+        .select("SELECT id FROM step_receipts WHERE id IN ('one','two')")
+        .length;
+    obs['end'] = _snapshot(s);
+  } else if (item['kind'] == 'in-flight') {
+    await s.start('g');
+    final entered = Completer<void>(), finish = Completer<void>();
+    final String token = s.status('g')['token'];
+    final result = _attempt(
+      () => s.step(
+        'g',
+        request: 'flight',
+        actor: (_) async {
+          entered.complete();
+          await finish.future;
+          return {'kind': 'ask', 'text': '请核对。'};
+        },
+      ),
+    );
+    await entered.future.timeout(const Duration(seconds: 8));
+    s.now += 17;
+    obs['sent'] = _snapshot(s);
+    if (first == 'cancel') await s.db.author(_cancel('close'));
+    s.now += 55000;
+    finish.complete();
+    obs['returned'] = await result;
+    if (first == 'result') await s.db.author(_cancel('close'));
+    obs['closed'] = _snapshot(s);
+    for (final k in ['original', 'again']) {
+      if (k == 'again' && reopen) s.restart();
+      obs[k] = await _attempt(
+        () => s.db.stepCheckpoint(_ref, request: 'flight', token: token),
+      );
+    }
+    obs['end'] = _snapshot(s);
+  } else if (hook.startsWith('r4/initial-')) {
+    final q = s.startRequest('g', grants: ['edit']);
+    await _kill(s, cuts, hook, 'new', input: q.data);
+    obs['committed'] = s.db.authorResult(book, 'g') != null;
+    obs['rows'] = s.sql.select('SELECT id FROM sessions').length;
+    obs['retry'] = await _attempt(() => s.send(q));
+    obs['initial'] = _snapshot(s);
+    s.restart();
+    obs['claim'] = await recover();
+    obs['ask'] = await _attempt(() => s.ask());
+    obs['end'] = _snapshot(s);
+  } else {
+    await s.start('g');
+    await _kill(s, cuts, hook, 'restore');
+    obs['committed'] = s.db.authorResult(book, 'claim-restore') != null;
+    obs['gap'] = _snapshot(s);
+    final guard = File('guard').readAsStringSync();
+    obs['retry'] = await _attempt(() => s.recover('g', 'claim-restore', guard));
+    obs['retried'] = _snapshot(s);
+    obs['attempt'] = await _attempt(() => s.ask());
+    if (obs['attempt']['error'] != null) {
+      obs['claim'] = await recover();
+      obs['ask'] = await _attempt(() => s.ask());
+    }
+    obs['end'] = _snapshot(s);
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.singleOrNull == 'boundaries') return _boundaries();
+  if (args.singleOrNull == 'single') return _single();
+  if (args.length > 1) return _worker(args);
+  final Json bookPlan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2027-01-02-h8-r4/cross.json').readAsStringSync(),
+  );
+  for (final entry in plan.entries) {
+    if (entry.key.startsWith('X') && args.single == 'before') continue;
+    for (int sample = 1; sample <= 3; sample++) {
+      await isolated(() async {
+        final s = Rehearsal(bookPlan, limit: 16384);
+        try {
+          seed(s, 'R07', 'floor');
+          final cuts = <Json>[], obs = <String, dynamic>{};
+          await _observe(s, entry.key, entry.value, obs, cuts);
+          print(
+            jsonEncode({
+              'id': entry.key,
+              'sample': sample,
+              'cuts': cuts,
+              'obs': obs,
+              'calls': s.calls,
+              'automatic': s.automatic,
+              'revision': s.db.revision,
+            }),
+          );
+        } finally {
+          s.db.close();
+        }
+      });
+    }
+  }
+}

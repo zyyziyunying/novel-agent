@@ -1,0 +1,107 @@
+--- a/replay_window.dart
++++ b/replay_window.dart
+@@ -36,12 +36,42 @@
+   }
+
+-  AuthorWindow _newWindow(_Branch b, String run) => AuthorWindow(
+-    context: b.context,
+-    run: run,
+-    limit: _windowLimit,
+-    current: () => !_closed,
+-    permits: (v) =>
+-        !_blocked(_concealed(b.ref.work, b.context['basis']['number']), v),
+-  );
++  // This window accepts chapter prose and memory facts. Keep plans and
++  // documents out of both the live room and replay until they have their
++  // own citation policy. Do not reinterpret a historical grant as local.
++  List<Passage> _windowMaterials(
++    String work,
++    Json context,
++    List<String> hidden,
++  ) => _materials(work, {
++    ...context,
++    'grants': [
++      for (final k in context['grants'])
++        if (k != 'reference') k,
++    ],
++  }, hidden);
++
++  Set<Tool> _windowTools(Json context) {
++    final List rights = context['grants'];
++    final Json? history = context['history'];
++    if (history != null && !rights.contains(_requiredRight(history))) return {};
++    return {
++      if (rights.contains('read')) ...[Tool.read, Tool.search],
++      if (rights.contains('memory')) Tool.knowledge,
++    };
++  }
++
++  AuthorWindow _newWindow(_Branch b, String run, List<Passage> grants) =>
++      AuthorWindow(
++        context: b.context,
++        local: [
++          if (run == 'lead' && b.context['history'] == null)
++            for (final g in grants) {...g.pin, 'source': g.source.name},
++        ],
++        run: run,
++        limit: _windowLimit,
++        current: () => !_closed,
++        permits: (v) =>
++            !_blocked(_concealed(b.ref.work, b.context['basis']['number']), v),
++      );
+
+   // Rebuild exclusively from the authenticated journal. The callback returns
+@@ -51,5 +81,5 @@
+   ) async {
+     final windows = <String, AuthorWindow>{};
+-    final grants = _materials(
++    final grants = _windowMaterials(
+       b.ref.work,
+       b.context,
+@@ -65,10 +95,5 @@
+       observer: c['observer'],
+     );
+-    final List rights = c['grants'];
+-    final tools = {
+-      if (rights.contains('read')) Tool.read,
+-      if (rights.contains('read') || rights.contains('reference')) Tool.search,
+-      if (rights.contains('memory')) Tool.knowledge,
+-    };
++    final tools = _windowTools(c);
+     final materialized = <String, List<Json>>{};
+     int units = 0;
+@@ -99,5 +124,8 @@
+         case 'settle':
+           final saved = hold!;
+-          final window = windows.putIfAbsent(run, () => _newWindow(b, run));
++          final window = windows.putIfAbsent(
++            run,
++            () => _newWindow(b, run, grants),
++          );
+           final raw = <String, dynamic>{
+             ..._task(b, run, selection, room, run == 'lead' ? tools : <Tool>{}),
+@@ -121,4 +149,5 @@
+             raw,
+             attempt: saved['action'],
++            receipts: r.refs,
+             schedule: scheduled ? decision : null,
+             actor: scheduled ? null : (_) async => decision,
+@@ -154,4 +183,5 @@
+     Json view,
+     Json projection,
++    List<Passage> grants,
+     Json? schedule,
+     String id,
+@@ -162,5 +192,5 @@
+     final window = (_authorWindows[b.ref.session] ??= {}).putIfAbsent(
+       run,
+-      () => _newWindow(b, run),
++      () => _newWindow(b, run, grants),
+     );
+     final attempt = r.attempts.length + 1;
+@@ -206,4 +236,5 @@
+         view,
+         attempt: attempt,
++        receipts: r.refs,
+         schedule: schedule,
+         actor: schedule != null

@@ -1,0 +1,12 @@
+--- a/checkpoint_journal.dart
++++ b/checkpoint_journal.dart
+@@ -110,5 +110,8 @@
+     } else {
+       _requireEvent(
+-        !terminal && (kind == 'late' || e['at'] < state['binding']['until']),
++        !terminal &&
++            (kind == 'late' ||
++                kind == 'release' ||
++                e['at'] < state['binding']['until']),
+       );
+     }

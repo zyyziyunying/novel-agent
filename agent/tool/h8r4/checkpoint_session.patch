@@ -1,0 +1,118 @@
+--- a/checkpoint_session.dart
++++ b/checkpoint_session.dart
+@@ -68,7 +68,8 @@
+         ? null
+         : _json(first['context'])['checkpoint'];
++    final boot = _bootIdentity();
+     final now = _now();
++    if (boot != _bootIdentity()) throw _expired;
+     final int start = prior?['start'] ?? now;
+-    final boot = _bootIdentity();
+     if (prior != null &&
+         (prior['boot'] != boot || now < start || now >= start + _lifeMs)) {
+@@ -124,5 +125,6 @@
+         'instruction': digest(c['instruction']),
+       }, boundary: _boundary);
+-      _advanceClock(w, c['root']);
++      // Establish the floor from the event, before the final grant check.
++      _recordClock(w, c['root'], c['checkpoint']['boot'], r.time);
+       _db.execute('INSERT INTO checkpoint_links VALUES(?,?,?,?,?,?,0)', [
+         w,
+@@ -255,4 +257,10 @@
+       asOf = null;
+     }
++    final int? closedAt = _db
++        .select(
++          'SELECT at FROM clock_stops WHERE work=? AND goal=? AND session=?',
++          b.ref._args,
++        )
++        .firstOrNull?['at'];
+     return {
+       'generation': b.link['generation'],
+@@ -266,5 +274,5 @@
+       'phase': r.hold?['sent'] == true ? 'unknown' : r.phase,
+       'rebuild': r.rebuilt,
+-      'budget': r.budget,
++      'budget': {...r.budget, 'activeMs': _activeThrough(r, closedAt)},
+       'attempts': r.attempts.length,
+       'private': r.state['private'],
+@@ -291,4 +299,14 @@
+       b.journal.close();
+     }
++  }
++
++  // Final sample for the work transaction, independent of the tail event.
++  // A committed settlement never reacquires its single-request deadline.
++  void _publishClock(_Branch b, {bool publish = true}) {
++    // Keep the publication hook at delivery/ownership boundaries only.
++    if (publish) _boundary?.call('publish/check');
++    final t = _verifiedTick(b);
++    if (_timeLeft(b, t) <= 0) throw _expired;
++    _recordClock(b.ref.work, b.ref.goal, b.context['checkpoint']['boot'], t);
+   }
+
+@@ -338,20 +356,15 @@
+     );
+     l.addAll({'cursor': r.cursor, 'hash': r.hash, 'generation': next});
+-    if (const [
+-      'settle',
+-      'invalid',
+-      'received',
+-      'release',
+-    ].contains(r.events.last['kind'])) {
+-      // Roll the entire work transaction back if the target expired during
+-      // association. The per-call limit ended at the journal commit.
+-      final t = _receiptTick(b, publish: true);
+-      _recordClock(ref.work, ref.goal, b.context['checkpoint']['boot'], t);
+-    } else {
+-      _advanceClock(ref.work, ref.goal);
+-    }
+     _publishStep(b, claimed: claim);
+     if (r.phase == 'failed') _boundary?.call('invalid/receipt');
+     _closeUnusedCancellations(b);
++    // A claim also writes its control receipt; sample at the end there.
++    if (!claim) {
++      final kind = r.events.last['kind'];
++      _publishClock(
++        b,
++        publish: !const ['reserve', 'sent', 'cancelChild'].contains(kind),
++      );
++    }
+     _boundary?.call('link');
+   }
+@@ -456,7 +469,22 @@
+       final r = b.replay;
+       if (r.hold?['sent'] == true) {
++        // The control intent and the unknown dispatch are different requests.
++        _archiveUnavailable(ref, _expired, unknown: true);
+         throw const LibraryFailure('unknown', '已发送的请求没有回执，保留占额并停止。');
+       }
++      // A durable cancellation can be reconciled even when the claimant
++      // cannot execute. The caller has verified this exact generation.
++      if (_lab['enabled'] == 1) {
++        _settleClosed(ref.work, ref.goal, claimant: b);
++        if (b.behind &&
++            r.events.last['kind'] == 'release' &&
++            _authorSession(ref.work, ref.goal, ref.session)['state'] ==
++                'cancelled') {
++          throw _invalidDraft;
++        }
++      }
+       _validBranch(b);
++      // A live recovery must not silently overwrite a different prefix.
++      if (b.behind && r.events.last['kind'] == 'reply') _checkReplyPrefix(b);
+       final evidence = await _rebuildWindows(b);
+       _validBranch(b);
+@@ -523,7 +551,12 @@
+           jsonEncode(data),
+         ]);
++        if (r.phase != 'failed') {
++          _publishClock(b);
++          _boundary?.call('r4/claim-before');
++        }
+         return data;
+       });
+       if (r.phase != 'failed') {
++        _boundary?.call('r4/claim-after');
+         _authorWindows[ref.session] = evidence.windows;
+         _owners[ref.session] = b.link['generation'];

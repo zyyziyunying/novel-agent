@@ -1,0 +1,7 @@
+{"host":"H8.4","case":"defaultStart","target":1,"grants":["edit"],"hasHistory":false,"priorHistory":0,"ask":"waiting","askCalls":1,"attempts":1,"revision":0}
+{"host":"H8.4","case":"readStart","target":1,"grants":["edit","read"],"hasHistory":false,"ask":"visibility","restore":"ready","askAfterRestore":"visibility","askCalls":0,"attempts":0,"revision":0}
+{"host":"H8.4","case":"correctInherit","correct":"correct","oldDraftValid":false,"target":2,"grants":["edit","read"],"hasHistory":false,"ask":"visibility","restore":"ready","askAfterRestore":"visibility","askCalls":0,"attempts":0,"revision":0}
+{"host":"H8.4","case":"correctRead","correct":"correct","oldDraftValid":false,"target":2,"grants":["edit","read"],"hasHistory":false,"ask":"visibility","restore":"ready","askAfterRestore":"visibility","askCalls":0,"attempts":0,"revision":0}
+{"host":"H8.4","case":"correctEdit","correct":"correct","oldDraftValid":false,"target":2,"grants":["edit"],"hasHistory":false,"priorHistory":0,"ask":"waiting","askCalls":1,"attempts":1,"revision":0}
+{"host":"H8.4","case":"correctEmpty","correct":"correct","oldDraftValid":false,"target":2,"grants":[],"hasHistory":false,"priorHistory":0,"ask":"waiting","askCalls":1,"attempts":1,"revision":0}
+{"host":"H8.4","case":"correctBeforeSearch","correct":"correct","target":2,"grants":["edit","read"],"hasHistory":false,"ask":"visibility","restore":"ready","askAfterRestore":"visibility","askCalls":0,"attempts":0,"revision":0}

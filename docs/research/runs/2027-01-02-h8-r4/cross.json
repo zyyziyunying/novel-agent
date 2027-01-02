@@ -1,0 +1,146 @@
+{
+  "E01": {
+    "kind": "correct-reply",
+    "first": "edit",
+    "reopen": false,
+    "expected": "historical"
+  },
+  "E02": {
+    "kind": "correct-reply",
+    "first": "edit",
+    "reopen": true,
+    "expected": "historical"
+  },
+  "E03": {
+    "kind": "correct-reply",
+    "first": "recover",
+    "reopen": false,
+    "expected": "published"
+  },
+  "E04": {
+    "kind": "correct-reply",
+    "first": "recover",
+    "reopen": true,
+    "expected": "published"
+  },
+  "E05": {
+    "kind": "siblings",
+    "first": "cancel",
+    "reopen": false,
+    "expected": "released"
+  },
+  "E06": {
+    "kind": "siblings",
+    "first": "cancel",
+    "reopen": true,
+    "expected": "released"
+  },
+  "E07": {
+    "kind": "siblings",
+    "first": "recover",
+    "reopen": false,
+    "expected": "released"
+  },
+  "E08": {
+    "kind": "siblings",
+    "first": "recover",
+    "reopen": true,
+    "expected": "released"
+  },
+  "E09": {
+    "kind": "two-cancels",
+    "first": "expire",
+    "reopen": false,
+    "expected": "notExecuted+cancel"
+  },
+  "E10": {
+    "kind": "two-cancels",
+    "first": "expire",
+    "reopen": true,
+    "expected": "notExecuted+cancel"
+  },
+  "E11": {
+    "kind": "two-cancels",
+    "first": "recover",
+    "reopen": false,
+    "expected": "notExecuted+cancel"
+  },
+  "E12": {
+    "kind": "two-cancels",
+    "first": "recover",
+    "reopen": true,
+    "expected": "notExecuted+cancel"
+  },
+  "E13": {
+    "kind": "in-flight",
+    "first": "cancel",
+    "reopen": false,
+    "expected": "late+unknown"
+  },
+  "E14": {
+    "kind": "in-flight",
+    "first": "cancel",
+    "reopen": true,
+    "expected": "late+unknown"
+  },
+  "E15": {
+    "kind": "in-flight",
+    "first": "result",
+    "reopen": false,
+    "expected": "settled"
+  },
+  "E16": {
+    "kind": "in-flight",
+    "first": "result",
+    "reopen": true,
+    "expected": "settled"
+  },
+  "X01": {
+    "hook": "r4/closed",
+    "expected": "release on sibling recovery"
+  },
+  "X02": {
+    "hook": "r4/released",
+    "expected": "link release once"
+  },
+  "X03": {
+    "hook": "r4/release-before",
+    "expected": "link release once"
+  },
+  "X04": {
+    "hook": "r4/release-after",
+    "expected": "replay release"
+  },
+  "X05": {
+    "hook": "r4/reply-before",
+    "expected": "link historical reply"
+  },
+  "X06": {
+    "hook": "r4/reply-after",
+    "expected": "replay historical reply"
+  },
+  "X07": {
+    "hook": "r4/unused-before",
+    "expected": "retire cancellation"
+  },
+  "X08": {
+    "hook": "r4/unused-after",
+    "expected": "replay negative receipt"
+  },
+  "X09": {
+    "hook": "r4/initial-before",
+    "expected": "retry start"
+  },
+  "X10": {
+    "hook": "r4/initial-after",
+    "expected": "replay start"
+  },
+  "X11": {
+    "hook": "r4/claim-before",
+    "expected": "retry claim"
+  },
+  "X12": {
+    "hook": "r4/claim-after",
+    "expected": "replay without ownership"
+  }
+}

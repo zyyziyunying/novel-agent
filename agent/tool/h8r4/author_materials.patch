@@ -1,0 +1,43 @@
+--- a/author_materials.dart
++++ b/author_materials.dart
+@@ -127,4 +127,18 @@
+             transferable: rights.contains('share'),
+             load: () {
++              // The authorised locator stays stable if an unrelated
++              // neighbour changes review status. Recheck the actual read
++              // and every later dependency, including at author acceptance.
++              if (_db
++                  .select(
++                    '''SELECT 1 FROM chapters c
++                  WHERE c.work=? AND c.id=? AND c.head=? AND c.review=0
++                    AND NOT EXISTS (SELECT 1 FROM impact_reviews r
++                      WHERE r.work=c.work AND r.number=c.number AND r.decision IS NULL)''',
++                    [w, ch, v],
++                  )
++                  .isEmpty) {
++                return null;
++              }
+               final text = body(w, ch, v);
+               return hidden.any(text.contains) ? null : text;
+@@ -142,9 +156,9 @@
+         });
+         if (text.length > 4096) continue;
+-        ids?[(
+-              observer == null ? 'memory' : 'fact',
+-              f['number'],
+-              "${f['node']}/${f['event']}",
+-            )] =
++        // Match the historical fact locator. A private sibling's event
++        // index is not part of the visible provenance.
++        final version = "${f['versionId']}/${digest(text)}";
++        if (_blocked(hidden, version)) continue;
++        ids?[(observer == null ? 'memory' : 'fact', f['number'], version)] =
+             f['node'];
+         grants.add(
+@@ -152,5 +166,5 @@
+             work: w,
+             chapter: f['number'],
+-            version: "${f['node']}/${f['event']}",
++            version: version,
+             start: 0,
+             end: text.length,

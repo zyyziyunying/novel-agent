@@ -1,0 +1,339 @@
+// Synthetic access probes. The script sees the task view, never private pins.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show buildFerry, dispute, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+const _passage = '潮头有一条白船。';
+
+Future<String> _attempt(Future<Json> Function() op) async {
+  try {
+    final result = await op();
+    return result['phase'] ?? result['op'];
+  } on LibraryFailure catch (e) {
+    return e.code;
+  } on Denied catch (e) {
+    return e.reason;
+  } on FormatException catch (e) {
+    if (e.message != '未获准的区间') rethrow;
+    return 'format';
+  }
+}
+
+Future<String> _prepare(Rehearsal s, String entry) async {
+  if (entry == 'conceal') {
+    buildFerry(s.sql);
+    setBody(s.sql, 101, s.plan['original']);
+    setBody(s.sql, 100, '禁字');
+  } else {
+    seed(s, 'R07', 'floor');
+    setBody(s.sql, 93, _passage);
+    setBody(s.sql, 92, _passage);
+    setBody(s.sql, 100, switch (entry) {
+      'units4096' => _passage.padRight(4096, '水'),
+      'units4097' => _passage.padRight(4097, '水'),
+      _ => _passage,
+    });
+  }
+  switch (entry) {
+    case 'correctBeforeSearch':
+    case 'correctInherit':
+    case 'correctRead':
+    case 'correctEmpty':
+    case 'staleCitation':
+      await s.start('g');
+      if (entry != 'correctBeforeSearch') {
+        await s.search('g', '陈默');
+        await s.replace('g', s.plan['A']);
+      }
+      await s.control(
+        'g',
+        'correct',
+        id: 'fix',
+        fields: {
+          'text': s.plan['correction'],
+          if (entry == 'correctRead') 'grants': ['read', 'edit'],
+          if (entry == 'correctEmpty') 'grants': <String>[],
+        },
+      );
+      return 'fix';
+    case 'add':
+    case 'retry':
+    case 'narrow':
+      if (entry == 'narrow') {
+        await s.start('g');
+      } else {
+        await s.send(s.startRequest('g'));
+      }
+      await s.control(
+        'g',
+        entry == 'retry' ? 'retry' : 'add',
+        id: 'next',
+        fields: {
+          'session': 'g',
+          if (entry != 'retry') 'text': '保留信封。',
+          if (entry == 'narrow') 'grants': ['edit'],
+        },
+      );
+      return 'next';
+    case 'observer':
+      s.model.run = (c) => switch (c.number) {
+        2 => [
+          event(
+            s.plan['first'],
+            subject: '陈默',
+            property: '姓名',
+            observer: '林舟',
+            value: '只听说过名字',
+          ),
+        ],
+        11 => [event(c.body, subject: '陈默', property: '暗号', observer: '船夫')],
+        _ => [],
+      };
+      await s.act('rebuildMemory');
+      await s.send(
+        s.startRequest(
+          'g',
+          observer: '林舟',
+          grants: ['memory', 'reference', 'read'],
+        ),
+      );
+    case 'invalidTicket':
+      await s.start('g');
+      dispute(s.sql, 2);
+    case 'defaultStart':
+      final body = Map<String, dynamic>.of(s.startRequest('g').data)
+        ..remove('grants');
+      await s.send(AuthorRequest.fromJson(body));
+    default:
+      await s.send(s.startRequest('g'));
+  }
+  return 'g';
+}
+
+Future<Json> _observe(Rehearsal s, Json spec) async {
+  final String entry = spec['entry'];
+  final key = await _prepare(s, entry);
+  final c = s.context(key);
+  final start = s.views.length;
+  final outcomes = <String>[];
+  final row = <String, dynamic>{
+    'entry': entry,
+    'steps': outcomes,
+    'target': c['target'],
+    'grants': c['grants'],
+    'ticket': c['history'] != null,
+    'observer': c['observer'],
+    if (key == 'fix' && entry != 'correctBeforeSearch')
+      'oldDraft': s.draft('g')['valid'],
+  };
+  Future<bool> step(Future<Json> Function() op, String expect) async {
+    outcomes.add(await _attempt(op));
+    return outcomes.last == expect;
+  }
+
+  Future<bool> reopen(String phase) {
+    s.restart();
+    return step(() => s.recover(key), phase);
+  }
+
+  Future<void> drive() async {
+    if (spec['reopen'] && !await reopen('ready')) return;
+    if (spec['action'] == 'ask') {
+      if (!await step(() => s.ask(key), 'waiting')) return;
+      if (spec['reopen'] && !await reopen('waiting')) return;
+      if (!await step(() => s.reply(key), 'ready')) return;
+      await step(
+        () => s.step(
+          key,
+          actor: (v) async {
+            row['reply'] = v['history'].last['author'];
+            return {'kind': 'answer', 'text': '请保留原意。', 'refs': <String>[]};
+          },
+        ),
+        'answered',
+      );
+      return;
+    }
+    if (entry == 'staleCitation') {
+      final old = s.status('g')['refs'].single;
+      await step(
+        () => s.step(
+          key,
+          actor: (_) async => {
+            'kind': 'replace',
+            'text': s.plan['A'],
+            'refs': [old],
+          },
+        ),
+        'done',
+      );
+      return;
+    }
+    if (entry == 'observer') {
+      if (!await step(() => s.search(key, '陈默', memory: true), 'ready')) return;
+    } else {
+      final chapter = switch (entry) {
+        'eighth' => 93,
+        'ninth' => 92,
+        _ => 100,
+      };
+      final units = switch (entry) {
+        'units4096' => 4096,
+        'units4097' => 4097,
+        'conceal' => 2,
+        _ => _passage.length,
+      };
+      if (!await step(
+        () => s.step(
+          key,
+          actor: (_) async => {
+            'kind': 'tool',
+            'name': 'read',
+            'args': {
+              'chapter': chapter,
+              'version': 'v$chapter',
+              'start': 0,
+              'end': units,
+            },
+          },
+        ),
+        'ready',
+      )) {
+        return;
+      }
+    }
+    if (entry == 'edited') {
+      await s.act('saveChapter', {
+        'chapterId': 'c100',
+        'body': s.plan['sealed'],
+      });
+    }
+    if (spec['reopen'] && !await reopen('ready')) return;
+    await step(
+      () => s.step(
+        key,
+        actor: (v) async {
+          final hits = visible(v);
+          row['hits'] = [
+            for (final hit in hits)
+              {
+                for (final field in [
+                  'ref',
+                  'chapter',
+                  'start',
+                  'end',
+                  'source',
+                  'observer',
+                ])
+                  field: hit[field],
+                'digest': digest(hit['quote']),
+              },
+          ];
+          if (entry == 'observer' || hits.isEmpty) {
+            return {'kind': 'ask', 'text': '请补充依据。'};
+          }
+          return {
+            'kind': 'replace',
+            'text': '林舟望见一条白船',
+            'refs': [hits.single['ref']],
+          };
+        },
+      ),
+      'done',
+    );
+  }
+
+  await drive();
+  final st = s.status(key);
+  final views = s.views.skip(start).toList();
+  final drafts = s.goal('g')['drafts'].where((d) => d['session'] == key);
+  final payload = jsonEncode(views);
+  return {
+    ...row,
+    'claims': [
+      for (final x in s.claims)
+        [x['phase'], x['verifiedFrames'], x['verifiedUnits']],
+    ],
+    'automatic': s.automatic,
+    'cuts': <Json>[],
+    'calls': views.length,
+    'leak': ['私信暗号', '船夫', '水鸟', '禁字', '陈默这个名字'].any(payload.contains),
+    if (views.isNotEmpty) ...{
+      'initialHistory': views.first['history'].length,
+      'tools': [for (final t in views.first['tools']) t['name']],
+      'catalog': [
+        for (final p in views.first['catalog'] ?? [])
+          [p['chapter'], p['version'], p['start'], p['end']],
+      ],
+    },
+    'revision': s.db.revision,
+    for (final k in [
+      'phase',
+      'generation',
+      'attempts',
+      'refs',
+      'linked',
+      'cursor',
+    ])
+      k: st[k],
+    'events': [for (final e in st['events']) e['kind']],
+    'drafts': [
+      for (final d in drafts)
+        {
+          'valid': d['valid'],
+          'text': d['fragment'],
+          'cited': [
+            for (final p in d['cited'])
+              [p['chapter'], p['version'], p['digest']],
+          ],
+        },
+    ],
+  };
+}
+
+Future<void> main(List<String> args) async {
+  require(['before', 'after'].contains(args.single), 'offline arms only');
+  final plan =
+      jsonDecode(
+            File(
+              'docs/research/runs/2026-12-31-h83/cases.json',
+            ).readAsStringSync(),
+          )
+          as Json;
+  final cases =
+      jsonDecode(
+            File(
+              'docs/research/runs/2027-01-02-h8-r4/access.json',
+            ).readAsStringSync(),
+          )
+          as Json;
+  await isolated(() async {
+    for (var sample = 1; sample <= 3; sample++) {
+      for (final item in cases.entries) {
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          stdout.writeln(
+            jsonEncode({
+              'id': item.key,
+              'sample': sample,
+              ...await _observe(s, item.value),
+            }),
+          );
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}

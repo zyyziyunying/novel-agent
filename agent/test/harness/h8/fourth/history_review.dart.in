@@ -1,0 +1,107 @@
+part of 'history.dart';
+
+Future<void> _ledger() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final name in [
+    'validDialog',
+    'validNormal',
+    'singleIntent',
+    'singleEvent',
+    'validIntent',
+    'oldReceipt',
+    'freshReceipt',
+    'claimRace',
+    'clockIntent',
+    'introFp',
+  ]) {
+    await isolated(() async {
+      final cuts = <Json>[];
+      final s = Rehearsal(plan, limit: 16384);
+      final obs = <String, dynamic>{'case': name};
+      try {
+        seed(s, 'R07', 'floor');
+        if (name.startsWith('validD') ||
+            name == 'validNormal' ||
+            name == 'introFp') {
+          await s.waitForAuthor();
+          await _kill(
+            s,
+            cuts,
+            name == 'introFp' ? 'event/reply' : 'journal/reply',
+            op: 'reply',
+          );
+          if (name == 'validDialog') _damage(s, 'wrongDialog');
+          if (name == 'introFp') _damage(s, 'wrongFingerprint');
+          obs['prior'] = _proof(s);
+          obs['restore'] = await _result(() => s.recover('g', 'first'));
+          obs['after'] = _proof(s);
+          obs['replay'] = await _result(
+            () => s.db.stepCheckpoint(
+              s.ref('g'),
+              token: File('original').readAsStringSync(),
+              request: 'step',
+              reply: _answer,
+            ),
+          );
+          obs['dispatch'] = await _result(() => s.ask('g'));
+        } else if (name.startsWith('single') ||
+            name == 'validIntent' ||
+            name == 'clockIntent') {
+          await s.start('g', grants: ['edit', 'read', 'delegate']);
+          await _assign(s, 'first');
+          await _assign(s, 'second');
+          await _kill(
+            s,
+            cuts,
+            name == 'singleEvent' ? 'journal/cancelChild' : 'intent/after',
+            op: 'unknown',
+            run: 'r2',
+          );
+          if (name.startsWith('single')) s.now += 60000;
+          if (name == 'clockIntent') s.readable = false;
+          obs['prior'] = _proof(s);
+          obs['restore'] = await _result(() => s.recover('g', 'first'));
+          obs['after'] = _proof(s);
+          obs['cancel'] = await _result(() => s.db.author(_cancel()));
+          s.readable = true;
+          s.restart();
+          obs['restore2'] = await _result(() => s.recover('g', 'second'));
+          obs['final'] = _proof(s);
+        } else {
+          await s.start('g');
+          await s.ask();
+          await s.reply();
+          await _add(s, 'b', 'g');
+          await _kill(s, cuts, 'reserve');
+          if (name == 'oldReceipt') {
+            s.sql.execute(
+              "UPDATE step_receipts SET fingerprint='wrong' WHERE id=(SELECT id FROM step_receipts WHERE id<>'step' ORDER BY rowid LIMIT 1)",
+            );
+            require(s.sql.updatedRows == 1, 'no row');
+          }
+          if (name == 'freshReceipt') _damage(s, 'wrongFingerprint');
+          obs['prior'] = _proof(s);
+          final claim = name == 'claimRace'
+              ? _result(() => s.recover('g', 'first'))
+              : null;
+          obs['cancel'] = await _result(
+            () => s.control('g', 'cancel', fields: {'session': 'g'}),
+          );
+          if (claim != null) obs['claim'] = await claim;
+          obs['after'] = _proof(s);
+          obs['other'] = await _result(() => s.recover('b', 'brother'));
+          obs['dispatch'] = await _result(() => s.ask('b'));
+          obs['final'] = _proof(s);
+        }
+        obs['cuts'] = cuts;
+        obs['calls'] = s.calls;
+        obs['auto'] = s.automatic;
+      } finally {
+        print(jsonEncode(obs));
+        s.db.close();
+      }
+    });
+  }
+}

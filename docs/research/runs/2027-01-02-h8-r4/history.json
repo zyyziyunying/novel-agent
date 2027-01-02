@@ -1,0 +1,394 @@
+{
+  "B01": {
+    "hook": "event/reserve",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "notExecuted",
+    "brother": "ask-reply-search"
+  },
+  "B02": {
+    "hook": "event/reserve",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "notExecuted",
+    "brother": "ask-reply-search"
+  },
+  "B03": {
+    "hook": "event/reserve",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "notExecuted",
+    "brother": "ask-reply-search"
+  },
+  "B04": {
+    "hook": "event/reserve",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "notExecuted",
+    "brother": "ask-reply-search"
+  },
+  "B05": {
+    "hook": "journal/reserve",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B06": {
+    "hook": "journal/reserve",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B07": {
+    "hook": "journal/reserve",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B08": {
+    "hook": "journal/reserve",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B09": {
+    "hook": "reserve",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B10": {
+    "hook": "reserve",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B11": {
+    "hook": "reserve",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B12": {
+    "hook": "reserve",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B13": {
+    "hook": "journal/release",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B14": {
+    "hook": "journal/release",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B15": {
+    "hook": "journal/release",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B16": {
+    "hook": "journal/release",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "release",
+    "brother": "ask-reply-search"
+  },
+  "B17": {
+    "hook": "sent",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "unknown",
+    "brother": "blocked"
+  },
+  "B18": {
+    "hook": "sent",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "unknown",
+    "brother": "blocked"
+  },
+  "B19": {
+    "hook": "sent",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "unknown",
+    "brother": "blocked"
+  },
+  "B20": {
+    "hook": "sent",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "unknown",
+    "brother": "blocked"
+  },
+  "B21": {
+    "hook": "journal/settle",
+    "first": "cancel",
+    "run": "lead",
+    "receipt": "paid",
+    "brother": "ask-reply-search"
+  },
+  "B22": {
+    "hook": "journal/settle",
+    "first": "cancel",
+    "run": "r1",
+    "receipt": "paid",
+    "brother": "ask-reply-search"
+  },
+  "B23": {
+    "hook": "journal/settle",
+    "first": "recover",
+    "run": "lead",
+    "receipt": "paid",
+    "brother": "ask-reply-search"
+  },
+  "B24": {
+    "hook": "journal/settle",
+    "first": "recover",
+    "run": "r1",
+    "receipt": "paid",
+    "brother": "ask-reply-search"
+  },
+  "B25": {
+    "probe": "journalGap",
+    "expect": "intactHold"
+  },
+  "B26": {
+    "probe": "wrongFingerprint",
+    "expect": "intactHold"
+  },
+  "B27": {
+    "probe": "generation",
+    "expect": "intactHold"
+  },
+  "B28": {
+    "probe": "cursorAhead",
+    "expect": "intactHold"
+  },
+  "B29": {
+    "probe": "inflight",
+    "expect": "unknown"
+  },
+  "B30": {
+    "probe": "concurrent",
+    "expect": "oneOwner"
+  },
+  "B31": {
+    "probe": "foreign",
+    "expect": "separate"
+  },
+  "B32": {
+    "probe": "capacity",
+    "expect": "cap32"
+  },
+  "C01": {
+    "op": "reply",
+    "stage": "intent",
+    "validity": "valid",
+    "expect": "notExecuted"
+  },
+  "C02": {
+    "op": "reply",
+    "stage": "intent",
+    "validity": "active",
+    "expect": "notExecuted"
+  },
+  "C03": {
+    "op": "reply",
+    "stage": "intent",
+    "validity": "lifetime",
+    "expect": "notExecuted"
+  },
+  "C04": {
+    "op": "reply",
+    "stage": "intent",
+    "validity": "edited",
+    "expect": "notExecuted"
+  },
+  "C05": {
+    "op": "reply",
+    "stage": "journal",
+    "validity": "valid",
+    "expect": "normal"
+  },
+  "C06": {
+    "op": "reply",
+    "stage": "journal",
+    "validity": "active",
+    "expect": "historical"
+  },
+  "C07": {
+    "op": "reply",
+    "stage": "journal",
+    "validity": "lifetime",
+    "expect": "historical"
+  },
+  "C08": {
+    "op": "reply",
+    "stage": "journal",
+    "validity": "edited",
+    "expect": "historical"
+  },
+  "C09": {
+    "op": "reply",
+    "stage": "linked",
+    "validity": "valid",
+    "expect": "original"
+  },
+  "C10": {
+    "op": "reply",
+    "stage": "linked",
+    "validity": "active",
+    "expect": "original"
+  },
+  "C11": {
+    "op": "reply",
+    "stage": "linked",
+    "validity": "lifetime",
+    "expect": "original"
+  },
+  "C12": {
+    "op": "reply",
+    "stage": "linked",
+    "validity": "edited",
+    "expect": "original"
+  },
+  "C13": {
+    "op": "cancelChild",
+    "stage": "intent",
+    "validity": "valid",
+    "expect": "retry"
+  },
+  "C14": {
+    "op": "cancelChild",
+    "stage": "intent",
+    "validity": "active",
+    "expect": "notExecuted"
+  },
+  "C15": {
+    "op": "cancelChild",
+    "stage": "intent",
+    "validity": "lifetime",
+    "expect": "notExecuted"
+  },
+  "C16": {
+    "op": "cancelChild",
+    "stage": "intent",
+    "validity": "edited",
+    "expect": "notExecuted"
+  },
+  "C17": {
+    "op": "cancelChild",
+    "stage": "journal",
+    "validity": "valid",
+    "expect": "normal"
+  },
+  "C18": {
+    "op": "cancelChild",
+    "stage": "journal",
+    "validity": "active",
+    "expect": "historical"
+  },
+  "C19": {
+    "op": "cancelChild",
+    "stage": "journal",
+    "validity": "lifetime",
+    "expect": "historical"
+  },
+  "C20": {
+    "op": "cancelChild",
+    "stage": "journal",
+    "validity": "edited",
+    "expect": "historical"
+  },
+  "C21": {
+    "op": "cancelChild",
+    "stage": "linked",
+    "validity": "valid",
+    "expect": "original"
+  },
+  "C22": {
+    "op": "cancelChild",
+    "stage": "linked",
+    "validity": "active",
+    "expect": "original"
+  },
+  "C23": {
+    "op": "cancelChild",
+    "stage": "linked",
+    "validity": "lifetime",
+    "expect": "original"
+  },
+  "C24": {
+    "op": "cancelChild",
+    "stage": "linked",
+    "validity": "edited",
+    "expect": "original"
+  },
+  "C25": {
+    "probe": "waiting2h",
+    "expect": "notExecuted"
+  },
+  "C26": {
+    "probe": "answered2h",
+    "expect": "historical"
+  },
+  "C27": {
+    "probe": "otherLinked",
+    "expect": "notExecuted"
+  },
+  "C28": {
+    "probe": "otherJournal",
+    "expect": "notExecuted"
+  },
+  "C29": {
+    "probe": "otherRun",
+    "expect": "retry"
+  },
+  "C30": {
+    "probe": "sameRetry",
+    "expect": "retry"
+  },
+  "C31": {
+    "probe": "unknownCommitted",
+    "expect": "cancelOnly"
+  },
+  "C32": {
+    "probe": "unknownIntent",
+    "expect": "notExecuted"
+  },
+  "C33": {
+    "probe": "wrongDialog",
+    "expect": "blocked"
+  },
+  "C34": {
+    "probe": "wrongFingerprint",
+    "expect": "blocked"
+  },
+  "C35": {
+    "probe": "foreignRequest",
+    "expect": "rejectConflict"
+  },
+  "C36": {
+    "probe": "clockFault",
+    "expect": "defer"
+  }
+}

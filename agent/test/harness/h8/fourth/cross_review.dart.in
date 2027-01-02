@@ -1,0 +1,274 @@
+part of 'cross.dart';
+
+Future<Json> probe(Rehearsal s, String which, List<Json> cuts) async {
+  final obs = <String, dynamic>{'probe': which, 'cuts': cuts};
+  Future<Json> original() => _attempt(
+    () => s.db.stepCheckpoint(
+      _ref,
+      token: File('step-token').readAsStringSync(),
+      request: 'step',
+    ),
+  );
+  if (which.startsWith('reserved-')) {
+    await s.start('g');
+    await _kill(s, cuts, 'journal/reserve', 'reserve');
+    s.now = 1000 + int.parse(which.split('-')[1]);
+    obs['cancel'] = await _attempt(() => s.db.author(_cancel('close')));
+    obs['after'] = _snapshot(s);
+    obs['receipt'] = await original();
+    s.restart();
+    obs['restore'] = await _attempt(() => s.recover());
+    obs['reopened'] = _snapshot(s);
+    obs['replay'] = await original();
+  } else if (which.startsWith('unknown-')) {
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    await s.step(
+      'g',
+      schedule: spawn('reader', blind: true)..['args']['until'] = 101,
+    );
+    await _kill(s, cuts, 'journal/cancelChild', 'unknown');
+    s.now = 1000 + int.parse(which.split('-')[1]);
+    obs['before'] = _snapshot(s);
+    obs['restore'] = await _attempt(() => s.recover());
+    obs['after'] = _snapshot(s);
+    obs['control'] = s.db.authorResult(book, 'two');
+    obs['replay'] = await _attempt(() => s.db.author(_cancel('two')));
+    obs['replayed'] = _snapshot(s);
+  } else if (which.startsWith('transient-')) {
+    await s.start('g');
+    await s.ask();
+    s.db.close();
+    bool armed = false, failed = false;
+    s.db = s.site.open(
+      onOpen: (d) => s.sql = d,
+      windowLimit: 16384,
+      boot: () => s.boot,
+      boundary: (key) {
+        if (key == 'journal/reply') armed = true;
+      },
+      ticks: () {
+        if (armed && !failed) {
+          failed = true;
+          throw StateError('failed');
+        }
+        return s.now;
+      },
+      fixture: (_) async => throw StateError('unexpected invocation'),
+    );
+    await s.recover();
+    final prior = s.status('g')['token'];
+    Future<Json> reply() => s.db.stepCheckpoint(
+      _ref,
+      token: prior,
+      request: 'pending-reply',
+      reply: '只写听说。',
+    );
+    obs['reply'] = await _attempt(reply);
+    require(failed, 'reply clock fault was not reached');
+    obs['failed'] = failed;
+    obs['before'] = _snapshot(s);
+    obs['restore'] = await _attempt(() => s.recover());
+    obs['after'] = _snapshot(s);
+    obs['replay'] = await _attempt(reply);
+    s.restart();
+    obs['retry'] = await _attempt(() => s.recover());
+    obs['reopened'] = _snapshot(s);
+  } else if (which.startsWith('closed-')) {
+    await s.start('g');
+    final sibling = which.contains('sibling');
+    if (sibling) {
+      await s.control(
+        'g',
+        'add',
+        id: 'b',
+        fields: {'session': 'g', 'text': '先问作者。'},
+      );
+      await s.ask('b');
+    }
+    await _kill(s, cuts, 'journal/reserve', 'reserve');
+    await _kill(
+      s,
+      cuts,
+      which.endsWith('released') ? 'r4/released' : 'r4/closed',
+      'close',
+    );
+    s.now = which.contains('lifetime') ? 86401000 : 1001;
+    obs['before'] = _snapshot(s);
+    obs['restore'] = await _attempt(() => s.recover(sibling ? 'b' : 'g'));
+    obs['after'] = _snapshot(s);
+    obs['receipt'] = await original();
+    s.restart();
+    obs['retry'] = await _attempt(() => s.db.author(_cancel('close')));
+    obs['reopened'] = _snapshot(s);
+    obs['replay'] = await original();
+  } else if (which.startsWith('after-')) {
+    await s.start('g');
+    await s.control(
+      'g',
+      'add',
+      id: 'b',
+      fields: {'session': 'g', 'text': '先问作者。'},
+    );
+    await s.ask('b');
+    await _kill(s, cuts, 'journal/reserve', 'reserve');
+    await _kill(s, cuts, 'r4/closed', 'close');
+    await s.act('saveChapter', {'chapterId': 'c2', 'body': s.plan['sealed']});
+    obs['before'] = _snapshot(s);
+    obs['restore'] = await _attempt(() => s.recover('b'));
+    obs['after'] = _snapshot(s);
+    obs['receipt'] = await original();
+  } else if (which.startsWith('inflight-')) {
+    final control = which.split('-').last;
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    await s.step(
+      'g',
+      schedule: spawn('reader', blind: true)..['args']['until'] = 101,
+    );
+    final entered = Completer<void>(), finish = Completer<void>();
+    final action = _attempt(
+      () => s.step(
+        'g',
+        request: 'flight',
+        run: 'r1',
+        actor: (_) async {
+          entered.complete();
+          await finish.future;
+          return {
+            'kind': 'report',
+            'text': '对照',
+            'refs': <String>[],
+            'counterRefs': <String>[],
+            'gaps': <String>[],
+          };
+        },
+      ),
+    );
+    await entered.future.timeout(const Duration(seconds: 8));
+    s.now += 12;
+    obs['cancelChild'] = await _attempt(() => s.db.author(_cancel('two')));
+    s.now += 5;
+    obs['control'] = await _attempt(
+      () => control == 'disable'
+          ? s.db.author(
+              AuthorRequest.fromJson({
+                'work': book,
+                'id': 'off',
+                'op': 'disable',
+                'epoch': s.db.authorView(book)['epoch'],
+                'revision': 0,
+              }),
+            )
+          : s.control(
+              'g',
+              control,
+              fields: control == 'cancel'
+                  ? {'session': 'g'}
+                  : control == 'correct'
+                  ? {'text': '只写听说。'}
+                  : {},
+            ),
+    );
+    obs['closed'] = _snapshot(s);
+    s.now += 55000;
+    finish.complete();
+    obs['flight'] = await action;
+    obs['after'] = _snapshot(s);
+    s.restart();
+    obs['reopened'] = _snapshot(s);
+  }
+  if (which.startsWith('inflight-')) {
+    require(
+      obs['cancelChild']['op'] == 'cancelChild' &&
+          obs['control']['op'] == which.split('-').last,
+      'missed control',
+    );
+  }
+  require(
+    s.automatic == 0 && s.db.revision == (which == 'after-handedit' ? 1 : 0),
+    'unexpected side effect',
+  );
+  return {
+    ...obs,
+    'calls': s.calls,
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+  };
+}
+
+Future<void> _boundaries() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final which in [
+    'reserved-179999',
+    'reserved-180000',
+    'reserved-86400000',
+    'unknown-1',
+    'unknown-180000',
+    'transient-reply',
+    'closed-alone',
+    'closed-alone-released',
+    'closed-sibling',
+    'closed-sibling-lifetime',
+    'after-handedit',
+    'inflight-cancel',
+    'inflight-stop',
+    'inflight-disable',
+    'inflight-revoke',
+    'inflight-correct',
+  ]) {
+    await isolated(() async {
+      final s = Rehearsal(plan, limit: 16384);
+      try {
+        seed(s, 'R07', 'floor');
+        print(jsonEncode(await probe(s, which, <Json>[])));
+      } finally {
+        s.db.close();
+      }
+    });
+  }
+}
+
+Future<void> _single() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final tag in [
+    'r4/closed',
+    'r4/released',
+    'r4/release-before',
+    'r4/release-after',
+  ]) {
+    await isolated(() async {
+      final s = Rehearsal(plan, limit: 16384);
+      final cuts = <Json>[];
+      try {
+        seed(s, 'R07', 'floor');
+        await s.start('g');
+        await _kill(s, cuts, 'journal/reserve', 'reserve');
+        await _kill(s, cuts, tag, 'close');
+        final token = File('step-token').readAsStringSync();
+        Future<Json> replay() => _attempt(
+          () => s.db.stepCheckpoint(_ref, token: token, request: 'step'),
+        );
+        final obj = {
+          'hook': tag,
+          'cuts': cuts,
+          'start': _snapshot(s),
+          'recover': await _attempt(() => s.recover()),
+          'replay': await replay(),
+        };
+        s.restart();
+        obj.addAll({
+          'again': await _attempt(() => s.recover()),
+          'final': _snapshot(s),
+          'receipt': await replay(),
+          'automatic': s.automatic,
+        });
+        print(jsonEncode(obj));
+      } finally {
+        s.db.close();
+      }
+    });
+  }
+}

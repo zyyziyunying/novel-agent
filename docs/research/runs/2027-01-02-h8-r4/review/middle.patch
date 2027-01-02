@@ -1,0 +1,43 @@
+--- a/author_materials.dart
++++ b/author_materials.dart
+@@ -110,9 +110,19 @@
+     if (rights.contains('read') && observer == null) {
+       for (final r in _db.select(
+-        'SELECT c.id,c.head,c.number,v.units FROM chapters c JOIN versions v ON v.work=c.work AND v.chapter=c.id AND v.id=c.head WHERE c.work=? AND c.number<? ORDER BY c.number DESC LIMIT 8',
++        '''SELECT c.id,c.head,c.number,c.review,v.units,
++          EXISTS (SELECT 1 FROM impact_reviews r WHERE r.work=c.work
++            AND r.number=c.number AND r.decision IS NULL) AS disputed
++          FROM chapters c JOIN versions v ON v.work=c.work AND v.chapter=c.id AND v.id=c.head
++          WHERE c.work=? AND c.number<? ORDER BY c.number DESC LIMIT 8''',
+         [w, n],
+       )) {
+         final int units = r['units'];
+-        if (units == 0 || units > 4096) continue;
++        // Filtering after LIMIT prevents the ninth chapter from taking a slot.
++        if (units == 0 ||
++            units > 4096 ||
++            r['review'] != 0 ||
++            r['disputed'] != 0) {
++          continue;
++        }
+         final String ch = r['id'], v = r['head'];
+         ids?[('prose', r['number'], v)] = ch;
+@@ -127,18 +137,4 @@
+             transferable: rights.contains('share'),
+             load: () {
+-              // The authorised locator stays stable if an unrelated
+-              // neighbour changes review status. Recheck the actual read
+-              // and every later dependency, including at author acceptance.
+-              if (_db
+-                  .select(
+-                    '''SELECT 1 FROM chapters c
+-                  WHERE c.work=? AND c.id=? AND c.head=? AND c.review=0
+-                    AND NOT EXISTS (SELECT 1 FROM impact_reviews r
+-                      WHERE r.work=c.work AND r.number=c.number AND r.decision IS NULL)''',
+-                    [w, ch, v],
+-                  )
+-                  .isEmpty) {
+-                return null;
+-              }
+               final text = body(w, ch, v);
+               return hidden.any(text.contains) ? null : text;

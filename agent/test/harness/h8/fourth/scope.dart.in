@@ -1,0 +1,324 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show Denied;
+import 'package:novel_contracts/novel_contracts.dart';
+import '../../../../tool/h7_retrieval_fixture.dart'
+    show book, historical, dispute, setBody;
+import '../../../../tool/h8_evidence.dart' show isolated;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+import '../../../story_test.dart' show event;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+
+Future<Json> _disputes(Rehearsal s, bool ticket, String at) async {
+  seed(s, 'R07', 'floor');
+  const line = '船票上的墨迹尚未干。';
+  setBody(s.sql, 100, line);
+  final row = <String, dynamic>{'ticket': ticket, 'at': at};
+  try {
+    final q = s.startRequest('g');
+    if (ticket) {
+      final p = s.db.locateHistory(
+        q,
+        HistoryQuery('墨迹'),
+        scope: historical(first: 100, last: 100, until: 100),
+      );
+      await s.send(q, history: p.select([0]));
+      p.close();
+    } else {
+      await s.send(q);
+    }
+    row['read'] = (await s.step(
+      'g',
+      actor: (_) async => {
+        'kind': 'tool',
+        'name': 'read',
+        'args': {
+          'chapter': 100,
+          'version': 'v100',
+          'start': 0,
+          'end': line.length,
+        },
+      },
+    ))['phase'];
+    if (at == 'recover') dispute(s.sql, 100);
+    if (at == 'otherRecover') dispute(s.sql, 99);
+    s.restart();
+    row['recover'] = (await s.recover())['phase'];
+    if (at == 'delivery') dispute(s.sql, 100);
+    if (at == 'otherDelivery') dispute(s.sql, 99);
+    row['delivery'] = (await s.step(
+      'g',
+      actor: (v) async {
+        final hit = visible(v).single;
+        row['hit'] = hit;
+        return {
+          'kind': 'replace',
+          'text': '林舟看见船票上的墨迹还没干',
+          'refs': [hit['ref']],
+        };
+      },
+    ))['phase'];
+    if (at == 'register') dispute(s.sql, 100);
+    s.restart();
+    row['valid'] = s.draft('g')['valid'];
+    final proposal = (await s.register('g'))['proposal'];
+    row['registered'] = proposal;
+    if (at == 'accept') dispute(s.sql, 100);
+    if (at == 'unrelated') dispute(s.sql, 99);
+    s.restart();
+    row['accept'] = await s.decide(proposal, accept: true);
+  } on LibraryFailure catch (e) {
+    row['error'] = e.code;
+  } on Denied catch (e) {
+    row['error'] = e.reason;
+  }
+  row['revision'] = s.db.revision;
+  row['automatic'] = s.automatic;
+  row['head'] = s.sql
+      .select("select head from chapters where work='ferry' and number=101")
+      .single['head'];
+  row['open'] = s.sql
+      .select(
+        "select count(*) as n from impact_reviews where number=100 and decision is null",
+      )
+      .single['n'];
+  row['calls'] = s.calls.length;
+  return row;
+}
+
+Future<void> _runDisputes() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final at in [
+      'none',
+      'recover',
+      'delivery',
+      'register',
+      'accept',
+      'unrelated',
+      'otherRecover',
+      'otherDelivery',
+    ]) {
+      for (final ticket in [false, true]) {
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          stdout.writeln(jsonEncode(await _disputes(s, ticket, at)));
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}
+
+Future<Json> _epoch(Rehearsal s, String prior, String op, bool toggled) async {
+  seed(s, 'R07', 'floor');
+  setBody(s.sql, 100, '船票上的墨迹尚未干。');
+  final row = <String, dynamic>{'prior': prior, 'op': op, 'toggled': toggled};
+  try {
+    await s.send(s.startRequest('g'));
+    if (prior == 'done') {
+      await s.search('g', '墨迹');
+      await s.step(
+        'g',
+        actor: (v) async => {
+          'kind': 'replace',
+          'text': '船票墨迹未干',
+          'refs': [visible(v).single['ref']],
+        },
+      );
+    } else if (prior == 'answered') {
+      await s.step(
+        'g',
+        actor: (v) async => {'kind': 'answer', 'text': '还须补充', 'refs': []},
+      );
+    } else if (prior == 'waiting') {
+      await s.ask();
+    }
+    row['before'] = s.context('g')['checkpoint']['epoch'];
+    if (toggled) {
+      for (final kind in ['disable', 'enable']) {
+        await s.db.author(
+          AuthorRequest.fromJson({
+            'work': book,
+            'id': kind,
+            'op': kind,
+            'revision': s.db.revision,
+            'epoch': s.db.authorView(book)['epoch'],
+          }),
+        );
+      }
+      s.restart();
+    }
+    row['status'] = s.status('g')['blocked'];
+    await s.control(
+      'g',
+      op,
+      id: 'child',
+      fields: {
+        if (op != 'correct') 'session': 'g',
+        if (op != 'retry') 'text': '仍旧继续。',
+      },
+    );
+    row['after'] = s.context('child')['checkpoint']['epoch'];
+    row['inherited'] = s.context('child')['grants'];
+    row['newRead'] = (await s.search('child', '墨迹'))['phase'];
+    row['newDraft'] = (await s.step(
+      'child',
+      actor: (v) async => {
+        'kind': 'replace',
+        'text': '船票墨迹未干',
+        'refs': [visible(v).single['ref']],
+      },
+    ))['phase'];
+    final prop = (await s.register('child'))['proposal'];
+    row['accept'] = await s.decide(prop, accept: true);
+  } on LibraryFailure catch (e) {
+    row['error'] = e.code;
+  } on Denied catch (e) {
+    row['error'] = e.reason;
+  }
+  row['rev'] = s.db.revision;
+  row['automatic'] = s.automatic;
+  return row;
+}
+
+Future<void> _runEpoch() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final prior in ['active', 'waiting', 'done', 'answered']) {
+      for (final kind in ['add', 'retry', 'correct']) {
+        for (final toggled in [false, true]) {
+          final s = Rehearsal(plan, limit: 16384);
+          try {
+            stdout.writeln(jsonEncode(await _epoch(s, prior, kind, toggled)));
+          } finally {
+            s.db.close();
+          }
+        }
+      }
+    }
+  });
+}
+
+Future<Json> _adjacent(Rehearsal s, String mode) async {
+  seed(s, 'R07', 'floor');
+  setBody(s.sql, 100, '船票上的墨迹尚未干。');
+  const observer = '林舟';
+  final noise = mode.contains('noise');
+  final right = ['read', 'edit', 'memory', 'reference'];
+  final row = <String, dynamic>{'mode': mode};
+  final flow = <String>[];
+  row['flow'] = flow;
+  Future<void> resume() async {
+    s.restart();
+    flow.add((await s.recover('g'))['phase']);
+  }
+
+  try {
+    s.model.run = (c) => switch (c.number) {
+      2 => [
+        if (noise)
+          event(
+            s.plan['first'],
+            subject: '私信',
+            property: '暗号',
+            observer: '船夫',
+            value: '水鸟',
+          ),
+        event(
+          s.plan['first'],
+          subject: '陈默',
+          property: '姓名',
+          observer: observer,
+          value: '只听说过名字',
+        ),
+      ],
+      _ => [],
+    };
+    await s.act('rebuildMemory');
+    final req = s.startRequest('g', observer: observer, grants: right);
+    if (mode.contains('ticket')) {
+      final page = s.db.locateHistory(
+        req,
+        HistoryQuery('陈默'),
+        scope: historical(
+          kind: HistoryKind.memory,
+          first: 2,
+          last: 2,
+          until: 100,
+        ),
+      );
+      await s.send(req, history: page.select([0]));
+      page.close();
+    } else {
+      await s.send(req);
+    }
+    flow.add((await s.search('g', '陈默', memory: true))['phase']);
+    await resume();
+    flow.add(
+      (await s.step(
+        'g',
+        actor: (v) async {
+          final hit = visible(v).first;
+          row['tools'] = [for (final t in v['tools']) t['name']];
+          row['scope'] = v['scope'];
+          row['history'] = v['history'];
+          row['hash'] = digest(v);
+          return {
+            'kind': 'replace',
+            'text': '林舟继续等待。',
+            'refs': [hit['ref']],
+          };
+        },
+      ))['phase'],
+    );
+    s.restart();
+    row['valid'] = s.draft('g')['valid'];
+    row['cited'] = s.draft('g')['cited'];
+    final reg = await s.register('g');
+    row['registered'] = reg['proposal'];
+    s.restart();
+    row['accepted'] = await s.decide(reg['proposal'], accept: true);
+  } on LibraryFailure catch (e) {
+    row['error'] = e.code;
+  } on Denied catch (e) {
+    row['error'] = e.reason;
+  }
+  row['calls'] = s.calls.length;
+  row['automatic'] = s.automatic;
+  return row;
+}
+
+Future<void> _runAdjacent() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final mode in [
+      'personal',
+      'personal-noise',
+      'personal-ticket',
+      'personal-ticket-noise',
+    ]) {
+      final s = Rehearsal(plan, limit: 16384);
+      try {
+        stdout.writeln(jsonEncode(await _adjacent(s, mode)));
+      } finally {
+        s.db.close();
+      }
+    }
+  });
+}
+
+Future<void> main() async {
+  await _runAdjacent();
+  await _runDisputes();
+  await _runEpoch();
+}

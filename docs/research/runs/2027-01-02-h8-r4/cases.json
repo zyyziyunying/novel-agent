@@ -1,0 +1,30 @@
+{
+  "baseline": "77b7364",
+  "runtime": "221c633",
+  "r3": "0341ca31f68be6bbdee6cb61d55ba2e0cd56256d2315b5d358c5eadfd3f08e2b",
+  "rounds": 3,
+  "before": 576,
+  "after": 612,
+  "common": 192,
+  "extra": 12,
+  "regression": 1420,
+  "groups": {
+    "access": "f5e9894874f52b6719ad0704b7b12290e0d10136823d0bf49655e65a10f4748a",
+    "history": "68387cf647c66b848a4ca6507e7a97756c3f11fffea604c1f5ec0d3dbfe3024f",
+    "clock": "6cc89564cb8e83943b35aa1bf98a856aea87a0d60d94b27c226234bb26608bac",
+    "cross": "b54dca7a790af0e6635da9819d8ebbcd33125f9e86f280afe66277204b407457"
+  },
+  "audit": {
+    "audit-adjacent.jsonl": "8b5aed6a377c5cdeb86a267d9de32434939109d14f9fd80b3640aab21d2d9414",
+    "audit-boundary.jsonl": "872edd8343d38178cc79fb07d5117796d1d63e3854f14a6b561fa0ad7a990164",
+    "audit-clock.jsonl": "192ed9428f7cd6cffb32c4c27ddade624730baf01afc29ba9d4202c0e99b1967",
+    "audit-correct-h83.jsonl": "6e579da44b11616f8dcee8a499fe67a4c2ab3812bdcf2c79631928d779dfa1ef",
+    "audit-correct-h84.jsonl": "fd2d76432fe53f0856f16a5deeaf598efed06d6b23ed31de1da9464930e396f5",
+    "audit-correct-r3.jsonl": "c41224307232e70362e4646aaf25f46428964095a95cf388f7a918e8a36f3981",
+    "audit-correct.jsonl": "f718f0f99e4891d2af0f4a5a218617b057f09e77a3aa0924441221468cef8f20",
+    "audit-enablePlain.jsonl": "2959fbdbb3290031cc940994c46865e8bacb8af9a868d3b68ab5e164f9f36599",
+    "audit-own.jsonl": "25d71acf54df2335e51a736672b109a477ad0c24f779501dee1d117346992974",
+    "audit-result.jsonl": "45b525b6c627c79954c8e85c6d49c9984c3dda1607e1b3f7fa3b84d6a254e73a",
+    "audit-sibling.jsonl": "6fd0de4fa5c3d6be1785fdc3dfe5feb35409977731bbcb19ebfad8bf1546366e"
+  }
+}

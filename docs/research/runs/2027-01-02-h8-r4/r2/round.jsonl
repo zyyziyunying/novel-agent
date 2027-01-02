@@ -1,0 +1,3 @@
+{"hook":"event/reply","exit":-9,"first":"reselect","recorded":true,"control":2,"restore":"draft_conflict","answer":"notExecuted","retry":"reselect","add":"add","cursor":7,"linked":7,"round":2,"dialog":[],"automatic":0,"revision":0}
+{"hook":"journal/reply","exit":-9,"first":"checkpoint_busy","recorded":false,"control":1,"restore":"recover","answer":"ready","retry":"reselect","add":"add","cursor":8,"linked":8,"round":2,"dialog":["别写成亲见，明确说是听说。"],"automatic":0,"revision":0}
+{"hook":"reply","exit":-9,"first":"reselect","recorded":true,"control":2,"restore":"draft_conflict","answer":"ready","retry":"reselect","add":"add","cursor":8,"linked":8,"round":2,"dialog":["别写成亲见，明确说是听说。"],"automatic":0,"revision":0}

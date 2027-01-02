@@ -1,0 +1,91 @@
+--- a/finalization.dart
++++ b/finalization.dart
+@@ -187,35 +187,71 @@
+   // Expiry or a later work revision can prevent recovery. Reopen the
+   // committed prefix rather than relying on any rolled-back in-memory link.
+-  void _archiveUnavailable(CheckpointRef ref, LibraryFailure reason) {
++  void _archiveUnavailable(
++    CheckpointRef ref,
++    LibraryFailure reason, {
++    bool unknown = false,
++  }) {
+     if (_closed) return;
++    String? checkpoint;
+     try {
+       _transaction(() {
+         final b = _branch(ref);
+         try {
+-          if (b.replay.hold != null) return;
+-          final expired = reason == _expired;
+-          if (expired) {
++          final r = b.replay;
++          if (r.hold != null && !unknown) return;
++          // A clock fault alone is not expiry. A later durable work edit
++          // is independent of the current session state.
++          var expired = false;
++          if (reason == _expired) {
+             final t = _verifiedTick(b);
+-            if (_timeLeft(b, t) > 0) return;
+-            _recordClock(
+-              ref.work,
+-              ref.goal,
+-              b.context['checkpoint']['boot'],
+-              t,
+-            );
+-          } else {
+-            // A transient window or policy mismatch is not proof that
+-            // the selected work advanced. Only a later durable edit is.
++            expired =
++                _timeLeft(b, t) <= 0 ||
++                unknown && r.hold?['sent'] == true && t >= r.hold!['until'];
++            if (expired) {
++              _recordClock(
++                ref.work,
++                ref.goal,
++                b.context['checkpoint']['boot'],
++                t,
++              );
++            }
++          }
++          if (!expired) {
+             final Json basis = b.context['basis'];
+             final int? revision = _basis(ref.work, basis['chapter'])['event'];
+             final int previous = basis['event'] ?? 0;
+-            if (revision == null || revision <= previous) return;
+-          }
+-          if (!b.behind) _closeMissingEvent(b);
++            if (revision == null || revision <= previous) {
++              // A sent hold blocks dispatch, not proof of a separate
++              // committed control. Do not retire retryable cancellations.
++              if (unknown &&
++                  b.behind &&
++                  r.events[b.link['cursor']]['kind'] == 'cancelChild') {
++                _verifyGeneration(b);
++                final event = r.events[b.link['cursor']];
++                _publishCancellation(b, event);
++                _linkRetired(b, through: event);
++                _closeUnusedCancellations(b);
++              }
++              return;
++            }
++          }
++
++          _verifyGeneration(b);
++          if (!b.behind) {
++            _closeMissingEvent(b);
++          } else if (r.events.last['kind'] == 'reply') {
++            _archiveReply(b);
++            checkpoint = 'reply';
++          }
+           _archiveSteps(b, expired: expired);
++          if (_closeUnusedCancellations(b, retired: true)) {
++            checkpoint = 'unused';
++          }
++          if (checkpoint != null) _boundary?.call('r4/$checkpoint-before');
+         } finally {
+           b.journal.close();
+         }
+       });
++      if (checkpoint != null) _boundary?.call('r4/$checkpoint-after');
+     } on LibraryFailure {
+       // Preserve conflicting or untrusted evidence for audit.

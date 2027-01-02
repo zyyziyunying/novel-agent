@@ -1,0 +1,303 @@
+--- a/author_materials.dart
++++ b/author_materials.dart
+@@ -127,18 +127,4 @@
+             transferable: rights.contains('share'),
+             load: () {
+-              // The authorised locator stays stable if an unrelated
+-              // neighbour changes review status. Recheck the actual read
+-              // and every later dependency, including at author acceptance.
+-              if (_db
+-                  .select(
+-                    '''SELECT 1 FROM chapters c
+-                  WHERE c.work=? AND c.id=? AND c.head=? AND c.review=0
+-                    AND NOT EXISTS (SELECT 1 FROM impact_reviews r
+-                      WHERE r.work=c.work AND r.number=c.number AND r.decision IS NULL)''',
+-                    [w, ch, v],
+-                  )
+-                  .isEmpty) {
+-                return null;
+-              }
+               final text = body(w, ch, v);
+               return hidden.any(text.contains) ? null : text;
+@@ -156,9 +142,9 @@
+         });
+         if (text.length > 4096) continue;
+-        // Match the historical fact locator. A private sibling's event
+-        // index is not part of the visible provenance.
+-        final version = "${f['versionId']}/${digest(text)}";
+-        if (_blocked(hidden, version)) continue;
+-        ids?[(observer == null ? 'memory' : 'fact', f['number'], version)] =
++        ids?[(
++              observer == null ? 'memory' : 'fact',
++              f['number'],
++              "${f['node']}/${f['event']}",
++            )] =
+             f['node'];
+         grants.add(
+@@ -166,5 +152,5 @@
+             work: w,
+             chapter: f['number'],
+-            version: version,
++            version: "${f['node']}/${f['event']}",
+             start: 0,
+             end: text.length,
+--- a/author_run.dart
++++ b/author_run.dart
+@@ -161,17 +161,4 @@
+           }
+         } else {
+-          // A completed session can outlive disable/enable. Its grants cannot.
+-          if (_checkpoints && const ['add', 'retry', 'correct'].contains(op)) {
+-            final parent =
+-                j['session'] ??
+-                _one(
+-                  'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
+-                  [w, root],
+-                )['id'];
+-            final context = _json(_authorSession(w, root, parent)['context']);
+-            if (context['checkpoint']['epoch'] != lab['epoch']) {
+-              throw _invalidDraft;
+-            }
+-          }
+           if (op == 'start') {
+             _expected(j['revision']);
+--- a/checkpoint_journal.dart
++++ b/checkpoint_journal.dart
+@@ -110,8 +110,5 @@
+     } else {
+       _requireEvent(
+-        !terminal &&
+-            (kind == 'late' ||
+-                kind == 'release' ||
+-                e['at'] < state['binding']['until']),
++        !terminal && (kind == 'late' || e['at'] < state['binding']['until']),
+       );
+     }
+--- a/checkpoint_session.dart
++++ b/checkpoint_session.dart
+@@ -473,18 +473,8 @@
+         throw const LibraryFailure('unknown', '已发送的请求没有回执，保留占额并停止。');
+       }
+-      // A durable cancellation can be reconciled even when the claimant
+-      // cannot execute. The caller has verified this exact generation.
+-      if (_lab['enabled'] == 1) {
+-        _settleClosed(ref.work, ref.goal, claimant: b);
+-        if (b.behind &&
+-            r.events.last['kind'] == 'release' &&
+-            _authorSession(ref.work, ref.goal, ref.session)['state'] ==
+-                'cancelled') {
+-          throw _invalidDraft;
+-        }
+-      }
+       _validBranch(b);
+-      // A live recovery must not silently overwrite a different prefix.
+-      if (b.behind && r.events.last['kind'] == 'reply') _checkReplyPrefix(b);
++      // Finish any interruption after cancellation, before granting a
++      // sibling the right to continue. No call from status or reopen.
++      _settleClosed(ref.work, ref.goal);
+       final evidence = await _rebuildWindows(b);
+       _validBranch(b);
+--- a/checkpoint_step.dart
++++ b/checkpoint_step.dart
+@@ -60,17 +60,4 @@
+       if (e == _expired && b.replay.hold == null && _hasStep(id)) {
+         _archiveUnavailable(ref, e);
+-        // A transient clock failure after a reply can strand the old
+-        // in-memory owner behind a committed journal. Let the author
+-        // explicitly recover once the clock is trustworthy again.
+-        final event = b.replay.events.last;
+-        if (event['kind'] == 'reply' &&
+-            event['data']['request'] == id &&
+-            _db.select(
+-              "SELECT 1 FROM step_receipts WHERE id=? AND receipt LIKE '{\"pending\":%'",
+-              [id],
+-            ).isNotEmpty) {
+-          _owners.remove(ref.session);
+-          _authorWindows.remove(ref.session);
+-        }
+       }
+       rethrow;
+@@ -155,4 +142,5 @@
+     final fresh = spec?['mode'] == 'fresh';
+     final int n = c['basis']['number'], until = spec?['until'] ?? n;
++    final List rights = c['grants'];
+     final all = _windowMaterials(w, c, hidden);
+     final grants = child
+@@ -177,5 +165,9 @@
+       adopted: grants.map((g) => g.document).whereType<DocumentReference>(),
+     );
+-    final tools = child ? <Tool>{} : _windowTools(c);
++    final tools = {
++      if (child ? grants.isNotEmpty : rights.contains('read')) Tool.read,
++      if (child ? grants.isNotEmpty : rights.contains('read')) Tool.search,
++      if (!child && rights.contains('memory')) Tool.knowledge,
++    };
+     if (child &&
+         (r.attempts.where((a) => a['run'] == run).length >= 8 ||
+--- a/continuation.dart
++++ b/continuation.dart
+@@ -58,8 +58,5 @@
+   final paused = r.phase == 'waiting' && r.hold == null;
+   r.state[paused ? 'waitMs' : 'activeMs'] += now - r.time;
+-  // A release proves non-dispatch. Like a late record it grants no time.
+-  if (kind != 'late' && kind != 'release') {
+-    _requireEvent(r.state['activeMs'] < _activeMs);
+-  }
++  if (kind != 'late') _requireEvent(r.state['activeMs'] < _activeMs);
+   if (kind == 'reserve') {
+     _requireEvent(
+--- a/finalization.dart
++++ b/finalization.dart
+@@ -205,7 +205,5 @@
+           if (reason == _expired) {
+             final t = _verifiedTick(b);
+-            expired =
+-                _timeLeft(b, t) <= 0 ||
+-                unknown && r.hold?['sent'] == true && t >= r.hold!['until'];
++            expired = _timeLeft(b, t) <= 0;
+             if (expired) {
+               _recordClock(
+@@ -221,18 +219,5 @@
+             final int? revision = _basis(ref.work, basis['chapter'])['event'];
+             final int previous = basis['event'] ?? 0;
+-            if (revision == null || revision <= previous) {
+-              // A sent hold blocks dispatch, not proof of a separate
+-              // committed control. Do not retire retryable cancellations.
+-              if (unknown &&
+-                  b.behind &&
+-                  r.events[b.link['cursor']]['kind'] == 'cancelChild') {
+-                _verifyGeneration(b);
+-                final event = r.events[b.link['cursor']];
+-                _publishCancellation(b, event);
+-                _linkRetired(b, through: event);
+-                _closeUnusedCancellations(b);
+-              }
+-              return;
+-            }
++            if (revision == null || revision <= previous) return;
+           }
+
+--- a/harness/author_window.dart
++++ b/harness/author_window.dart
+@@ -106,9 +106,5 @@
+     final Json? h = _context['history'];
+     final List rights = _context['grants'];
+-    if (h != null &&
+-        !rights.contains(h['kind'] == 'prose' ? 'read' : 'memory')) {
+-      return {'kind': 'none', 'first': 0, 'last': 0, 'until': 0};
+-    }
+-    if (h == null && !_child && _context['basis']['number'] > 1) {
++    if (h == null && !_child) {
+       final int last = _context['basis']['number'] - 1;
+       final memory = {
+--- a/reconciliation.dart
++++ b/reconciliation.dart
+@@ -156,6 +156,7 @@
+   }
+
+-  void _checkReplyPrefix(_Branch b) {
++  void _archiveReply(_Branch b) {
+     final r = b.replay;
++    _verifyGeneration(b);
+     _requireEvent(
+       r.cursor == b.link['cursor'] + 1 &&
+@@ -171,12 +172,4 @@
+           row['dialog'] == jsonEncode(dialog.sublist(0, dialog.length - 1)),
+     );
+-  }
+-
+-  void _archiveReply(_Branch b) {
+-    _verifyGeneration(b);
+-    _checkReplyPrefix(b);
+-    final r = b.replay;
+-    final row = _authorSession(b.ref.work, b.ref.goal, b.ref.session);
+-    final List dialog = r.state['dialog'];
+     final Json data = r.events.last['data'];
+     _bindStep(b, data);
+@@ -205,10 +198,5 @@
+   // is damaged. Use only sessions with a committed, trusted close. The
+   // sibling claim can finish an interrupted release without reviving A.
+-  void _settleClosed(
+-    String work,
+-    String root, {
+-    String? session,
+-    _Branch? claimant,
+-  }) {
++  void _settleClosed(String work, String root, {String? session}) {
+     final rows = _db.select(
+       '''SELECT s.id,t.at FROM sessions s JOIN clock_stops t
+@@ -220,11 +208,10 @@
+     for (final row in rows) {
+       final ref = CheckpointRef(work, root, row['id']);
+-      final self = claimant?.ref.session == ref.session;
+-      if ((!self && _claiming.contains(ref.session)) ||
++      if (_claiming.contains(ref.session) ||
+           _stepping.containsKey(ref.session)) {
+         continue;
+       }
+       try {
+-        final b = self ? claimant! : _branch(ref);
++        final b = _branch(ref);
+         try {
+           if (b.replay.hold?['sent'] != false &&
+@@ -238,5 +225,5 @@
+           _boundary?.call('r4/release-after');
+         } finally {
+-          if (!self) b.journal.close();
++          b.journal.close();
+         }
+       } on LibraryFailure {
+@@ -296,11 +283,4 @@
+           b.link['cursor'] <= lastReserve + 1,
+     );
+-    // Check earlier durable IDs before a release can outlive its work
+-    // transaction. Never spend a refund whose association would roll back.
+-    for (final prior in r.events.take(lastReserve)) {
+-      if (prior['kind'] == 'reserve' || prior['kind'] == 'reply') {
+-        _checkStepId(b, prior['data']);
+-      }
+-    }
+     _checkStepId(b, e['data'], requireOpen: true);
+     _bindStep(b, e['data']);
+--- a/replay_window.dart
++++ b/replay_window.dart
+@@ -43,21 +43,10 @@
+     Json context,
+     List<String> hidden,
+-  ) => _materials(work, {
+-    ...context,
+-    'grants': [
+-      for (final k in context['grants'])
+-        if (k != 'reference') k,
+-    ],
+-  }, hidden);
+-
+-  Set<Tool> _windowTools(Json context) {
+-    final List rights = context['grants'];
+-    final Json? history = context['history'];
+-    if (history != null && !rights.contains(_requiredRight(history))) return {};
+-    return {
+-      if (rights.contains('read')) ...[Tool.read, Tool.search],
+-      if (rights.contains('memory')) Tool.knowledge,
+-    };
+-  }
++  ) => _materials(work, context, hidden)
++      .where(
++        (g) =>
++            const [Source.prose, Source.memory, Source.fact].contains(g.source),
++      )
++      .toList();
+
+   AuthorWindow _newWindow(_Branch b, String run, List<Passage> grants) =>
+@@ -95,5 +84,10 @@
+       observer: c['observer'],
+     );
+-    final tools = _windowTools(c);
++    final List rights = c['grants'];
++    final tools = {
++      if (rights.contains('read')) Tool.read,
++      if (rights.contains('read')) Tool.search,
++      if (rights.contains('memory')) Tool.knowledge,
++    };
+     final materialized = <String, List<Json>>{};
+     int units = 0;

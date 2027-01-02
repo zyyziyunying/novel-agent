@@ -1,0 +1,48 @@
+--- a/continuation.dart
++++ b/continuation.dart
+@@ -10,4 +10,23 @@
+ int _charge(Json data, int output) =>
+     ((data['inner'] == 0 ? data['units'] : data['inner']) as int) + 4 * output;
++
++// A late event keeps the actual arrival time for audit and the shared
++// clock floor. The last interval was spent with an outstanding request.
++// Only a verified whole-session stop may clip this interval.
++int _activeThrough(_Replay r, int? closedAt) {
++  final int elapsed = r.state['activeMs'];
++  if (closedAt == null ||
++      closedAt < 0 ||
++      closedAt >= r.time ||
++      r.events.last['kind'] != 'late') {
++    return elapsed;
++  }
++  _requireEvent(
++    r.events[r.cursor - 2]['at'] <= closedAt &&
++        r.hold?['sent'] == true &&
++        r.time - closedAt <= elapsed,
++  );
++  return elapsed - (r.time - closedAt);
++}
+
+ Json _charges(_Replay r) {
+@@ -39,5 +58,8 @@
+   final paused = r.phase == 'waiting' && r.hold == null;
+   r.state[paused ? 'waitMs' : 'activeMs'] += now - r.time;
+-  if (kind != 'late') _requireEvent(r.state['activeMs'] < _activeMs);
++  // A release proves non-dispatch. Like a late record it grants no time.
++  if (kind != 'late' && kind != 'release') {
++    _requireEvent(r.state['activeMs'] < _activeMs);
++  }
+   if (kind == 'reserve') {
+     _requireEvent(
+@@ -283,4 +305,5 @@
+         known = max(known, r.time);
+         final totals = _charges(r);
++        totals['activeMs'] = _activeThrough(r, row['at']);
+         for (final k in totals.keys.where(out.containsKey)) {
+           out[k] += totals[k];
+@@ -333,4 +356,5 @@
+     );
+     final at = _now();
++    if (_bootIdentity() != clock['boot']) throw _expired;
+     final timeout = min(cap, until) - at;
+     if (timeout <= 0) throw _expired;

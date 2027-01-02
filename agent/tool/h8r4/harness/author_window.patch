@@ -1,0 +1,147 @@
+--- a/harness/author_window.dart
++++ b/harness/author_window.dart
+@@ -18,13 +18,16 @@
+   AuthorWindow({
+     required Json context,
++    List<Json> local = const [],
+     required this.run,
+     required this.current,
+     required this.permits,
+     this.limit = 16384,
+-  }) : _context = _clone(context) {
++  }) : _context = _clone(context),
++       _local = local.map(_clone).toList() {
+     if (limit <= 0 || limit > 16384) throw const Denied('inputLimit');
+   }
+
+   final Json _context;
++  final List<Json> _local;
+   final String run;
+   final int limit;
+@@ -55,5 +58,5 @@
+   // both before this callback and at settlement. Compare the actual returned
+   // slice against that exact session's original grant as well.
+-  void _admit(Json entry) {
++  void _admit(Json entry, Json receipts) {
+     if (entry.containsKey('navigationOnly')) {
+       throw const Denied('historyConflict');
+@@ -63,22 +66,33 @@
+       offset++;
+       final String ref = readText(hit['ref']);
+-      final List granted = _context['history']?['pins'] ?? [];
+-      final quote = readText(hit['quote']);
++      final Json? ticket = _context['history'];
++      bool matches(dynamic p) => const [
++        'chapter',
++        'version',
++        'start',
++        'end',
++        'source',
++      ].every((k) => p[k] == hit[k]);
++      final hash = digest(readText(hit['quote']));
++      // Historical pins carry their observer on the ticket. Ordinary grants
++      // name a range only. Require the exact receipt of this run as well.
++      final Json? receipt = receipts[ref];
++      final granted = ticket == null
++          ? _local.any((p) => matches(p) && p['observer'] == hit['observer']) &&
++                receipt != null &&
++                receipt['run'] == run &&
++                receipt['pin']['ref'] == ref &&
++                receipt['pin']['observer'] == hit['observer'] &&
++                matches(receipt['pin']) &&
++                receipt['pin']['digest'] == hash
++          : ticket['observer'] == hit['observer'] &&
++                (ticket['pins'] as List).any(
++                  (p) => matches(p) && p['digest'] == hash,
++                );
+       if (_child ||
+           ref != '$run/e$_previousAttempt-$offset' ||
+           _receipts.containsKey(ref) ||
+-          hit['observer'] != _context['history']?['observer'] ||
+           hit['observer'] != _context['observer'] ||
+-          !granted.any(
+-            (p) =>
+-                p['digest'] == digest(quote) &&
+-                const [
+-                  'chapter',
+-                  'version',
+-                  'start',
+-                  'end',
+-                  'source',
+-                ].every((k) => p[k] == hit[k]),
+-          )) {
++          !granted) {
+         throw const Denied('invalidCitation');
+       }
+@@ -91,4 +105,28 @@
+   Json get scope {
+     final Json? h = _context['history'];
++    final List rights = _context['grants'];
++    if (h != null &&
++        !rights.contains(h['kind'] == 'prose' ? 'read' : 'memory')) {
++      return {'kind': 'none', 'first': 0, 'last': 0, 'until': 0};
++    }
++    if (h == null && !_child && _context['basis']['number'] > 1) {
++      final int last = _context['basis']['number'] - 1;
++      final memory = {
++        'kind': 'memory',
++        'first': 1,
++        'last': last,
++        'until': last,
++      };
++      if (rights.contains('read') && _context['observer'] == null) {
++        return {
++          'kind': 'prose',
++          'first': last > 8 ? last - 7 : 1,
++          'last': last,
++          'until': last,
++          if (rights.contains('memory')) 'memory': memory,
++        };
++      }
++      if (rights.contains('memory')) return memory;
++    }
+     return {
+       'kind': h?['kind'] ?? 'none',
+@@ -99,5 +137,5 @@
+   }
+
+-  void _sync(Json input) {
++  void _sync(Json input, Json receipts) {
+     final task = Map.of(input)..remove('remaining');
+     final List items = task.remove('history');
+@@ -129,9 +167,10 @@
+       }
+       final catalog = <Json>[
+-        if (grants.contains('read') && h?['kind'] == 'prose')
+-          for (final p in h!['pins'])
+-            {
+-              for (final k in ['chapter', 'version', 'start', 'end']) k: p[k],
+-            },
++        if (grants.contains('read') && _context['observer'] == null)
++          for (final p in h?['pins'] ?? _local)
++            if (p['source'] == 'prose')
++              {
++                for (final k in ['chapter', 'version', 'start', 'end']) k: p[k],
++              },
+       ];
+       if (digest(task['catalog'] ?? []) != digest(catalog) ||
+@@ -210,5 +249,5 @@
+         if (digest(raw) != _prefix[i]) throw const Denied('historyConflict');
+       } else {
+-        _admit(raw);
++        _admit(raw, receipts);
+       }
+     }
+@@ -220,4 +259,5 @@
+     Json input, {
+     required int attempt,
++    Json receipts = const {},
+     Decide? actor,
+     Json? schedule,
+@@ -243,5 +283,5 @@
+       }
+       final previous = _prefix.length;
+-      _sync(raw);
++      _sync(raw, receipts);
+       int units(Iterable events) => events.fold<int>(
+         0,

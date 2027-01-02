@@ -1,0 +1,130 @@
+// Independent of the A01–36 score. Rebuild the same mixed scopes twice
+// before asking and again before answering, without a transport call.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show setBody;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../../story_test.dart' show event;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+Future<Json> exercise(Rehearsal s, String kind) async {
+  seed(s, 'R07', 'floor');
+  setBody(s.sql, 100, '船票上的墨迹尚未干。');
+  final observer = ['observer', 'observerTicket'].contains(kind) ? '林舟' : null;
+  s.model.run = (c) => switch (c.number) {
+    2 => [
+      event(
+        s.plan['first'],
+        subject: '陈默',
+        property: '姓名',
+        observer: observer,
+        value: '只听说过名字',
+      ),
+    ],
+    11 => [event(c.body, subject: '暗号', property: '暗号', observer: '船夫')],
+    _ => [],
+  };
+  await s.act('rebuildMemory');
+  const rights = ['read', 'memory', 'reference'];
+  final key = kind == 'narrow' ? 'add' : 'g';
+  if (kind == 'narrow') {
+    await s.start('g', grants: rights);
+    await s.control(
+      'g',
+      'add',
+      id: key,
+      fields: {
+        'session': 'g',
+        'grants': ['reference'],
+        'text': '只追问。',
+      },
+    );
+  } else if (kind == 'observerTicket') {
+    await s.start('g', observer: observer, grants: rights, last: 100);
+  } else {
+    await s.send(
+      s.startRequest(
+        'g',
+        observer: observer,
+        grants: switch (kind) {
+          'reference' => ['reference'],
+          'memory' => ['memory', 'reference'],
+          _ => rights,
+        },
+      ),
+    );
+  }
+  final trace = <String>[];
+  Future<void> resume() async {
+    s.restart();
+    trace.add((await s.recover(key))['phase']);
+  }
+
+  if (!['narrow', 'reference'].contains(kind)) {
+    trace.add((await s.search(key, '陈默', memory: true))['phase']);
+    if (kind == 'mixed') {
+      await resume();
+      trace.add((await s.search(key, '墨迹'))['phase']);
+    }
+  }
+  await resume();
+  await resume();
+  trace.add((await s.ask(key))['phase']);
+  await resume();
+  trace.add((await s.reply(key))['phase']);
+  trace.add(
+    (await s.step(
+      key,
+      actor: (v) async {
+        require(v['history'].last['author'] != null, 'answer lost');
+        return {'kind': 'answer', 'text': '仍需核实。', 'refs': []};
+      },
+    ))['phase'],
+  );
+  final presented = s.views.last;
+  final encoded = jsonEncode(s.views);
+  return {
+    'kind': kind,
+    'trace': trace,
+    'calls': s.views.length,
+    'automatic': s.automatic,
+    'ticket': s.context(key)['history'] != null,
+    'tools': [for (final t in presented['tools']) t['name']],
+    'catalog': [for (final p in presented['catalog'] ?? []) p['chapter']],
+    'scope': presented['scope'],
+    'sources': [
+      for (final p in visible(presented))
+        [p['source'], p['chapter'], p['observer']],
+    ],
+    'leak': ['水鸟', '私信暗号', '陈默这个名字'].any(encoded.contains),
+    'generation': s.status(key)['generation'],
+    'owner': s.status(key)['owner'],
+  };
+}
+
+Future<void> main() async {
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (final name in [
+      'reference',
+      'memory',
+      'mixed',
+      'observer',
+      'observerTicket',
+      'narrow',
+    ]) {
+      final s = Rehearsal(plan, limit: 16384);
+      try {
+        stdout.writeln(jsonEncode(await exercise(s, name)));
+      } finally {
+        s.db.close();
+      }
+    }
+  });
+}

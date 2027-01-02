@@ -1,0 +1,48 @@
+--- a/checkpoint_step.dart
++++ b/checkpoint_step.dart
+@@ -60,4 +60,17 @@
+       if (e == _expired && b.replay.hold == null && _hasStep(id)) {
+         _archiveUnavailable(ref, e);
++        // A transient clock failure after a reply can strand the old
++        // in-memory owner behind a committed journal. Let the author
++        // explicitly recover once the clock is trustworthy again.
++        final event = b.replay.events.last;
++        if (event['kind'] == 'reply' &&
++            event['data']['request'] == id &&
++            _db.select(
++              "SELECT 1 FROM step_receipts WHERE id=? AND receipt LIKE '{\"pending\":%'",
++              [id],
++            ).isNotEmpty) {
++          _owners.remove(ref.session);
++          _authorWindows.remove(ref.session);
++        }
+       }
+       rethrow;
+@@ -142,6 +155,5 @@
+     final fresh = spec?['mode'] == 'fresh';
+     final int n = c['basis']['number'], until = spec?['until'] ?? n;
+-    final List rights = c['grants'];
+-    final all = _materials(w, c, hidden);
++    final all = _windowMaterials(w, c, hidden);
+     final grants = child
+         ? [
+@@ -165,12 +177,5 @@
+       adopted: grants.map((g) => g.document).whereType<DocumentReference>(),
+     );
+-    final tools = {
+-      if (child ? grants.isNotEmpty : rights.contains('read')) Tool.read,
+-      if (child
+-          ? grants.isNotEmpty
+-          : rights.contains('read') || rights.contains('reference'))
+-        Tool.search,
+-      if (!child && rights.contains('memory')) Tool.knowledge,
+-    };
++    final tools = child ? <Tool>{} : _windowTools(c);
+     if (child &&
+         (r.attempts.where((a) => a['run'] == run).length >= 8 ||
+@@ -245,4 +250,5 @@
+             view,
+             projection,
++            grants,
+             schedule,
+             request,

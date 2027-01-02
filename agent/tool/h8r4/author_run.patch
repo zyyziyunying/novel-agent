@@ -1,0 +1,86 @@
+--- a/author_run.dart
++++ b/author_run.dart
+@@ -97,4 +97,5 @@
+     String? allocated;
+     List<String>? retired;
++    CheckpointRef? closing;
+     final root = op == 'start' ? id : j['root'] as String?;
+     if (history != null &&
+@@ -147,7 +148,11 @@
+         if (root == null) {
+           if (j['epoch'] != lab['epoch']) throw _invalidDraft;
+-          _db.execute('UPDATE lab SET enabled=?,epoch=epoch+1', [
+-            op == 'enable' ? 1 : 0,
+-          ]);
++          // Enabling an enabled site is a receipt-only operation. A new
++          // request must not invalidate live sessions across the library.
++          if (!_checkpoints || op != 'enable' || lab['enabled'] != 1) {
++            _db.execute('UPDATE lab SET enabled=?,epoch=epoch+1', [
++              op == 'enable' ? 1 : 0,
++            ]);
++          }
+           if (op == 'disable') {
+             _db.execute(
+@@ -156,4 +161,17 @@
+           }
+         } else {
++          // A completed session can outlive disable/enable. Its grants cannot.
++          if (_checkpoints && const ['add', 'retry', 'correct'].contains(op)) {
++            final parent =
++                j['session'] ??
++                _one(
++                  'SELECT id FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC LIMIT 1',
++                  [w, root],
++                )['id'];
++            final context = _json(_authorSession(w, root, parent)['context']);
++            if (context['checkpoint']['epoch'] != lab['epoch']) {
++              throw _invalidDraft;
++            }
++          }
+           if (op == 'start') {
+             _expected(j['revision']);
+@@ -258,4 +276,7 @@
+             }
+             if (op == 'cancel' || op == 'retry') {
++              if (_checkpoints && op == 'cancel') {
++                closing = CheckpointRef(w, root, j['session']);
++              }
+               final a = _authorSession(w, root, j['session']);
+               if (['cancelled', 'superseded'].contains(a['state'])) {
+@@ -408,4 +429,13 @@
+           jsonEncode(result),
+         ]);
++        if (allocated != null) {
++          final b = _branch(CheckpointRef(w, root!, allocated!));
++          try {
++            _publishClock(b);
++          } finally {
++            b.journal.close();
++          }
++          _boundary?.call('r4/initial-before');
++        }
+         return result;
+       });
+@@ -413,4 +443,12 @@
+       created?.ledger.close();
+       rethrow;
++    }
++    // A journal commit cannot be rolled back with its work transaction.
++    // Establish durable cancellation before appending any release event.
++    if (closing case final CheckpointRef ref) {
++      _owners.remove(ref.session);
++      _authorWindows.remove(ref.session);
++      _boundary?.call('r4/closed');
++      _settleClosed(ref.work, ref.goal, session: ref.session);
+     }
+     if (retired != null) {
+@@ -421,5 +459,8 @@
+       _boundary?.call('round/published');
+     }
+-    if (allocated != null) _owners[allocated!] = 0;
++    if (allocated != null) {
++      _boundary?.call('r4/initial-after');
++      _owners[allocated!] = 0;
++    }
+     checkpoint?.call('committed');
+     for (final t

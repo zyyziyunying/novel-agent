@@ -1,0 +1,162 @@
+--- a/reconciliation.dart
++++ b/reconciliation.dart
+@@ -156,7 +156,27 @@
+   }
+
++  void _checkReplyPrefix(_Branch b) {
++    final r = b.replay;
++    _requireEvent(
++      r.cursor == b.link['cursor'] + 1 &&
++          r.hold == null &&
++          r.events.last['kind'] == 'reply',
++    );
++    final List dialog = r.state['dialog'];
++    final row = _authorSession(b.ref.work, b.ref.goal, b.ref.session);
++    // A later work edit or expiry can leave the durable session waiting.
++    // Only complete the exact prefix that preceded this answer.
++    _requireEvent(
++      dialog.isNotEmpty &&
++          row['dialog'] == jsonEncode(dialog.sublist(0, dialog.length - 1)),
++    );
++  }
++
+   void _archiveReply(_Branch b) {
++    _verifyGeneration(b);
++    _checkReplyPrefix(b);
+     final r = b.replay;
+-    _requireEvent(r.cursor == b.link['cursor'] + 1 && r.hold == null);
++    final row = _authorSession(b.ref.work, b.ref.goal, b.ref.session);
++    final List dialog = r.state['dialog'];
+     final Json data = r.events.last['data'];
+     _bindStep(b, data);
+@@ -164,6 +184,6 @@
+     _db.execute(
+       '''UPDATE sessions SET dialog=? WHERE work=? AND goal=? AND id=?
+-         AND state IN ('cancelled','superseded')''',
+-      [jsonEncode(r.state['dialog']), ...b.ref._args],
++         AND dialog=?''',
++      [jsonEncode(dialog), ...b.ref._args, row['dialog']],
+     );
+     if (_db.updatedRows != 1) throw _corrupt;
+@@ -182,5 +202,49 @@
+   }
+
+-  // Called only by an explicit correction, inside its work transaction.
++  // Cancellation must remain effective even if a work link or a journal
++  // is damaged. Use only sessions with a committed, trusted close. The
++  // sibling claim can finish an interrupted release without reviving A.
++  void _settleClosed(
++    String work,
++    String root, {
++    String? session,
++    _Branch? claimant,
++  }) {
++    final rows = _db.select(
++      '''SELECT s.id,t.at FROM sessions s JOIN clock_stops t
++         ON t.work=s.work AND t.goal=s.goal AND t.session=s.id
++         WHERE s.work=? AND s.goal=? AND s.state='cancelled'
++           AND t.at>=0 AND (? IS NULL OR s.id=?)''',
++      [work, root, session, session],
++    );
++    for (final row in rows) {
++      final ref = CheckpointRef(work, root, row['id']);
++      final self = claimant?.ref.session == ref.session;
++      if ((!self && _claiming.contains(ref.session)) ||
++          _stepping.containsKey(ref.session)) {
++        continue;
++      }
++      try {
++        final b = self ? claimant! : _branch(ref);
++        try {
++          if (b.replay.hold?['sent'] != false &&
++              !(b.behind && b.replay.events.last['kind'] == 'release')) {
++            continue;
++          }
++          _transaction(() {
++            _releaseRetired(b, row['at']);
++            _boundary?.call('r4/release-before');
++          });
++          _boundary?.call('r4/release-after');
++        } finally {
++          if (!self) b.journal.close();
++        }
++      } on LibraryFailure {
++        // Keep the original reservation and receipt for audit.
++      }
++    }
++  }
++
++  // An explicit correction may itself be establishing the retirement.
+   // _branch validates the complete hash chain, scope and committed cursor.
+   // Never use the regular delivery/claim path to reconcile a retired run.
+@@ -209,28 +273,5 @@
+           continue;
+         }
+-        final now = _now(), boot = _bootIdentity();
+-        _clockFloor(work, root, boot, now);
+-        if (boot != r.state['binding']['boot'] || now < r.time) throw _expired;
+-        _totals(b, now, strict: true);
+-        // Use only the final reserve with no intervening sent marker.
+-        final lastReserve = r.events.length - (releaseAhead ? 2 : 1);
+-        _requireEvent(lastReserve >= 1);
+-        final e = r.events[lastReserve];
+-        _requireEvent(
+-          e['kind'] == 'reserve' &&
+-              e['run'] == r.events.last['run'] &&
+-              b.link['cursor'] >= lastReserve &&
+-              b.link['cursor'] <= lastReserve + 1,
+-        );
+-        _bindStep(b, e['data']);
+-        if (!releaseAhead) {
+-          // A release carries no decision. Already-closed execution stops
+-          // at the trusted close time, not when accounting is retried.
+-          final int at = row['at'] ?? now;
+-          if (at < r.time || at > now) throw _expired;
+-          b.journal.append(r, at, 'release', e['run'], {}, boundary: _boundary);
+-        }
+-        _archiveSteps(b);
+-        _advanceClock(work, root);
++        _releaseRetired(b, row['at']);
+       } finally {
+         b.journal.close();
+@@ -238,3 +279,40 @@
+     }
+   }
++
++  void _releaseRetired(_Branch b, int? closedAt) {
++    final r = b.replay, work = b.ref.work, root = b.ref.goal;
++    _verifyGeneration(b);
++    final now = _verifiedTick(b);
++    final releaseAhead = b.behind && r.events.last['kind'] == 'release';
++    _totals(b, now, strict: true);
++    // Use only the final reserve with no intervening sent marker.
++    final lastReserve = r.events.length - (releaseAhead ? 2 : 1);
++    _requireEvent(lastReserve >= 1);
++    final e = r.events[lastReserve];
++    _requireEvent(
++      e['kind'] == 'reserve' &&
++          e['run'] == r.events.last['run'] &&
++          b.link['cursor'] >= lastReserve &&
++          b.link['cursor'] <= lastReserve + 1,
++    );
++    // Check earlier durable IDs before a release can outlive its work
++    // transaction. Never spend a refund whose association would roll back.
++    for (final prior in r.events.take(lastReserve)) {
++      if (prior['kind'] == 'reserve' || prior['kind'] == 'reply') {
++        _checkStepId(b, prior['data']);
++      }
++    }
++    _checkStepId(b, e['data'], requireOpen: true);
++    _bindStep(b, e['data']);
++    if (!releaseAhead) {
++      // A release carries no decision. Already-closed execution stops
++      // at the trusted close time, not when accounting is retried.
++      final at = closedAt ?? now;
++      if (at < r.time || at > now) throw _expired;
++      b.journal.append(r, at, 'release', e['run'], {}, boundary: _boundary);
++      if (closedAt != null) _boundary?.call('r4/released');
++    }
++    _archiveSteps(b);
++    _advanceClock(work, root);
++  }
+ }

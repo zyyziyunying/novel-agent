@@ -1,0 +1,470 @@
+{
+  "D01": {
+    "kind": "control",
+    "prior": "active",
+    "op": "none",
+    "expected": "旧分支继续计时，累计到期"
+  },
+  "D02": {
+    "kind": "control",
+    "prior": "active",
+    "op": "replay",
+    "expected": "旧分支继续计时，累计到期"
+  },
+  "D03": {
+    "kind": "control",
+    "prior": "active",
+    "op": "repeat",
+    "expected": "旧分支继续计时，累计到期"
+  },
+  "D04": {
+    "kind": "control",
+    "prior": "active",
+    "op": "reselect",
+    "expected": "旧分支封存，新分支等待后可恢复并推进"
+  },
+  "D05": {
+    "kind": "control",
+    "prior": "active",
+    "op": "repeatCancel",
+    "expected": "旧分支封存，新分支等待后可恢复并推进"
+  },
+  "D06": {
+    "kind": "control",
+    "prior": "active",
+    "op": "disableEnable",
+    "expected": "增代两次，旧会话失效不能另拟"
+  },
+  "D07": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "none",
+    "expected": "等待不耗执行，恢复后可回答并推进"
+  },
+  "D08": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "replay",
+    "expected": "等待不耗执行，恢复后可回答并推进"
+  },
+  "D09": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "repeat",
+    "expected": "等待不耗执行，恢复后可回答并推进"
+  },
+  "D10": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "reselect",
+    "expected": "旧分支封存，新分支等待后可恢复并推进"
+  },
+  "D11": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "repeatCancel",
+    "expected": "旧分支封存，新分支等待后可恢复并推进"
+  },
+  "D12": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "disableEnable",
+    "expected": "增代两次，旧会话失效不能另拟"
+  },
+  "D13": {
+    "kind": "control",
+    "prior": "active",
+    "op": "wrongEpoch",
+    "expected": "拒绝，代次不变"
+  },
+  "D14": {
+    "kind": "control",
+    "prior": "waiting",
+    "op": "conflict",
+    "expected": "异参冲突，代次不变"
+  },
+  "D15": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "active",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D16": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "active",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D17": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "active",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D18": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "life",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D19": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "life",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D20": {
+    "kind": "claim",
+    "tail": "start",
+    "limit": "life",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D21": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "active",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D22": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "active",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D23": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "active",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D24": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "life",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D25": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "life",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D26": {
+    "kind": "claim",
+    "tail": "reply",
+    "limit": "life",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D27": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "active",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D28": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "active",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D29": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "active",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D30": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "life",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D31": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "life",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D32": {
+    "kind": "claim",
+    "tail": "cancelChild",
+    "limit": "life",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D33": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "active",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D34": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "active",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D35": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "active",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D36": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "life",
+    "delta": -1,
+    "expected": "取得一次继续权，显式推进成功"
+  },
+  "D37": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "life",
+    "delta": 0,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D38": {
+    "kind": "claim",
+    "tail": "settle",
+    "limit": "life",
+    "delta": 1,
+    "expected": "拒绝继续权，不增代、不派发"
+  },
+  "D39": {
+    "kind": "reply",
+    "tail": "reply",
+    "limit": "life",
+    "delta": -1,
+    "expected": "正常回执并可推进"
+  },
+  "D40": {
+    "kind": "reply",
+    "tail": "reply",
+    "limit": "life",
+    "delta": 0,
+    "expected": "仅补历史回答，不发新权"
+  },
+  "D41": {
+    "kind": "reply",
+    "tail": "reply",
+    "limit": "life",
+    "delta": 1,
+    "expected": "仅补历史回答，不发新权"
+  },
+  "D42": {
+    "kind": "initial",
+    "op": "start",
+    "switchBoot": false,
+    "expected": "提交并可推进"
+  },
+  "D43": {
+    "kind": "initial",
+    "op": "start",
+    "switchBoot": true,
+    "expected": "禁止授权，作品事务回滚"
+  },
+  "D44": {
+    "kind": "initial",
+    "op": "add",
+    "switchBoot": false,
+    "expected": "提交并可推进"
+  },
+  "D45": {
+    "kind": "initial",
+    "op": "add",
+    "switchBoot": true,
+    "expected": "禁止授权，作品事务回滚"
+  },
+  "D46": {
+    "kind": "initial",
+    "op": "retry",
+    "switchBoot": false,
+    "expected": "提交并可推进"
+  },
+  "D47": {
+    "kind": "initial",
+    "op": "retry",
+    "switchBoot": true,
+    "expected": "禁止授权，作品事务回滚"
+  },
+  "D48": {
+    "kind": "initial",
+    "op": "correct",
+    "switchBoot": false,
+    "expected": "提交并可推进"
+  },
+  "D49": {
+    "kind": "initial",
+    "op": "correct",
+    "switchBoot": true,
+    "expected": "禁止授权，作品事务回滚"
+  },
+  "D50": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "none",
+    "expected": "一次合法进入及结算"
+  },
+  "D51": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "boot",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D52": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "regress",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D53": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "unavailable",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D54": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "single",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D55": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "active",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D56": {
+    "kind": "dispatch",
+    "point": "reserve",
+    "fault": "life",
+    "expected": "不写发送，仅留未发预留"
+  },
+  "D57": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "none",
+    "expected": "一次合法进入及结算"
+  },
+  "D58": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "boot",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D59": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "regress",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D60": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "unavailable",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D61": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "single",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D62": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "active",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D63": {
+    "kind": "dispatch",
+    "point": "sent",
+    "fault": "life",
+    "expected": "不进入模拟器，保留全部未知占额"
+  },
+  "D64": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "lead",
+    "delay": 0,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D65": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "lead",
+    "delay": 55000,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D66": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "lead",
+    "delay": 59983,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D67": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "r1",
+    "delay": 0,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D68": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "r1",
+    "delay": 55000,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D69": {
+    "kind": "late",
+    "op": "cancel",
+    "run": "r1",
+    "delay": 59983,
+    "expected": "整会话仅计 17 ms，未知不变"
+  },
+  "D70": {
+    "kind": "late",
+    "op": "cancelChild",
+    "run": "r1",
+    "delay": 0,
+    "expected": "主会话继续计时，未知不变"
+  },
+  "D71": {
+    "kind": "late",
+    "op": "cancelChild",
+    "run": "r1",
+    "delay": 55000,
+    "expected": "主会话继续计时，未知不变"
+  },
+  "D72": {
+    "kind": "late",
+    "op": "cancelChild",
+    "run": "r1",
+    "delay": 59983,
+    "expected": "主会话继续计时，未知不变"
+  }
+}

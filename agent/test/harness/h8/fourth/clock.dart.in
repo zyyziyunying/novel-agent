@@ -1,0 +1,541 @@
+// D01–72. Use the actual control, journal, transport and restart boundaries.
+// Persist no database identities or raw credentials.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _end = 86401000;
+const _question = {'kind': 'ask', 'text': '如何？'};
+
+Future<Json> _receipt(Future<Json> Function() act) async {
+  try {
+    final r = await act();
+    return {
+      for (final key in [
+        'op',
+        'phase',
+        'request',
+        'historical',
+        'cursor',
+        'kind',
+      ])
+        if (r.containsKey(key)) key: r[key],
+      'token': r.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  }
+}
+
+Future<String> _result(Future<Json> Function() act) async {
+  final r = await _receipt(act);
+  return r['error'] ?? r['op'] ?? r['phase'] ?? 'ok';
+}
+
+Future<Json> _add(Rehearsal s) =>
+    s.control('g', 'add', id: 'b', fields: {'session': 'g', 'text': '补充。'});
+
+Future<Json> _control(Rehearsal s, Json test) async {
+  final op = test['op'];
+  int epoch() => s.db.authorView(book)['epoch'];
+  AuthorRequest command(String id, {String kind = 'enable', int? version}) =>
+      AuthorRequest.fromJson({
+        'work': book,
+        'id': id,
+        'op': kind,
+        'revision': s.db.revision,
+        'epoch': version ?? epoch(),
+      });
+  final original = command('first');
+  final steps = <String>[];
+  Future<void> lab(AuthorRequest q) async {
+    steps.add(await _result(() => s.db.author(q)));
+  }
+
+  if (op == 'replay' || op == 'conflict') await lab(original);
+  final firstEpoch = epoch();
+  await s.send(s.startRequest('g', grants: ['edit']));
+  if (test['prior'] == 'waiting') await s.ask();
+  switch (op) {
+    case 'replay':
+      await lab(original);
+    case 'repeat' || 'repeatCancel':
+      await lab(command('next'));
+    case 'disableEnable':
+      await lab(command('off', kind: 'disable'));
+      await lab(command('on'));
+    case 'wrongEpoch':
+      await lab(command('next', version: epoch() + 1));
+    case 'conflict':
+      await lab(command('first', kind: 'disable'));
+    case 'reselect':
+      steps.add(await _result(() => s.control('g', 'reselect')));
+  }
+  final log = <String, dynamic>{
+    'initialEpoch': firstEpoch,
+    'steps': steps,
+    'epoch': epoch(),
+    'oldBlocked': s.status('g')['blocked'],
+    'enabled': s.db.authorView(book)['enabled'],
+    'add': await _result(() => _add(s)),
+  };
+  if (log['add'] == 'add') {
+    log['ask'] = await _result(() => s.ask('b'));
+    if (op == 'repeatCancel') {
+      log['cancel'] = await _result(
+        () => s.control('g', 'cancel', fields: {'session': 'g'}),
+      );
+    }
+    s.now += 7200000;
+    s.restart();
+    final st = s.status('b');
+    log.addAll({
+      'activeMs': st['totals']['activeMs'],
+      'waitMs': st['totals']['waitMs'],
+      'recover': await _result(() => s.recover('b')),
+      'reply': await _result(() => s.reply('b')),
+      'advance': await _result(() => s.ask('b')),
+      'generation': s.status('b')['generation'],
+    });
+  }
+  return {
+    ...log,
+    'closedAt': s.sessionProof('g')['closedAt'],
+    'calls': s.calls.length,
+  };
+}
+
+Future<Json> _claim(Rehearsal s, Json test, bool fixed) async {
+  final String tail = test['tail'];
+  final direct = test['kind'] == 'reply', life = test['limit'] == 'life';
+  await s.start(
+    'g',
+    grants: ['read', 'edit', if (tail == 'cancelChild') 'delegate'],
+  );
+  final id = life && !direct ? 'b' : 'g';
+  if (id == 'b') {
+    // The first session can legally wait until the last second. The
+    // second has the original deadline, without 24h of execution.
+    await s.ask();
+    s.now = _end - 1000;
+    await _add(s);
+  }
+  if (tail == 'reply') {
+    await s.ask(id);
+    if (!direct) await s.reply(id);
+  }
+  if (tail == 'cancelChild') {
+    await s.step(
+      id,
+      schedule: spawn('first', blind: true)..['args']['until'] = 101,
+    );
+    await s.control(
+      'g',
+      'cancelChild',
+      fields: {'session': id, 'run': 'r1'},
+      id: 'cancel-r1',
+    );
+  }
+  if (tail == 'settle') await s.search(id, '陈默');
+  final int end = life ? _end : 181000;
+  s.db.close();
+  s.now = end - 1;
+  final reads = <int>[];
+  bool tracking = false, armed = false, changed = false;
+  int calls = 0;
+  // The R3 snapshot has no hook for the last grant sample. Pin its
+  // fourth claim read / second association read. For R4 use the
+  // equivalent semantic point even if the number of earlier checks changes.
+  s.db = s.site.open(
+    onOpen: (d) => s.sql = d,
+    boot: () => s.boot,
+    windowLimit: 16384,
+    boundary: (pt) {
+      if (tracking && pt == (fixed ? 'publish/check' : 'journal/reply')) {
+        armed = true;
+      }
+    },
+    ticks: () {
+      if (armed) {
+        if (!changed && (fixed || reads.length == (direct ? 1 : 3))) {
+          changed = true;
+          s.now = end + (test['delta'] as int);
+        }
+        reads.add(s.now);
+      }
+      return s.now;
+    },
+    fixture: (_) async {
+      calls++;
+      return _question;
+    },
+  );
+  if (direct) await s.recover();
+  final before = s.status(id);
+  require(
+    before['events'].last['kind'] == (direct ? 'settle' : tail),
+    'wrong tail $tail',
+  );
+  tracking = true;
+  if (!direct && !fixed) armed = true;
+  Future<Json> action() => direct
+      ? s.db.stepCheckpoint(
+          s.ref(id),
+          token: before['token'],
+          reply: '只写听说',
+          request: 'step',
+        )
+      : s.recover(id, 'restore', before['token']);
+  final outcome = await _receipt(action);
+  tracking = false;
+  armed = false;
+  require(changed, 'missed grant boundary');
+  final st = s.status(id);
+  final floor = s.sql.select('SELECT at FROM goal_clocks').single['at'];
+  final beforeCalls = calls;
+  final advance = await _result(
+    () => s.db.stepCheckpoint(s.ref(id), token: st['token'], request: 'next'),
+  );
+  s.restart();
+  final replay = await _receipt(action);
+  final current = s.status(id);
+  final dialog =
+      jsonDecode(
+            s.sql.select('SELECT dialog FROM sessions WHERE id=?', [
+              id,
+            ]).single['dialog'],
+          )
+          as List;
+  return {
+    'reads': reads,
+    'until': end,
+    'outcome': outcome,
+    'floor': floor,
+    'before': before['generation'],
+    'tail': st['events'].last['kind'],
+    for (final key in [
+      'owner',
+      'blocked',
+      'generation',
+      'linked',
+      'cursor',
+      'totals',
+    ])
+      key: st[key],
+    'beforeCalls': beforeCalls,
+    'advance': advance,
+    'calls': calls,
+    'replay': replay,
+    'afterGeneration': current['generation'],
+    'afterOwner': current['owner'],
+    'answers': dialog.where((m) => m['author'] != null).length,
+  };
+}
+
+Future<Json> _initial(Rehearsal s, Json test, bool fixed) async {
+  final String op = test['op'];
+  if (op != 'start') await s.send(s.startRequest('g', grants: ['edit']));
+  final id = op == 'start' ? 'g' : 'b';
+  final q = op == 'start'
+      ? s.startRequest('g', grants: ['edit'])
+      : s.request('g', op, {
+          if (op != 'correct') 'session': 'g',
+          if (op != 'retry') 'text': '只写听说。',
+        }, id: id);
+  s.db.close();
+  bool armed = false, read = false;
+  int calls = 0;
+  s.db = s.site.open(
+    onOpen: (d) => s.sql = d,
+    boot: () => s.boot,
+    windowLimit: 16384,
+    boundary: (pt) {
+      if (pt == (fixed ? 'publish/check' : 'journal/start')) armed = true;
+    },
+    ticks: () {
+      if (armed && !read) {
+        read = true;
+        if (test['switchBoot']) s.boot = 'changed';
+      }
+      return s.now;
+    },
+    fixture: (_) async {
+      calls++;
+      return _question;
+    },
+  );
+  final outcome = await _result(() => s.send(q));
+  require(read, 'missed initial sample');
+  final st = s.db.authorResult(book, id) == null ? null : s.status(id);
+  final answer = st != null
+      ? await _result(
+          () => s.db.stepCheckpoint(
+            s.ref(id),
+            token: st['token'],
+            request: 'next',
+          ),
+        )
+      : null;
+  final switched = s.boot != 'test-boot';
+  s.boot = 'test-boot';
+  s.restart();
+  return {
+    'op': op,
+    'outcome': outcome,
+    'switched': switched,
+    'owner': st?['owner'],
+    'blocked': st?['blocked'],
+    'advance': answer,
+    'calls': calls,
+    'stored': s.db.authorResult(book, id) != null,
+    'sessions': [
+      for (final r in s.sql.select(
+        'SELECT id,state FROM sessions ORDER BY rowid',
+      ))
+        [r['id'], r['state']],
+    ],
+    'links': s.sql.select('SELECT session FROM checkpoint_links').length,
+    'targets': [
+      for (final r in s.sql.select('SELECT target FROM goals')) r['target'],
+    ],
+  };
+}
+
+Future<Json> _dispatch(Rehearsal s, Json test) async {
+  await s.start('g');
+  final String fault = test['fault'];
+  final id = fault == 'life' ? 'b' : 'g';
+  if (fault == 'active') {
+    await _add(s);
+    s.now = 90999;
+  }
+  if (fault == 'life') {
+    await s.ask();
+    s.now = _end - 1000;
+    await _add(s);
+  }
+  s.db.close();
+  bool armed = false;
+  int reads = 0;
+  final entries = <Json>[];
+  s.db = s.site.open(
+    onOpen: (d) => s.sql = d,
+    windowLimit: 16384,
+    boot: () => s.boot,
+    boundary: (key) {
+      if (key == test['point']) armed = true;
+    },
+    ticks: () {
+      // The first sample validates the branch and anchors the shared
+      // budget. The next one is the actual dispatch cut.
+      if (armed && ++reads == 2) {
+        switch (fault) {
+          case 'active':
+            s.now = 91000;
+          case 'single':
+            s.now += 60000;
+          case 'life':
+            s.now = _end;
+          case 'boot':
+            s.boot = 'changed';
+          case 'regress':
+            return s.now - 1;
+          case 'unavailable':
+            throw StateError('one failed clock read');
+        }
+      }
+      return s.now;
+    },
+    fixture: (_) async {
+      entries.add({'at': s.now, 'boot': s.boot, 'reads': reads});
+      return _question;
+    },
+  );
+  await s.recover(id);
+  final prior = s.status(id);
+  Future<Json> invoke() =>
+      s.db.stepCheckpoint(s.ref(id), token: prior['token'], request: 'try');
+  final outcome = await _result(invoke);
+  armed = false;
+  require(reads >= 2, 'missed dispatch cut');
+  final switched = s.boot != 'test-boot';
+  s.boot = 'test-boot';
+  s.restart();
+  final st = s.status(id);
+  final replay = await _result(invoke);
+  final Json hold = st['events'][1]['data'];
+  return {
+    'reads': reads,
+    'switched': switched,
+    'before': prior['totals'],
+    'entries': entries,
+    'outcome': outcome,
+    'replay': replay,
+    'events': [
+      for (final e in st['events']) [e['kind'], e['at']],
+    ],
+    'reservation': {
+      for (final k in ['inner', 'charge', 'at', 'until']) k: hold[k],
+    },
+    for (final k in [
+      'totals',
+      'phase',
+      'cursor',
+      'linked',
+      'owner',
+      'generation',
+    ])
+      k: st[k],
+  };
+}
+
+Json account(Rehearsal s) {
+  final status = s.status('g');
+  return {
+    'events': [
+      for (final e in status['events']) [e['kind'], e['at']],
+    ],
+    'end': s.sessionProof('g')['closedAt'],
+    'activeMs': status['totals']['activeMs'],
+    'unknown': status['totals']['unknownCost'],
+    'paid': status['totals']['paid'],
+    'requests': status['totals']['requests'],
+    'received': status['jobs']['r1'] == 'received',
+  };
+}
+
+Future<Json> cancel(Rehearsal s, String op, String run, int delay) async {
+  await s.start('g', grants: ['read', 'edit', 'delegate']);
+  final child = run == 'r1';
+  if (child) {
+    await s.step(
+      'g',
+      schedule: spawn('first', blind: true)..['args']['until'] = 101,
+    );
+  }
+  final entered = Completer<void>(), release = Completer<void>();
+  final token = s.status('g')['token'];
+  final pending = _result(
+    () => s.step(
+      'g',
+      run: run,
+      request: 'inflight',
+      actor: (_) async {
+        entered.complete();
+        await release.future;
+        return child
+            ? {
+                'kind': 'report',
+                'text': '只写听说。',
+                'refs': <String>[],
+                'counterRefs': <String>[],
+                'gaps': <String>[],
+              }
+            : {'kind': 'ask', 'text': '如何？'};
+      },
+    ),
+  );
+  await entered.future.timeout(const Duration(seconds: 5));
+  s.now += 17;
+  final control = await _result(
+    () => s.control(
+      'g',
+      op,
+      fields: {'session': 'g', if (op == 'cancelChild') 'run': 'r1'},
+    ),
+  );
+  final atCancel = account(s);
+  s.now += delay;
+  final beforeReturn = account(s);
+  release.complete();
+  final outcome = await pending;
+  final calls = s.calls.length;
+  s.restart();
+  final reopened = account(s);
+  final replay = await _result(
+    () => s.db.stepCheckpoint(
+      s.ref('g'),
+      token: token,
+      request: 'inflight',
+      run: run,
+    ),
+  );
+  final change = await _result(
+    () => s.control(
+      'g',
+      'correct',
+      id: 'c',
+      fields: {'text': '核实姓名。', 'grants': <String>[]},
+    ),
+  );
+  final other = change == 'correct'
+      ? await _result(() => s.ask('c'))
+      : 'skipped';
+  return {
+    'op': op,
+    'run': run,
+    'control': control,
+    'delayMs': delay,
+    'activeAtCancel': atCancel['activeMs'],
+    'activeBeforeReturn': beforeReturn['activeMs'],
+    'outcome': outcome,
+    'calls': calls,
+    ...reopened,
+    'replay': replay,
+    'correction': change,
+    'freshStep': other,
+    'newCalls': s.calls.length - calls,
+    'budgetMs': s.status('g')['budget']['activeMs'],
+  };
+}
+
+Future<void> main(List<String> args) async {
+  final fixed = args.single == 'after';
+  Json load(String file) =>
+      jsonDecode(File('docs/research/runs/$file.json').readAsStringSync());
+  final plan = load('2026-12-31-h83/cases');
+  final matrix = load('2027-01-02-h8-r4/clock');
+  for (int sample = 1; sample <= 3; sample++) {
+    for (final e in matrix.entries) {
+      await isolated(() async {
+        final s = Rehearsal(plan, limit: 16384);
+        final Json test = e.value;
+        try {
+          seed(s, 'R07', 'floor');
+          final observation = await switch (test['kind']) {
+            'control' => _control(s, test),
+            'claim' || 'reply' => _claim(s, test, fixed),
+            'initial' => _initial(s, test, fixed),
+            'dispatch' => _dispatch(s, test),
+            'late' => cancel(s, test['op'], test['run'], test['delay']),
+            _ => throw StateError('unexpected clock case'),
+          };
+          stdout.writeln(
+            jsonEncode({
+              'id': e.key,
+              'sample': sample,
+              'cuts': [],
+              'automatic': s.automatic,
+              'revision': s.db.revision,
+              'drafts': s.sql.select('SELECT id FROM manuscripts').length,
+              ...observation,
+            }),
+          );
+        } catch (_) {
+          stderr.writeln('failed ${e.key}/$sample');
+          rethrow;
+        } finally {
+          s.db.close();
+        }
+      });
+    }
+  }
+}

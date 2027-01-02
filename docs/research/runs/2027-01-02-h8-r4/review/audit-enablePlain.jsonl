@@ -1,0 +1,5 @@
+{"kind":"current","enabled":true,"epoch":0,"oldBlocked":null,"nextEpoch":0,"add":"add","ask":"waiting","oldClose":null,"activeMs":7200000,"recover":"expired","reply":"expired"}
+{"kind":"enable","enabled":true,"epoch":0,"enable":"enable","oldBlocked":"draft_conflict","nextEpoch":1,"add":"add","ask":"waiting","oldClose":null,"activeMs":7200000,"recover":"expired","reply":"expired"}
+{"kind":"reselect","enabled":true,"epoch":0,"reselect":"reselect","oldBlocked":"draft_conflict","nextEpoch":0,"add":"add","ask":"waiting","oldClose":1000,"activeMs":0,"recover":"recover","reply":"ready"}
+{"kind":"enableCancel","enabled":true,"epoch":0,"enable":"enable","oldBlocked":"draft_conflict","nextEpoch":1,"add":"add","ask":"waiting","cancel":"cancel","oldClose":1000,"activeMs":0,"recover":"recover","reply":"ready"}
+{"kind":"disableEnable","enabled":true,"epoch":0,"disable":"disable","enable":"enable","oldBlocked":"draft_conflict","nextEpoch":2,"add":"draft_conflict"}

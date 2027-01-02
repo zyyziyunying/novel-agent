@@ -1,0 +1,14 @@
+--- a/harness/evidence_projection.dart
++++ b/harness/evidence_projection.dart
+@@ -16,5 +16,10 @@
+ // observer's facts to unrestricted prose.
+ void _checkScope(Json task, Json pin) {
+-  final Json scope = task['scope'];
++  // A local read can coexist with an independently authorised memory view.
++  // A memory hit must never inherit the prose chapter bounds, or vice versa.
++  final Json primary = task['scope'];
++  final Json scope = pin['source'] == 'prose'
++      ? primary
++      : primary['memory'] ?? primary;
+   final n = integer(pin['chapter'], minimum: 1);
+   final length = integer(pin['end']) - integer(pin['start']);

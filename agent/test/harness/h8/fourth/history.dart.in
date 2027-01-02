@@ -1,0 +1,538 @@
+// B and C use the very same commands, clocks and child process entry on both
+// hosts. No fixture gets to synthesize an author answer, token or receipt.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+part 'history_review.dart';
+
+const _answer = '别写成亲见，明确说是听说。';
+AuthorRequest _cancel([String id = 'cancel', String run = 'r2']) =>
+    AuthorRequest.fromJson({
+      'work': book,
+      'root': 'g',
+      'session': 'g',
+      'control': 1,
+      'revision': 0,
+      'op': 'cancelChild',
+      'id': id,
+      'run': run,
+    });
+
+Future<void> _worker(List<String> args) async {
+  final [ticket, hook, session, run, op, ticks] = args;
+  final ref = CheckpointRef(book, 'g', session);
+  void cut(String tag) {
+    if (tag != hook) return;
+    File('cut').writeAsStringSync(tag, flush: true);
+    Process.killPid(pid, ProcessSignal.sigkill);
+    throw StateError('SIGKILL failed');
+  }
+
+  late final SqliteLibrary db;
+  db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => int.parse(ticks),
+    boot: () => 'test-boot',
+    windowLimit: 16384,
+    boundary: cut,
+    fixture: (_) async {
+      File('calls').writeAsStringSync('1', mode: FileMode.append, flush: true);
+      if (op == 'unknown') await db.author(_cancel());
+      require(hook == 'journal/settle', 'unexpected simulator invocation');
+      return run == 'lead'
+          ? {'kind': 'ask', 'text': '如何写这句？'}
+          : {
+              'kind': 'report',
+              'text': '保留姓名，只写听说。',
+              'refs': <String>[],
+              'counterRefs': <String>[],
+              'gaps': <String>[],
+            };
+    },
+  );
+  if (op == 'cancelChild' || op == 'other') {
+    await db.author(
+      _cancel(op == 'other' ? 'alternate' : 'cancel'),
+      checkpoint: cut,
+    );
+  } else {
+    await db.restoreCheckpoint(
+      ref,
+      token: db.checkpointStatus(ref)['token'],
+      request: 'claim-$op',
+    );
+    final String token = db.checkpointStatus(ref)['token'];
+    File('original').writeAsStringSync(token, flush: true);
+    await db.stepCheckpoint(
+      ref,
+      token: token,
+      request: 'step',
+      run: run,
+      reply: op == 'reply' ? _answer : null,
+    );
+  }
+  throw StateError('missed $hook');
+}
+
+Future<void> _kill(
+  Rehearsal s,
+  List<Json> cuts,
+  String hook, {
+  String op = 'decision',
+  String session = 'g',
+  String run = 'lead',
+}) async {
+  s.db.close();
+  File('cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    s.site.ticket,
+    hook,
+    session,
+    run,
+    op,
+    '${s.now}',
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final err = child.stderr.transform(utf8.decoder).join();
+  final exit = await child.exitCode.timeout(
+    const Duration(seconds: 60),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException(hook);
+    },
+  );
+  final hit = File('cut').readAsStringSync(), log = '${await out}${await err}';
+  require(
+    exit == -9 && hit == hook && log.isEmpty,
+    'missed $hook $exit $hit $log',
+  );
+  cuts.add({'hook': hit, 'exit': exit});
+  s.open();
+}
+
+Json _receipt(Json r) => {
+  for (final k in [
+    'op',
+    'kind',
+    'request',
+    'run',
+    'phase',
+    'cursor',
+    'released',
+    'historical',
+    'notExecuted',
+  ])
+    if (r.containsKey(k)) k: r[k],
+  'token': r.containsKey('token'),
+};
+Future<Json> _result(Future<Json> Function() action) async {
+  try {
+    return _receipt(await action());
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  }
+}
+
+String _stepReceipt(Rehearsal s) {
+  final raw = s.sql
+      .select("SELECT receipt FROM step_receipts WHERE id='step'")
+      .firstOrNull?['receipt'];
+  if (raw == null) return 'none';
+  if (raw == '') return 'open';
+  final Json data = jsonDecode(raw);
+  if (data.containsKey('pending')) return 'intent';
+  if (data['notExecuted'] == true) return 'notExecuted';
+  return data['historical'] == true ? 'historical' : 'published';
+}
+
+Json _proof(Rehearsal s, [String session = 'g']) {
+  final st = s.status(session);
+  final row = s.sql.select('SELECT state,dialog FROM sessions WHERE id=?', [
+    session,
+  ]).single;
+  return {
+    'linked': st['linked'],
+    'generation': st['generation'],
+    'owner': st['owner'],
+    'blocked': st['blocked'],
+    'state': row['state'],
+    'dialog': [
+      for (final x in jsonDecode(row['dialog']))
+        if (x['author'] != null) x['author'],
+    ],
+    'events': [
+      for (final e in st['events'])
+        [
+          e['kind'],
+          e['run'],
+          if (e['kind'] == 'reserve') ...[
+            e['data']['inner'],
+            e['data']['units'],
+            e['data']['charge'],
+          ],
+          if (e['kind'] == 'settle') e['data']['output'],
+          if (e['kind'] == 'cancelChild') e['data']['request'],
+          if (e['kind'] == 'reply') e['data']['author'],
+        ],
+    ],
+    'jobs': st['jobs'],
+    'totals': st['totals'],
+    'step': _stepReceipt(s),
+    'pending': [
+      for (final r in s.sql.select(
+        "SELECT id FROM step_receipts WHERE id IN ('cancel','alternate') ORDER BY id",
+      ))
+        r['id'],
+    ],
+    for (final id in ['cancel', 'alternate']) id: s.db.authorResult(book, id),
+  };
+}
+
+Future<Json> _add(Rehearsal s, String id, String parent) =>
+    s.control('g', 'add', id: id, fields: {'session': parent, 'text': '只写听说。'});
+Future<void> _assign(Rehearsal s, String name) async {
+  await s.step(
+    'g',
+    schedule: spawn(name, blind: true)..['args']['until'] = 101,
+  );
+}
+
+void _damage(Rehearsal s, String kind) {
+  if (kind == 'journalGap') {
+    final ticket = s.sql
+        .select("SELECT ticket FROM sessions WHERE id='g'")
+        .single['ticket'];
+    final db = sqlite3.open(
+      '.local/${RunFile.fromTicket(ticket).token}/events.sqlite',
+      mode: OpenMode.readWrite,
+    );
+    try {
+      db.execute('DELETE FROM events WHERE seq=2');
+      require(db.updatedRows == 1, 'missed gap');
+    } finally {
+      db.dispose();
+    }
+  } else {
+    s.sql.execute(switch (kind) {
+      'generation' =>
+        "UPDATE checkpoint_links SET generation=generation+1 WHERE session='g'",
+      'cursorAhead' =>
+        "UPDATE checkpoint_links SET cursor=cursor+1 WHERE session='g'",
+      'wrongFingerprint' =>
+        "UPDATE step_receipts SET fingerprint='wrong' WHERE id='step'",
+      'wrongDialog' =>
+        """UPDATE sessions SET dialog='[{"author":"非原对话"}]' WHERE id='g'""",
+      _ => throw StateError(kind),
+    });
+    require(s.sql.updatedRows == 1, 'missed damage');
+  }
+  s.restart();
+}
+
+Future<Json> _branch(Rehearsal s, Json p, List<Json> cuts) async {
+  final String? probe = p['probe'];
+  final String run = p['run'] ?? 'lead',
+      hook = p['hook'] ?? (probe == 'foreign' ? 'sent' : 'reserve');
+  final capacity = probe == 'capacity';
+  final actor = capacity ? 'a' : 'g';
+  await s.start('g', grants: ['read', 'edit', if (run != 'lead') 'delegate']);
+  if (run != 'lead') await _assign(s, 'first');
+  if (capacity) {
+    String from = 'g';
+    for (final next in ['p', 'q', 'a']) {
+      for (int j = 0; j < (next == 'a' ? 1 : 10); j++) {
+        await s.ask(from);
+        await s.reply(from);
+      }
+      await s.control('g', 'reselect');
+      await _add(s, next, from);
+      from = next;
+    }
+    for (int j = 0; j < 9; j++) {
+      await s.ask('a');
+      await s.reply('a');
+    }
+  }
+  await _add(s, 'b', actor);
+  if (probe == 'foreign') await s.start('h');
+  final cancel = s.request('g', 'cancel', {'session': actor}, id: 'stop-a');
+  final out = <String, dynamic>{};
+  if (probe == 'inflight') {
+    final called = Completer<void>(), resume = Completer<void>();
+    final step = _result(
+      () => s.step(
+        'g',
+        actor: (_) async {
+          called.complete();
+          await resume.future;
+          return {'kind': 'ask', 'text': '如何写这句？'};
+        },
+        request: 'step',
+      ),
+    );
+    await called.future.timeout(const Duration(seconds: 10));
+    out['prior'] = _proof(s);
+    out['cancel'] = await _result(() => s.send(cancel));
+    resume.complete();
+    out['late'] = await step;
+    s.restart();
+  } else {
+    await _kill(
+      s,
+      cuts,
+      hook == 'journal/release' ? 'reserve' : hook,
+      run: run,
+      session: actor,
+    );
+    if (hook == 'journal/release') {
+      await _kill(s, cuts, hook, op: 'recover', run: run);
+    }
+    out['prior'] = _proof(s, actor);
+    if (p['first'] == 'recover') {
+      out['early'] = await _result(() => s.recover(actor, 'early'));
+    }
+    if ([
+      'journalGap',
+      'wrongFingerprint',
+      'generation',
+      'cursorAhead',
+    ].contains(probe)) {
+      _damage(s, probe!);
+    }
+    out['cancel'] = await _result(() => s.send(cancel));
+  }
+  out['cancelReplay'] = await _result(() => s.send(cancel));
+  if (probe == 'journalGap' || probe == 'cursorAhead') {
+    out['status'] = await _result(() async => s.status(actor));
+    out['step'] = _stepReceipt(s);
+    out['stop'] = await _result(() => s.control('g', 'stop'));
+    final ticket = s.sql
+        .select("SELECT ticket FROM sessions WHERE id='g'")
+        .single['ticket'];
+    final db = sqlite3.open(
+      '.local/${RunFile.fromTicket(ticket).token}/events.sqlite',
+      mode: OpenMode.readOnly,
+    );
+    try {
+      out['raw'] = [
+        for (final row in db.select('SELECT body FROM events ORDER BY seq'))
+          jsonDecode(row['body'])['kind'],
+      ];
+    } finally {
+      db.dispose();
+    }
+    return out;
+  }
+  out['closed'] = _proof(s, actor);
+  out['oldRestore'] = await _result(() => s.recover(actor, 'revive'));
+  if (probe == 'concurrent') {
+    final one = _result(() => s.recover('b', 'one'));
+    out['rival'] = await _result(() => s.recover('b', 'two'));
+    out['claim'] = await one;
+  } else {
+    out['claim'] = await _result(() => s.recover('b', 'one'));
+  }
+  out['ask'] = await _result(() => s.ask('b'));
+  s.restart();
+  out['second'] = await _result(() => s.recover('b', 'second'));
+  if (out['ask']['phase'] == 'waiting') {
+    out['reply'] = await _result(() => s.reply('b'));
+    if (!capacity) out['advance'] = await _result(() => s.search('b', '陈默'));
+  } else {
+    out['again'] = await _result(() => s.ask('b'));
+  }
+  if (probe == 'foreign') {
+    out['other'] = await _result(() => s.recover('h'));
+    out['foreign'] = await _result(() => s.ask('h'));
+    out['foreignTotals'] = s.status('h')['totals'];
+  }
+  if (capacity) {
+    out['previous'] = [
+      for (final name in ['g', 'p', 'q']) {'events': _proof(s, name)['events']},
+    ];
+    await s.control('g', 'reselect');
+    out['last'] = await _result(() => _add(s, 'z', 'b'));
+    if (out['last']['op'] == 'add') {
+      out['lastAsk'] = await _result(() => s.ask('z'));
+      out['lastEvents'] = _proof(s, 'z')['events'];
+      await s.control('g', 'reselect');
+      out['limit'] = await _result(() => _add(s, 'zz', 'z'));
+    }
+  }
+  out['final'] = _proof(s, actor);
+  out['sibling'] = _proof(s, 'b');
+  if (probe != 'inflight') {
+    out['replay'] = await _result(
+      () => s.db.stepCheckpoint(
+        s.ref(actor),
+        token: File('original').readAsStringSync(),
+        request: 'step',
+        run: run,
+      ),
+    );
+  }
+  return out;
+}
+
+Future<Json> _history(Rehearsal s, Json p, List<Json> cuts) async {
+  final String? probe = p['probe'];
+  final reply =
+      p['op'] == 'reply' ||
+      [
+        'waiting2h',
+        'answered2h',
+        'wrongDialog',
+        'wrongFingerprint',
+        'clockFault',
+        'foreignRequest',
+      ].contains(probe);
+  final String validity =
+      p['validity'] ??
+      (probe?.startsWith('other') == true && probe != 'otherRun' ||
+              probe == 'wrongDialog' ||
+              probe == 'wrongFingerprint' ||
+              probe?.startsWith('unknown') == true
+          ? 'active'
+          : 'valid');
+  final String stage =
+      p['stage'] ??
+      (probe == 'unknownCommitted' || reply && probe != 'waiting2h'
+          ? 'journal'
+          : 'intent');
+  if (reply) {
+    await s.waitForAuthor();
+    if (validity == 'lifetime') s.now += 86399999;
+    if (validity == 'active' && stage == 'intent') await _add(s, 'b', 'g');
+  } else {
+    await s.start('g', grants: ['read', 'edit', 'delegate']);
+    // Test the lifetime independently from the active-time ceiling.
+    if (validity == 'lifetime') {
+      await s.ask();
+      s.now += 86399999;
+      await s.reply();
+    }
+    for (final job in ['first', 'second']) {
+      await _assign(s, job);
+    }
+  }
+  final String op = reply ? 'reply' : 'cancelChild';
+  final hook = switch (stage) {
+    'journal' => 'journal/$op',
+    'intent' => reply ? 'event/reply' : 'intent/after',
+    _ => reply ? 'reply' : 'committed',
+  };
+  await _kill(
+    s,
+    cuts,
+    hook,
+    op: probe?.startsWith('unknown') == true ? 'unknown' : op,
+    run: probe?.startsWith('unknown') == true ? 'r2' : 'lead',
+  );
+  final out = <String, dynamic>{'prior': _proof(s)};
+  if (probe == 'otherJournal') {
+    await _kill(s, cuts, 'journal/cancelChild', op: 'other');
+  }
+  if (probe == 'sameRetry') {
+    out['early'] = await _result(() => s.db.author(_cancel()));
+  }
+  if (probe == 'otherLinked' || probe == 'otherRun') {
+    out['other'] = await _result(
+      () =>
+          s.db.author(_cancel('alternate', probe == 'otherRun' ? 'r1' : 'r2')),
+    );
+  }
+  if (probe == 'wrongDialog' || probe == 'wrongFingerprint') _damage(s, probe!);
+  if (probe == 'foreignRequest') {
+    out['conflict'] = await _result(() => s.control('g', 'stop', id: 'step'));
+  }
+  if (validity == 'active') s.now += 180000;
+  if (validity == 'lifetime') s.now++;
+  if (validity == 'edited') {
+    await s.act('saveChapter', {'chapterId': 'c2', 'body': s.plan['sealed']});
+  }
+  if (probe == 'waiting2h' || probe == 'answered2h') s.now += 7200000;
+  if (probe == 'clockFault') s.readable = false;
+  s.restart();
+  Future<Json> replay() => _result(
+    () => reply
+        ? s.db.stepCheckpoint(
+            s.ref('g'),
+            token: File('original').readAsStringSync(),
+            request: 'step',
+            reply: _answer,
+          )
+        : s.db.author(_cancel()),
+  );
+  out['before'] = _proof(s);
+  out['restore'] = await _result(() => s.recover('g', 'first'));
+  out['after'] = _proof(s);
+  out['replay'] = await replay();
+  s.readable = true;
+  s.restart();
+  out['recoverAgain'] = await _result(() => s.recover('g', 'second'));
+  out['second'] = await replay();
+  out['final'] = _proof(s);
+  return out;
+}
+
+Future<void> main(List<String> args) async {
+  if (args.singleOrNull == 'ledger') return _ledger();
+  if (args.length == 6) return _worker(args);
+  require(
+    args.length == 1 && ['before', 'after'].contains(args.single),
+    'mode',
+  );
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  final Json cases = jsonDecode(
+    File('docs/research/runs/2027-01-02-h8-r4/history.json').readAsStringSync(),
+  );
+  for (int sample = 1; sample <= 3; sample++) {
+    for (final row in cases.entries) {
+      await isolated(() async {
+        final cuts = <Json>[];
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          seed(s, 'R07', 'floor');
+          final result = await (row.key.startsWith('B') ? _branch : _history)(
+            s,
+            row.value,
+            cuts,
+          );
+          stdout.writeln(
+            jsonEncode({
+              'id': row.key,
+              'sample': sample,
+              'cuts': cuts,
+              'automatic': s.automatic,
+              'simulator': File('calls').existsSync()
+                  ? File('calls').lengthSync()
+                  : 0,
+              'calls': s.calls,
+              'revision': s.db.revision,
+              'drafts': s.sql
+                  .select('SELECT COUNT(*) AS n FROM manuscripts')
+                  .single['n'],
+              ...result,
+            }),
+          );
+        } finally {
+          s.db.close();
+        }
+      });
+    }
+  }
+}
