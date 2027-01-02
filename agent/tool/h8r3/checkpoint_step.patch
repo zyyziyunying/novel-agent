@@ -1,0 +1,28 @@
+--- checkpoint_step.dart
++++ checkpoint_step.dart
+@@ -58,0 +59,5 @@
++    } on LibraryFailure catch (e) {
++      if (e == _expired && b.replay.hold == null && _hasStep(id)) {
++        _archiveUnavailable(ref, e);
++      }
++      rethrow;
+@@ -66,0 +72,4 @@
++    if (kind == 'settle' || kind == 'invalid') {
++      _commitResult(b, kind, run, data);
++      return;
++    }
+@@ -75,0 +85 @@
++        'received' => b.replay.time,
+@@ -80,0 +91 @@
++      resultTick: kind == 'received' ? () => _receiptTick(b) : null,
+@@ -255 +266 @@
+-    } on Object {
++    } on Object catch (error) {
+@@ -257 +268,6 @@
+-        _accountFailure(b, run, output!);
++        if (error == _expired ||
++            error == _invalidDraft && r.jobs[run]?['state'] == 'cancelled') {
++          _recordLate(b, run, output!);
++        } else {
++          _recordStep(b, 'invalid', run, {'output': output!});
++        }

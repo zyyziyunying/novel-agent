@@ -1,0 +1,336 @@
+--- author_run.dart
++++ author_run.dart
+@@ -182,2 +182 @@
+-              final String parent =
+-                  j['session'] ??
++              final String parent = j['session'] ??
+--- checkpoint_session.dart
++++ checkpoint_session.dart
+@@ -149 +149 @@
+-        [w, c['root'], c['session'], c['checkpoint']['control']],
++        [w,c['root'],c['session'],c['checkpoint']['control']],
+@@ -340,14 +340,2 @@
+-    if (const [
+-      'settle',
+-      'invalid',
+-      'received',
+-      'release',
+-    ].contains(r.events.last['kind'])) {
+-      // Roll the entire work transaction back if the target expired during
+-      // association. The per-call limit ended at the journal commit.
+-      final t = _receiptTick(b, publish: true);
+-      _recordClock(ref.work, ref.goal, b.context['checkpoint']['boot'], t);
+-    } else {
+-      _advanceClock(ref.work, ref.goal);
+-    }
+-    _publishStep(b, claimed: claim);
++    _advanceClock(ref.work, ref.goal);
++    _publishStep(b);
+@@ -455 +442,0 @@
+-      _verifyGeneration(b);
+@@ -463,15 +449,0 @@
+-      if (b.behind) {
+-        final first = r.events[b.link['cursor']];
+-        if (first['kind'] == 'cancelChild') _checkedCancellation(b, first);
+-      }
+-      final runs = {
+-        if (r.hold != null) r.hold!['run'] as String,
+-        for (final job in r.jobs.entries)
+-          if (job.value['state'] == 'reported') job.key,
+-      };
+-      for (final run in runs) {
+-        final reservation = r.events.lastWhere(
+-          (e) => e['kind'] == 'reserve' && e['run'] == run,
+-        );
+-        _checkStepId(b, reservation['data'], requireOpen: true);
+-      }
+@@ -493 +465 @@
+-            r.time,
++            _now(),
+@@ -497 +468,0 @@
+-            resultTick: () => _receiptTick(b),
+@@ -534,3 +505 @@
+-      if (e == _expired || e == _invalidDraft) {
+-        _archiveUnavailable(ref, e);
+-      }
++      if (e == _expired) _archiveExpired(ref);
+--- checkpoint_step.dart
++++ checkpoint_step.dart
+@@ -60,3 +60 @@
+-      if (e == _expired && b.replay.hold == null && _hasStep(id)) {
+-        _archiveUnavailable(ref, e);
+-      }
++      if (e == _expired && b.replay.hold == null) _archiveExpired(ref);
+@@ -85 +82,0 @@
+-        'received' => b.replay.time,
+@@ -91 +87,0 @@
+-      resultTick: kind == 'received' ? () => _receiptTick(b) : null,
+@@ -268,2 +264 @@
+-        if (error == _expired ||
+-            error == _invalidDraft && r.jobs[run]?['state'] == 'cancelled') {
++        if (error == _expired || error == _invalidDraft && r.jobs[run]?['state'] == 'cancelled') {
+--- child_control.dart
++++ child_control.dart
+@@ -44,3 +44,3 @@
+-        final event = b.behind ? r.events[b.link['cursor']] : null;
+-        if (event?['kind'] == 'cancelChild' &&
+-            event?['data']['request'] == id) {
++        if (b.behind &&
++            r.events.last['kind'] == 'cancelChild' &&
++            r.events.last['data']['request'] == id) {
+@@ -48,3 +48,2 @@
+-            final result = _publishCancellation(b, event!);
+-            // A recovery can already have appended a different report.
+-            _linkRetired(b, through: event);
++            final result = _publishCancellation(b, r.events.last);
++            _linkRetired(b);
+@@ -136,8 +134,0 @@
+-    final claim = _checkedCancellation(b, event);
+-    return _transferCancellation(claim.request, claim.ticket, executed: true);
+-  }
+-
+-  ({AuthorRequest request, String ticket}) _checkedCancellation(
+-    _Branch b,
+-    Json event,
+-  ) {
+@@ -164 +155 @@
+-    return (request: q, ticket: row['receipt'] as String);
++    return _transferCancellation(q, row['receipt'], executed: true);
+@@ -233,4 +224 @@
+-        work,
+-        goal,
+-        id,
+-        at,
++        work, goal, id, at,
+@@ -240,8 +228 @@
+-    // Completed drafts are still candidates, but have no execution owner.
+-    return [
+-      for (final row in _db.select(
+-        'SELECT id FROM sessions WHERE work=? AND goal=? AND control=?',
+-        [work, goal, control],
+-      ))
+-        row['id'] as String,
+-    ];
++    return retired;
+@@ -294,0 +276,3 @@
++          } else if (r.events.last['kind'] == 'cancelChild') {
++            _publishCancellation(b, r.events.last);
++            _linkRetired(b);
+--- continuation.dart
++++ continuation.dart
+@@ -192 +191,0 @@
+-      if (_bootIdentity() != boot) throw _expired;
+@@ -388 +387 @@
+-  void _publishStep(_Branch b, {required bool claimed}) {
++  void _publishStep(_Branch b) {
+@@ -396 +395 @@
+-      _bindStep(b, data, claimed: claimed);
++      _bindStep(b, data);
+@@ -406,9 +405 @@
+-    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') {
+-      _requireEvent(
+-        _db.select(
+-          "SELECT 1 FROM step_receipts WHERE id=? AND fingerprint=? AND receipt=''",
+-          [cmd['request'], cmd['fp']],
+-        ).isNotEmpty,
+-      );
+-      return;
+-    }
++    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') return;
+@@ -430,9 +421 @@
+-    if (_db.updatedRows == 0) {
+-      final old = _stepReceipt(cmd['request'], cmd['fp']);
+-      _requireEvent(
+-        old != null &&
+-            old['request'] == cmd['request'] &&
+-            old['cursor'] == r.cursor &&
+-            old['phase'] == r.phase,
+-      );
+-    }
++    if (_db.updatedRows == 0 && !_hasStep(cmd['request'])) throw _corrupt;
+--- finalization.dart
++++ finalization.dart
+@@ -6,14 +5,0 @@
+-  // Each ownership change and the recovery receipt that grants it commit
+-  // together. Neither the read-only status token nor the cursor alone proves
+-  // the generation. Failed recoveries never grant an ownership token.
+-  void _verifyGeneration(_Branch b) {
+-    final row = _db.select(
+-      r'''SELECT count(*) AS claims FROM control_results
+-          WHERE json_extract(data,'$.op')='recover'
+-          AND json_extract(data,'$.work')=? AND json_extract(data,'$.root')=?
+-          AND json_extract(data,'$.session')=? AND json_type(data,'$.token')='text' ''',
+-      b.ref._args,
+-    ).single;
+-    _requireEvent(row['claims'] == b.link['generation']);
+-  }
+-
+@@ -24 +9,0 @@
+-    if (_bootIdentity() != clock['boot']) throw _expired;
+@@ -30,7 +14,0 @@
+-  int _receiptTick(_Branch b, {bool publish = false}) {
+-    _boundary?.call(publish ? 'publish/check' : 'received/check');
+-    final t = _verifiedTick(b);
+-    if (_timeLeft(b, t) <= 0) throw _expired;
+-    return t;
+-  }
+-
+@@ -38,3 +16 @@
+-    if (b.replay.hold?['sent'] != true || b.replay.state['late'] != null) {
+-      return;
+-    }
++    if (b.replay.hold?['sent'] != true || b.replay.state['late'] != null) return;
+@@ -44,10 +20 @@
+-      final within = _timeLeft(b, t) > 0 && t < b.replay.hold!['until'];
+-      // A single failed clock read isn't evidence of an overdue response.
+-      if (within && b.replay.jobs[run]?['state'] != 'cancelled') {
+-        try {
+-          _validBranch(b);
+-          return;
+-        } on LibraryFailure catch (e) {
+-          if (e != _invalidDraft) return;
+-        }
+-      }
++      _totals(b, t, strict: true);
+@@ -70,6 +37 @@
+-        r,
+-        r.time,
+-        kind,
+-        run,
+-        data,
+-        boundary: _boundary,
++        r, r.time, kind, run, data, boundary: _boundary,
+@@ -111 +72,0 @@
+-    _verifyGeneration(b);
+@@ -114,10 +75,2 @@
+-    final advance =
+-        b.behind &&
+-        const [
+-          'settle',
+-          'invalid',
+-          'received',
+-          'release',
+-          'cancelChild',
+-        ].contains(last);
+-    if (advance) _recoverCancellation(b);
++    final advance = b.behind &&
++        const ['settle','invalid','received','release'].contains(last);
+@@ -136 +89 @@
+-      } else if (const ['settle', 'invalid', 'release'].contains(kind)) {
++      } else if (const ['settle','invalid','release'].contains(kind)) {
+@@ -140 +93 @@
+-        pending[id] = {'command': cmd, 'event': event};
++        pending[id] = {'command':cmd, 'event':event};
+@@ -155,2 +108 @@
+-        'SELECT receipt FROM step_receipts WHERE id=? AND fingerprint=?',
+-        [id, fp],
++        'SELECT receipt FROM step_receipts WHERE id=? AND fingerprint=?', [id,fp],
+@@ -170,13 +122,8 @@
+-      _replaceIntent(
+-        id,
+-        fp,
+-        '',
+-        jsonEncode({
+-          'request': id,
+-          'historical': true,
+-          'phase': r.phase,
+-          'cursor': event['seq'],
+-          'kind': event['kind'],
+-          'released': event['kind'] == 'release',
+-        }),
+-      );
++      _replaceIntent(id,fp,'',jsonEncode({
++        'request':id,
++        'historical':true,
++        'phase':r.phase,
++        'cursor':event['seq'],
++        'kind':event['kind'],
++        'released':event['kind']=='release',
++      }));
+@@ -187 +134 @@
+-  // Expiry or a later work revision can prevent recovery. Reopen the
++  // Expiry can prevent even the first explicit recovery. Reopen the
+@@ -189 +136 @@
+-  void _archiveUnavailable(CheckpointRef ref, LibraryFailure reason) {
++  void _archiveExpired(CheckpointRef ref) {
+@@ -196,20 +143,4 @@
+-          final expired = reason == _expired;
+-          if (expired) {
+-            final t = _verifiedTick(b);
+-            if (_timeLeft(b, t) > 0) return;
+-            _recordClock(
+-              ref.work,
+-              ref.goal,
+-              b.context['checkpoint']['boot'],
+-              t,
+-            );
+-          } else {
+-            // A transient window or policy mismatch is not proof that
+-            // the selected work advanced. Only a later durable edit is.
+-            final Json basis = b.context['basis'];
+-            final int? revision = _basis(ref.work, basis['chapter'])['event'];
+-            final int previous = basis['event'] ?? 0;
+-            if (revision == null || revision <= previous) return;
+-          }
+-          if (!b.behind) _closeMissingEvent(b);
+-          _archiveSteps(b, expired: expired);
++          final t = _verifiedTick(b);
++          if (_timeLeft(b,t) > 0) return;
++          _recordClock(ref.work,ref.goal,b.context['checkpoint']['boot'],t);
++          _archiveSteps(b,expired:true);
+--- reconciliation.dart
++++ reconciliation.dart
+@@ -35,15 +35 @@
+-  void _bindStep(_Branch b, Json command, {bool claimed = false}) {
+-    final intent = _checkStepId(b, command, claimed: claimed);
+-    if (intent != null) {
+-      _replaceIntent(command['request'], command['fp'], intent, '');
+-    }
+-  }
+-
+-  // A work-DB rollback cannot undo a write to the run file. Check the
+-  // exact reservation before recovery appends a release or an inbox event.
+-  String? _checkStepId(
+-    _Branch b,
+-    Json command, {
+-    bool claimed = false,
+-    bool requireOpen = false,
+-  }) {
++  void _bindStep(_Branch b, Json command) {
+@@ -55,2 +41 @@
+-    if (row == null) throw _corrupt;
+-    if (row['fingerprint'] != fp) throw _requestConflict;
++    if (row == null || row['fingerprint'] != fp) throw _corrupt;
+@@ -58 +43 @@
+-    if (value.isEmpty) return null;
++    if (value.isEmpty) return;
+@@ -60,4 +45 @@
+-    if (!stored.containsKey('pending')) {
+-      _requireEvent(!requireOpen && stored['request'] == id);
+-      return null;
+-    }
++    if (!stored.containsKey('pending')) return; // Already published.
+@@ -69 +51 @@
+-    final advanced = claimed ? 1 : 0;
++    final advanced = _claiming.contains(b.ref.session) ? 1 : 0;
+@@ -78 +60 @@
+-    return value;
++    _replaceIntent(id, fp, value, '');
+@@ -141 +123 @@
+-  void _linkRetired(_Branch b, {Json? through}) {
++  void _linkRetired(_Branch b) {
+@@ -147,2 +129,2 @@
+-        through?['seq'] ?? b.replay.cursor,
+-        through == null ? b.replay.hash : digest(through),
++        b.replay.cursor,
++        b.replay.hash,
+@@ -206 +187,0 @@
+-        _verifyGeneration(b);
+@@ -233 +214,2 @@
+-        _archiveSteps(b);
++        _linkRetired(b);
++        _publishStep(b);
+--- replay_window.dart
++++ replay_window.dart
+@@ -228,0 +229 @@
++

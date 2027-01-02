@@ -1,0 +1,26 @@
+--- replay_window.dart
++++ replay_window.dart
+@@ -229,23 +228,0 @@
+-
+-  void _accountFailure(_Branch b, String run, int output) {
+-    try {
+-      _validBranch(b);
+-      if (b.replay.jobs[run]?['state'] == 'cancelled') throw _invalidDraft;
+-    } on LibraryFailure {
+-      // Stale responses may never consume a report or release a reservation.
+-      // If time itself cannot be established, leave the sent marker untouched.
+-      try {
+-        final t = _now();
+-        if (t >= b.replay.time &&
+-            b.context['checkpoint']['boot'] == _bootIdentity()) {
+-          b.journal.append(b.replay, t, 'late', run, {
+-            'output': output,
+-          }, boundary: _boundary);
+-        }
+-      } on LibraryFailure {
+-        return;
+-      }
+-      return;
+-    }
+-    _recordStep(b, 'invalid', run, {'output': output});
+-  }

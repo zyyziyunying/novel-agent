@@ -1,0 +1,345 @@
+// H8-R3 C01–C28 and X07–X08. Record what crossed the call boundary,
+// the durable decision, and the later author-visible result separately.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _end = 1000 + 86400000;
+const _ask = {'kind': 'ask', 'text': '留吗？'};
+const _bad = {'kind': 'noSuchDecision'};
+
+Future<Json> _result(Future<Json> Function() operation) async {
+  try {
+    final r = await operation();
+    return {
+      for (final field in [
+        'phase',
+        'op',
+        'kind',
+        'historical',
+        'request',
+        'cursor',
+        'released',
+      ])
+        if (r.containsKey(field)) field: r[field],
+      'token': r.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  } on FormatException catch (e) {
+    return {'invalid': e.message};
+  }
+}
+
+Json _snapshot(Rehearsal s, String id) {
+  final v = s.status(id);
+  final row = s.sql
+      .select("SELECT receipt FROM step_receipts WHERE id='try'")
+      .single;
+  return {
+    for (final k in [
+      'phase',
+      'blocked',
+      'cursor',
+      'linked',
+      'totals',
+      'generation',
+      'owner',
+    ])
+      k: v[k],
+    'empty': row['receipt'] == '',
+    'floor': s.sql
+        .select("SELECT at FROM goal_clocks WHERE goal='g'")
+        .single['at'],
+  };
+}
+
+// Cut actual child processes after crossing the requested local boundary.
+// Token and site ticket remain in the disposable rehearsal directory.
+Future<void> _worker(List<String> args) async {
+  final ref = CheckpointRef(book, 'g', args[2]);
+  final tick = int.parse(args[3]);
+  final hook = args[4];
+  var armed = false;
+  final db = AuthorSite.fromTicket(args[1]).open(
+    windowLimit: 16384,
+    ticks: () => tick,
+    boot: () => 'test-boot',
+    boundary: (key) {
+      if (key != hook) return;
+      File('cut').writeAsStringSync(key, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('kill failed');
+    },
+    fixture: (_) async {
+      require(armed, 'unrequested dispatch');
+      armed = false;
+      File(
+        'calls',
+      ).writeAsStringSync('$tick\n', mode: FileMode.append, flush: true);
+      return _ask;
+    },
+  );
+  await db.restoreCheckpoint(
+    ref,
+    request: hook == 'expired/pointer' ? 'post' : 'claim',
+    token: db.checkpointStatus(ref)['token'],
+  );
+  require(hook != 'expired/pointer', 'unexpected continued ownership');
+  final String token = db.checkpointStatus(ref)['token'];
+  File('step.token').writeAsStringSync(token, flush: true);
+  armed = true;
+  await db.stepCheckpoint(ref, token: token, request: 'try');
+  throw StateError('missed cut $hook');
+}
+
+Future<Json> _kill(Rehearsal s, String id, String hook) async {
+  File('cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    'worker',
+    s.site.ticket,
+    id,
+    s.now.toString(),
+    hook,
+  ]);
+  final errors = child.stderr.transform(utf8.decoder).join();
+  final output = child.stdout.transform(utf8.decoder).join();
+  final status = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('cut timeout $hook');
+    },
+  );
+  final log = '${await errors}${await output}';
+  final at = File('cut').readAsStringSync();
+  require(
+    at == hook && status == -9 && log.isEmpty,
+    'wrong termination $hook / $at: $status $log',
+  );
+  return {'hook': at, 'exit': status};
+}
+
+Future<Json> _run(Rehearsal s, int n, bool fixed) async {
+  seed(s, 'R07', 'floor');
+  await s.start('g');
+  final day = n >= 13 && n <= 18 || n == 26;
+  final shared = n >= 7 && n <= 12 || n >= 19 && n <= 21 || n == 27 || n == 30;
+  final id = day ? 'b' : 'g';
+  if (day) {
+    await s.ask();
+    s.now = _end - 1000;
+  }
+  if (n == 21) s.now++;
+  if (shared || day) {
+    await s.control(
+      'g',
+      'add',
+      id: 'b',
+      fields: {'session': 'g', 'text': '补充说明。'},
+    );
+  }
+  if (shared) s.now = n <= 12 ? 90998 : 90999;
+  final entry = s.now;
+  final response = n <= 18 && n.isEven ? _bad : _ask;
+  final starts = {
+    for (final key in ['g', if (shared || day) 'b'])
+      key: s.status(key)['events'].first['at'],
+  };
+  final prior = s.status(id)['totals'];
+  s.db.close();
+  final entries = <int>[], cuts = <Json>[];
+  late String token;
+  late Json outcome;
+  String trigger = 'return';
+  int? changedAt;
+  int returnedAt = entry;
+  String? faultObserved;
+  Json? beforeRetry;
+  if (n <= 24) {
+    final offset = ((n - 1) % 6) ~/ 2 - 1;
+    final due = day
+        ? _end
+        : shared
+        ? 91000
+        : 61000;
+    var returned = false, reads = 0, changed = false;
+    final fault = n >= 22;
+    final edge = fault || n == 19 || n == 20;
+    final ordinal = n == 19 ? 5 : 6;
+    // R2 had only the post-return tick seam. In R3 the same two boundaries
+    // have names, so an extra validation read cannot move the injection.
+    if (edge) {
+      trigger = fixed
+          ? (n == 19 ? 'result/prepare' : 'result/check')
+          : 'read/$ordinal';
+    }
+    void advance() {
+      require(!changed && returned, 'bad clock injection');
+      changed = true;
+      switch (n) {
+        case 22:
+          s.now--;
+        case 23:
+          s.boot = 'different-boot';
+        case 24:
+          s.readable = false;
+        default:
+          s.now = n <= 18 ? due + offset : due;
+      }
+      changedAt = s.now;
+    }
+
+    s.db = s.site.open(
+      ticks: () {
+        if (edge && !fixed && returned && ++reads == ordinal) advance();
+        if (s.now < entry) faultObserved = 'regress';
+        if (!s.readable) faultObserved = 'unreadable';
+        return s.ticks();
+      },
+      boot: () {
+        if (s.boot != 'test-boot') faultObserved = 'boot';
+        return s.boot;
+      },
+      onOpen: (d) => s.sql = d,
+      windowLimit: 16384,
+      boundary: (key) {
+        if (fixed && edge && key == trigger) advance();
+      },
+      fixture: (_) async {
+        entries.add(s.now);
+        returned = true;
+        if (!edge) advance();
+        returnedAt = s.now;
+        return response;
+      },
+    );
+    await s.recover(id, 'claim');
+    token = s.status(id)['token'];
+    outcome = await _result(
+      () => s.db.stepCheckpoint(s.ref(id), token: token, request: 'try'),
+    );
+    require(changed, 'missed $trigger');
+    returned = false;
+    if (fault) {
+      s.now = entry;
+      s.boot = 'test-boot';
+      s.readable = true;
+    }
+    s.restart();
+  } else {
+    File('calls').writeAsStringSync('');
+    final hook = n == 29 ? 'result/validated' : 'journal/settle';
+    trigger = hook;
+    cuts.add(await _kill(s, id, hook));
+    token = File('step.token').readAsStringSync();
+    outcome = {'interrupted': hook};
+    s.now = switch (n) {
+      25 => entry + 60001,
+      26 => _end,
+      27 || 30 => 91001, // The settled ask now pauses g. Only b remains active.
+      _ => entry,
+    };
+    changedAt = s.now;
+    if (n == 30) {
+      cuts.add(await _kill(s, id, 'expired/pointer'));
+    }
+    entries.addAll(File('calls').readAsLinesSync().map(int.parse));
+    s.open();
+    beforeRetry = _snapshot(s, id);
+    if (n == 28) await s.control('g', 'revoke');
+    outcome['post'] = await _result(() => s.recover(id, 'post'));
+    s.restart();
+  }
+
+  Future<Json> replay() =>
+      s.db.stepCheckpoint(s.ref(id), token: token, request: 'try');
+  final priorReplay = _snapshot(s, id);
+  final first = await _result(replay);
+  final conflict = await _result(
+    () => s.db.stepCheckpoint(
+      s.ref(id),
+      token: token,
+      request: 'try',
+      reply: '不同参数',
+    ),
+  );
+  s.restart();
+  final second = await _result(replay);
+  final after = _snapshot(s, id);
+  final Json status = s.status(id);
+  final Json reserve = status['events'][1]['data'];
+  return {
+    'cuts': cuts,
+    'starts': starts,
+    'before': prior,
+    'entries': entries,
+    'trigger': trigger,
+    'changedAt': changedAt,
+    'returnedAt': returnedAt,
+    'fault': faultObserved,
+    'decision': response,
+    'outcome': outcome,
+    'events': [
+      for (final e in status['events']) [e['kind'], e['at']],
+    ],
+    if (status['events'].last['kind'] == 'late')
+      'lateOutput': status['events'].last['data']['output'],
+    'reserve': {
+      for (final k in ['inner', 'charge', 'at', 'until', 'remaining'])
+        k: reserve[k],
+    },
+    'attempts': [
+      for (final a in status['frames']) [a['status'], a['output']],
+    ],
+    'beforeRetry': ?beforeRetry,
+    'priorReplay': priorReplay,
+    'replay': first,
+    'conflict': conflict,
+    'second': second,
+    'after': after,
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+    'drafts': s.sql.select('SELECT 1 FROM manuscripts').length,
+    'goal': s.goal('g')['state'],
+  };
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 5 && args.first == 'worker') return _worker(args);
+  final fixed = args.single == 'after';
+  require(fixed || args.single == 'before', 'offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (int sample = 0; sample < 3; sample++) {
+      for (int n = 1; n <= (fixed ? 30 : 28); n++) {
+        final s = Rehearsal(plan, limit: 16384);
+        try {
+          stdout.writeln(
+            jsonEncode({
+              'id': n > 28 ? 'X0${n - 22}' : 'C${n.toString().padLeft(2, '0')}',
+              'sample': sample,
+              ...await _run(s, n, fixed),
+            }),
+          );
+        } catch (_) {
+          stderr.writeln('result probe $n sample $sample');
+          rethrow;
+        } finally {
+          s.db.close();
+        }
+      }
+    }
+  });
+}

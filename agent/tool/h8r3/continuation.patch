@@ -1,0 +1,36 @@
+--- continuation.dart
++++ continuation.dart
+@@ -191,0 +192 @@
++      if (_bootIdentity() != boot) throw _expired;
+@@ -387 +388 @@
+-  void _publishStep(_Branch b) {
++  void _publishStep(_Branch b, {required bool claimed}) {
+@@ -395 +396,5 @@
+-      _bindStep(b, data);
++      _bindStep(b, data, claimed: claimed);
++    }
++    if (kind == 'invalid') {
++      _archiveSteps(b);
++      return;
+@@ -401 +406,9 @@
+-    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') return;
++    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') {
++      _requireEvent(
++        _db.select(
++          "SELECT 1 FROM step_receipts WHERE id=? AND fingerprint=? AND receipt=''",
++          [cmd['request'], cmd['fp']],
++        ).isNotEmpty,
++      );
++      return;
++    }
+@@ -417 +430,9 @@
+-    if (_db.updatedRows == 0 && !_hasStep(cmd['request'])) throw _corrupt;
++    if (_db.updatedRows == 0) {
++      final old = _stepReceipt(cmd['request'], cmd['fp']);
++      _requireEvent(
++        old != null &&
++            old['request'] == cmd['request'] &&
++            old['cursor'] == r.cursor &&
++            old['phase'] == r.phase,
++      );
++    }

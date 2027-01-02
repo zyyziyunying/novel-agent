@@ -1,0 +1,271 @@
+// Independent checks beyond the 624 registered executions. Both candidate
+// builds run this identical sequence. The driver never selects a build.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+const _end = 1000 + 86400000;
+const _ask = {'kind': 'ask', 'text': '留吗？'};
+const _report = {
+  'kind': 'report',
+  'text': '保留姓名，只写听说。',
+  'refs': <String>[],
+  'counterRefs': <String>[],
+  'gaps': <String>[],
+};
+
+Future<Json> _result(Future<Json> Function() action) async {
+  try {
+    final r = await action();
+    return {
+      for (final k in [
+        'op',
+        'phase',
+        'request',
+        'kind',
+        'historical',
+        'cursor',
+        'released',
+      ])
+        if (r.containsKey(k)) k: r[k],
+      'token': r.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  }
+}
+
+// The report was already charged and linked. Terminate before received.
+Future<void> _worker(String ticket) async {
+  const ref = CheckpointRef(book, 'g', 'g');
+  var called = false;
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    windowLimit: 16384,
+    fixture: (_) async {
+      require(!called, 'duplicate report');
+      called = true;
+      return _report;
+    },
+    boundary: (point) {
+      if (point != 'settle') return;
+      require(called, 'missing report');
+      File('cut').writeAsStringSync(point, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('kill failed');
+    },
+  );
+  await db.restoreCheckpoint(
+    ref,
+    request: 'claim',
+    token: db.checkpointStatus(ref)['token'],
+  );
+  final String token = db.checkpointStatus(ref)['token'];
+  File('original').writeAsStringSync(token, flush: true);
+  await db.stepCheckpoint(ref, token: token, run: 'r1', request: 'probe');
+  throw StateError('missed cut');
+}
+
+Future<Json> _interrupt(String ticket) async {
+  File('cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    'report',
+    ticket,
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final err = child.stderr.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('report cut');
+    },
+  );
+  final point = File('cut').readAsStringSync(),
+      diagnostics = '${await err}${await out}';
+  require(
+    point == 'settle' && code == -9 && diagnostics.isEmpty,
+    'bad interruption $point $code $diagnostics',
+  );
+  return {'hook': point, 'exit': code};
+}
+
+Future<Json> _probe(Rehearsal s, int n) async {
+  final id = n == 1 ? 'b' : 'g';
+  seed(s, 'R07', 'floor');
+  await s.start('g', grants: ['read', 'edit', if (n == 3) 'delegate']);
+  if (n == 1) {
+    await s.ask();
+    s.now = _end - 1000;
+  }
+  if (n == 3) {
+    await s.step(
+      'g',
+      schedule: spawn('first', blind: true)..['args']['until'] = 101,
+    );
+  }
+  if (n <= 3) {
+    await s.control(
+      'g',
+      'add',
+      id: 'b',
+      fields: {'session': 'g', 'text': '补充说明。'},
+    );
+  }
+  final q = n == 5 ? s.request('g', 'reselect', {}, id: 'probe') : null;
+  final ref = s.ref(id);
+  s.db.close();
+  final cuts = <Json>[];
+  if (n == 3) cuts.add(await _interrupt(s.site.ticket));
+  if (n == 2 || n == 3) s.now = 90999;
+  final samples = <int?>[], calls = <int>[];
+  bool armed = false;
+  final trigger = switch (n) {
+    1 || 2 => 'journal/settle',
+    3 => 'recover',
+    4 => 'result/check',
+    5 => 'reselect',
+    _ => 'return',
+  };
+  final stages = <String>[];
+  s.db = s.site.open(
+    onOpen: (d) => s.sql = d,
+    ticks: () {
+      if (armed) {
+        final i = samples.length;
+        if (n == 1) s.now = i == 0 ? _end - 1 : _end;
+        if (n == 2) s.now = i == 0 ? 91000 : 91001;
+        if (n == 3) s.now = i < 2 ? 90999 : 91000;
+        if ((n == 4 || n == 5) && i == 0) s.boot = 'different-boot';
+        if (n == 6 && i == 0) {
+          samples.add(null);
+          throw StateError('one unavailable sample');
+        }
+        samples.add(s.now);
+      }
+      return s.now;
+    },
+    boot: () => s.boot,
+    windowLimit: 16384,
+    fixture: (_) async {
+      calls.add(s.now);
+      if (n == 6) armed = true;
+      return _ask;
+    },
+    boundary: (point) {
+      if (point == trigger) armed = true;
+      if (armed &&
+          [
+            'publish/check',
+            'received/check',
+            'journal/received',
+          ].contains(point)) {
+        stages.add(point);
+      }
+    },
+  );
+  final String original;
+  final Json outcome;
+  if (n == 3) {
+    original = File('original').readAsStringSync();
+    final String guard = s.status(id)['token'];
+    armed = true;
+    outcome = await _result(() => s.recover(id, 'post', guard));
+  } else if (q != null) {
+    original = '';
+    armed = true;
+    outcome = await _result(() => s.db.author(q));
+  } else {
+    await s.recover(id, 'claim');
+    original = s.status(id)['token'];
+    outcome = await _result(
+      () => s.db.stepCheckpoint(ref, token: original, request: 'probe'),
+    );
+  }
+  armed = false;
+  require(samples.isNotEmpty, 'missed $trigger');
+  final switched = s.boot != 'test-boot';
+  s.boot = 'test-boot';
+  s.restart();
+  final check = s.status(id);
+  final replay = q == null
+      ? await _result(
+          () => s.db.stepCheckpoint(
+            ref,
+            token: original,
+            request: 'probe',
+            run: n == 3 ? 'r1' : 'lead',
+          ),
+        )
+      : null;
+  final after = s.status(id);
+  require(jsonEncode(after) == jsonEncode(check), 'replay changed state');
+  final g = s.goal('g');
+  return {
+    'id': 'P0$n',
+    'cuts': cuts,
+    'trigger': trigger,
+    'reads': samples,
+    'switched': switched,
+    'stages': stages,
+    'calls': calls,
+    'outcome': outcome,
+    'replay': ?replay,
+    for (final key in [
+      'phase',
+      'owner',
+      'blocked',
+      'generation',
+      'linked',
+      'cursor',
+      'jobs',
+      'totals',
+    ])
+      key: after[key],
+    'events': [
+      for (final e in after['events']) [e['kind'], e['at']],
+    ],
+    'attempts': [
+      for (final f in after['frames']) [f['inner'], f['units'], f['output']],
+    ],
+    'control': g['control'],
+    'round': g['round'],
+    'stops': s.sql
+        .select('SELECT at FROM clock_stops')
+        .map((r) => r['at'])
+        .toList(),
+    'stored': s.db.authorResult(book, 'probe') != null,
+    'automatic': s.automatic,
+    'revision': s.db.revision,
+    'drafts': g['drafts'].length,
+  };
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2 && args.first == 'report') return _worker(args.last);
+  require(args.isEmpty, 'offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  await isolated(() async {
+    for (int i = 1; i <= 6; i++) {
+      final s = Rehearsal(plan, limit: 16384);
+      try {
+        stdout.writeln(jsonEncode(await _probe(s, i)));
+      } finally {
+        s.db.close();
+      }
+    }
+  });
+}

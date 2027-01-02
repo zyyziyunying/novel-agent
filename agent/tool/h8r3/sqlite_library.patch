@@ -1,0 +1,4 @@
+--- sqlite_library.dart
++++ sqlite_library.dart
+@@ -42,0 +43 @@
++part 'finalization.dart';

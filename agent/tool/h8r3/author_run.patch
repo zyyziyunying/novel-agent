@@ -1,0 +1,19 @@
+--- author_run.dart
++++ author_run.dart
+@@ -97,0 +98 @@
++    List<String>? retired;
+@@ -181 +182,2 @@
+-              final String parent = j['session'] ??
++              final String parent =
++                  j['session'] ??
+@@ -206 +208 @@
+-              if (_checkpoints) _prepareRound(w, root, g['control']);
++              if (_checkpoints) retired = _prepareRound(w, root, g['control']);
+@@ -412,0 +415,7 @@
++    }
++    if (retired != null) {
++      for (final key in retired!) {
++        _owners.remove(key);
++        _authorWindows.remove(key);
++      }
++      _boundary?.call('round/published');

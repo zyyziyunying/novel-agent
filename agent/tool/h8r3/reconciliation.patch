@@ -1,0 +1,52 @@
+--- reconciliation.dart
++++ reconciliation.dart
+@@ -35 +35,15 @@
+-  void _bindStep(_Branch b, Json command) {
++  void _bindStep(_Branch b, Json command, {bool claimed = false}) {
++    final intent = _checkStepId(b, command, claimed: claimed);
++    if (intent != null) {
++      _replaceIntent(command['request'], command['fp'], intent, '');
++    }
++  }
++
++  // A work-DB rollback cannot undo a write to the run file. Check the
++  // exact reservation before recovery appends a release or an inbox event.
++  String? _checkStepId(
++    _Branch b,
++    Json command, {
++    bool claimed = false,
++    bool requireOpen = false,
++  }) {
+@@ -41 +55,2 @@
+-    if (row == null || row['fingerprint'] != fp) throw _corrupt;
++    if (row == null) throw _corrupt;
++    if (row['fingerprint'] != fp) throw _requestConflict;
+@@ -43 +58 @@
+-    if (value.isEmpty) return;
++    if (value.isEmpty) return null;
+@@ -45 +60,4 @@
+-    if (!stored.containsKey('pending')) return; // Already published.
++    if (!stored.containsKey('pending')) {
++      _requireEvent(!requireOpen && stored['request'] == id);
++      return null;
++    }
+@@ -51 +69 @@
+-    final advanced = _claiming.contains(b.ref.session) ? 1 : 0;
++    final advanced = claimed ? 1 : 0;
+@@ -60 +78 @@
+-    _replaceIntent(id, fp, value, '');
++    return value;
+@@ -123 +141 @@
+-  void _linkRetired(_Branch b) {
++  void _linkRetired(_Branch b, {Json? through}) {
+@@ -129,2 +147,2 @@
+-        b.replay.cursor,
+-        b.replay.hash,
++        through?['seq'] ?? b.replay.cursor,
++        through == null ? b.replay.hash : digest(through),
+@@ -187,0 +206 @@
++        _verifyGeneration(b);
+@@ -214,2 +233 @@
+-        _linkRetired(b);
+-        _publishStep(b);
++        _archiveSteps(b);

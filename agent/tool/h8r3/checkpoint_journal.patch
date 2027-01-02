@@ -1,0 +1,6 @@
+--- checkpoint_journal.dart
++++ checkpoint_journal.dart
+@@ -320,0 +321 @@
++    int Function()? resultTick,
+@@ -332,0 +334 @@
++      if (resultTick != null) event['at'] = resultTick();

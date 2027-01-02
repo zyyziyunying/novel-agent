@@ -1,0 +1,75 @@
+--- checkpoint_session.dart
++++ checkpoint_session.dart
+@@ -142 +142,11 @@
+-    if (['running', 'waiting'].contains(status)) return ceiling;
++    // A live branch owns its whole allocation. Only a verified stop from
++    // an earlier control version can free the unused part of that allocation.
++    if (['running', 'waiting'].contains(status)) {
++      final prior = _db.select(
++        '''SELECT t.at FROM clock_stops t JOIN goals g
++        ON g.work=t.work AND g.id=t.goal WHERE t.work=? AND t.goal=?
++        AND t.session=? AND g.control>? AND t.at>=0''',
++        [w, c['root'], c['session'], c['checkpoint']['control']],
++      );
++      if (prior.isEmpty) return ceiling;
++    }
+@@ -330,2 +340,15 @@
+-    _advanceClock(ref.work, ref.goal);
+-    _publishStep(b);
++    if (const [
++      'settle',
++      'invalid',
++      'received',
++      'release',
++    ].contains(r.events.last['kind'])) {
++      // Roll the entire work transaction back if the target expired during
++      // association. The per-call limit ended at the journal commit.
++      final t = _receiptTick(b, publish: true);
++      _recordClock(ref.work, ref.goal, b.context['checkpoint']['boot'], t);
++    } else {
++      _advanceClock(ref.work, ref.goal);
++    }
++    _publishStep(b, claimed: claim);
++    if (r.phase == 'failed') _boundary?.call('invalid/receipt');
+@@ -431,0 +455 @@
++      _verifyGeneration(b);
+@@ -438,0 +463,15 @@
++      if (b.behind) {
++        final first = r.events[b.link['cursor']];
++        if (first['kind'] == 'cancelChild') _checkedCancellation(b, first);
++      }
++      final runs = {
++        if (r.hold != null) r.hold!['run'] as String,
++        for (final job in r.jobs.entries)
++          if (job.value['state'] == 'reported') job.key,
++      };
++      for (final run in runs) {
++        final reservation = r.events.lastWhere(
++          (e) => e['kind'] == 'reserve' && e['run'] == run,
++        );
++        _checkStepId(b, reservation['data'], requireOpen: true);
++      }
+@@ -454 +493 @@
+-            _now(),
++            r.time,
+@@ -457,0 +497 @@
++            resultTick: () => _receiptTick(b),
+@@ -466 +506 @@
+-        _link(b, claim: true);
++        _link(b, claim: r.phase != 'failed');
+@@ -475 +515 @@
+-          'token': b.token,
++          if (r.phase != 'failed') 'token': b.token,
+@@ -487,2 +527,4 @@
+-      _authorWindows[ref.session] = evidence.windows;
+-      _owners[ref.session] = b.link['generation'];
++      if (r.phase != 'failed') {
++        _authorWindows[ref.session] = evidence.windows;
++        _owners[ref.session] = b.link['generation'];
++      }
+@@ -490,0 +533,5 @@
++    } on LibraryFailure catch (e) {
++      if (e == _expired || e == _invalidDraft) {
++        _archiveUnavailable(ref, e);
++      }
++      rethrow;

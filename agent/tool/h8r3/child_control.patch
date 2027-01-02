@@ -1,0 +1,62 @@
+--- child_control.dart
++++ child_control.dart
+@@ -44,3 +44,3 @@
+-        if (b.behind &&
+-            r.events.last['kind'] == 'cancelChild' &&
+-            r.events.last['data']['request'] == id) {
++        final event = b.behind ? r.events[b.link['cursor']] : null;
++        if (event?['kind'] == 'cancelChild' &&
++            event?['data']['request'] == id) {
+@@ -48,2 +48,3 @@
+-            final result = _publishCancellation(b, r.events.last);
+-            _linkRetired(b);
++            final result = _publishCancellation(b, event!);
++            // A recovery can already have appended a different report.
++            _linkRetired(b, through: event);
+@@ -134,0 +136,8 @@
++    final claim = _checkedCancellation(b, event);
++    return _transferCancellation(claim.request, claim.ticket, executed: true);
++  }
++
++  ({AuthorRequest request, String ticket}) _checkedCancellation(
++    _Branch b,
++    Json event,
++  ) {
+@@ -155 +164 @@
+-    return _transferCancellation(q, row['receipt'], executed: true);
++    return (request: q, ticket: row['receipt'] as String);
+@@ -196 +205,2 @@
+-  void _prepareRound(String work, String goal, int control) {
++  List<String> _prepareRound(String work, String goal, int control) {
++    final retired = <String>[];
+@@ -210,0 +221 @@
++        _archiveSteps(b);
+@@ -211,0 +223 @@
++        retired.add(ref.session);
+@@ -215,0 +228,20 @@
++    // Keep dialogue and registration eligibility separate from execution.
++    final at = _closingTick(work, goal);
++    if (at < 0) throw _expired;
++    for (final id in retired) {
++      _db.execute('INSERT INTO clock_stops VALUES(?,?,?,?)', [
++        work,
++        goal,
++        id,
++        at,
++      ]);
++      if (id == retired.first) _boundary?.call('round/first');
++    }
++    // Completed drafts are still candidates, but have no execution owner.
++    return [
++      for (final row in _db.select(
++        'SELECT id FROM sessions WHERE work=? AND goal=? AND control=?',
++        [work, goal, control],
++      ))
++        row['id'] as String,
++    ];
+@@ -263,3 +294,0 @@
+-          } else if (r.events.last['kind'] == 'cancelChild') {
+-            _publishCancellation(b, r.events.last);
+-            _linkRetired(b);
+@@ -266,0 +296 @@
++          _archiveSteps(b);

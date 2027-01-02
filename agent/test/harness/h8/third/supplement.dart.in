@@ -1,0 +1,332 @@
+// Independent adjacent-order probes. These do not join the pre-registered
+// R3 matrix. Use the same fixture on the first and corrected assemblies.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../../h2/scenario.dart' show spawn;
+import '../recovery/cases.dart' show Rehearsal, seed;
+import '../studio.dart' show visible;
+
+const ref = CheckpointRef(book, 'g', 'g');
+const _chain = ['settle', 'journal/cancelChild', 'journal/received'];
+const _cases = {
+  'stop': _chain,
+  'expireRelease': ['journal/reserve', 'journal/release'],
+  'wrongDraft': ['journal/settle'],
+  'wrongReport': ['settle'],
+  'wrongRelease': ['reserve'],
+  'wrongGeneration': ['reserve'],
+  'editedDraft': ['journal/settle'],
+  'editedAsk': ['journal/settle'],
+  'recover': _chain,
+  'replayCancel': _chain,
+  'expireReport': _chain,
+  'replayPrefix': _chain,
+  'correctRelease': ['reserve', 'journal/release'],
+};
+
+AuthorRequest _cancel() => AuthorRequest.fromJson({
+  'work': book,
+  'id': 'cancel',
+  'op': 'cancelChild',
+  'revision': 0,
+  'root': 'g',
+  'control': 1,
+  'session': 'g',
+  'run': 'r2',
+});
+
+Future<void> _worker(String ticket, String key, int i) async {
+  final hook = _cases[key]![i];
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1000,
+    boot: () => 'test-boot',
+    windowLimit: 16384,
+    boundary: (event) {
+      if (event != hook) return;
+      File('cut').writeAsStringSync(hook, flush: true);
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('failed to kill');
+    },
+    fixture: (view) async {
+      File('calls').writeAsStringSync('1', mode: FileMode.append, flush: true);
+      if (key == 'editedAsk') return {'kind': 'ask', 'text': '如何写这句？'};
+      if (key.endsWith('Draft')) {
+        return {
+          'kind': 'replace',
+          'text': '林舟只听说过陈默。',
+          'refs': [visible(view).single['ref']],
+        };
+      }
+      require(!key.endsWith('Release'), 'unexpected call');
+      return {
+        'kind': 'report',
+        'text': '保留姓名，只写听说。',
+        'refs': <String>[],
+        'counterRefs': <String>[],
+        'gaps': <String>[],
+      };
+    },
+  );
+  if (hook == 'journal/cancelChild') {
+    await db.author(_cancel());
+  } else {
+    await db.restoreCheckpoint(
+      ref,
+      token: db.checkpointStatus(ref)['token'],
+      request: 'claim-$i',
+    );
+    if (i == 0) {
+      final String token = db.checkpointStatus(ref)['token'];
+      File('original').writeAsStringSync(token, flush: true);
+      await db.stepCheckpoint(
+        ref,
+        token: token,
+        request: 'step',
+        run: _cases[key] == _chain || key == 'wrongReport' ? 'r1' : 'lead',
+      );
+    }
+  }
+  throw StateError('missed $hook');
+}
+
+Future<Json> _kill(String ticket, String key, int i) async {
+  File('cut').writeAsStringSync('');
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    ticket,
+    key,
+    '$i',
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final err = child.stderr.transform(utf8.decoder).join();
+  final exit = await child.exitCode.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException('child failed to reach boundary');
+    },
+  );
+  final cut = File('cut').readAsStringSync();
+  final log = '${await out}${await err}';
+  require(
+    exit == -9 && cut == _cases[key]![i] && log.isEmpty,
+    'missing cut $key/$i $exit $cut $log',
+  );
+  return {'hook': cut, 'exit': exit};
+}
+
+Future<Json> _attempt(Future<Json> Function() fn) async {
+  try {
+    final r = await fn();
+    return {
+      for (final k in [
+        'op',
+        'request',
+        'kind',
+        'phase',
+        'released',
+        'historical',
+        'cursor',
+        'run',
+        'notExecuted',
+      ])
+        if (r.containsKey(k)) k: r[k],
+      'token': r.containsKey('token'),
+    };
+  } on LibraryFailure catch (e) {
+    return {'error': e.code};
+  }
+}
+
+Json _state(Rehearsal s) {
+  final status = s.status('g');
+  final String row = s.sql
+      .select("SELECT receipt FROM step_receipts WHERE id='step'")
+      .single['receipt'];
+  return {
+    for (final k in [
+      'cursor',
+      'linked',
+      'generation',
+      'owner',
+      'consumed',
+      'jobs',
+      'totals',
+    ])
+      k: status[k],
+    'events': [
+      for (final e in status['events']) [e['kind'], e['run']],
+    ],
+    'books': s.sql.select('SELECT id FROM manuscripts').length,
+    'cancelled': s.db.authorResult(book, 'cancel')?['run'],
+    'pendingCancel': s.sql
+        .select("SELECT 1 FROM step_receipts WHERE id='cancel'")
+        .length,
+    'step': row == ''
+        ? 'empty'
+        : (jsonDecode(row).containsKey('pending') ? 'pending' : 'published'),
+    'goal': s.goal('g')['state'],
+  };
+}
+
+Future<Json> _probe(Json plan, String key) async {
+  final chain = _cases[key] == _chain;
+  final report = chain || key == 'wrongReport';
+  final conflict = key.startsWith('wrong');
+  final edited = key.startsWith('edited');
+  final replayAt = switch (key) {
+    'replayCancel' => 1, // After cancellation, before the interrupted recovery.
+    'replayPrefix' => 2, // Cancellation is now followed by a received event.
+    _ => -1,
+  };
+  final s = Rehearsal(plan, limit: 16384);
+  seed(s, 'R07', 'floor');
+  final original = (await s.db.load()).work(book).currentHeads;
+  var heads = digest(original);
+  var coverage = s.db.covered(book);
+  await s.start('g', grants: ['read', 'edit', if (report) 'delegate']);
+  if (report) {
+    for (final job in ['first', if (chain) 'second']) {
+      await s.step(
+        'g',
+        schedule: spawn(job, blind: true)..['args']['until'] = 101,
+      );
+    }
+  }
+  if (key == 'wrongDraft' || edited) await s.search('g', '陈默');
+  File('calls').writeAsStringSync('');
+  final cuts = <Json>[];
+  Json? cancel;
+  for (var i = 0; i < _cases[key]!.length; i++) {
+    s.db.close();
+    cuts.add(await _kill(s.site.ticket, key, i));
+    s.open();
+    if (i == replayAt) {
+      cancel = await _attempt(() => s.db.author(_cancel()));
+    }
+  }
+  try {
+    final token = File('original').readAsStringSync();
+    if (key.startsWith('expire')) s.now += 86400000;
+    if (key == 'wrongGeneration') {
+      s.sql.execute(
+        "UPDATE checkpoint_links SET generation=generation+1 WHERE session='g'",
+      );
+      require(s.sql.updatedRows == 1, 'wrong generation target');
+    } else if (conflict) {
+      s.sql.execute(
+        "UPDATE step_receipts SET fingerprint='wrong' WHERE id='step'",
+      );
+      require(s.sql.updatedRows == 1, 'wrong target');
+    }
+    if (edited) {
+      await s.act('saveChapter', {'chapterId': 'c2', 'body': s.plan['sealed']});
+      final changed = (await s.db.load()).work(book).currentHeads;
+      require(
+        changed['c2'] != original['c2'] &&
+            digest({...changed, 'c2': original['c2']}) == heads &&
+            s.db.body(book, 'c2', changed['c2']!) == s.plan['sealed'],
+        'edit lost',
+      );
+      heads = digest(changed);
+      coverage = s.db.covered(book);
+    }
+    final before = _state(s);
+    Json? recovery;
+    if (key != 'stop' && replayAt < 0 && key != 'correctRelease') {
+      recovery = await _attempt(() => s.recover('g', 'recover'));
+    }
+    final middle = _state(s);
+    Json? terminal;
+    if (key == 'stop' || replayAt >= 0 || conflict) {
+      s.restart();
+      terminal = await _attempt(
+        () => s.control('g', conflict ? 'revoke' : 'stop', id: 'end'),
+      );
+    }
+    if (key == 'correctRelease') {
+      terminal = await _attempt(
+        () => s.control('g', 'correct', id: 'end', fields: {'text': '只写信封。'}),
+      );
+    }
+    final after = _state(s);
+    Future<Json> replay() async => {
+      'step': await _attempt(
+        () => s.db.stepCheckpoint(
+          ref,
+          token: token,
+          request: 'step',
+          run: report ? 'r1' : 'lead',
+        ),
+      ),
+      if (chain) 'cancel': await _attempt(() => s.db.author(_cancel())),
+    };
+    final first = await replay();
+    s.restart();
+    final again = await replay();
+    final denied = edited
+        ? {
+            'recover': await _attempt(() => s.recover('g', 'again')),
+            'step': await _attempt(
+              () => s.db.stepCheckpoint(
+                ref,
+                token: s.status('g')['token'],
+                request: 'advance',
+              ),
+            ),
+          }
+        : null;
+    final work = (await s.db.load()).work(book);
+    return {
+      'id': key,
+      'cuts': cuts,
+      'preReplay': ?cancel,
+      'before': before,
+      'recover': ?recovery,
+      'middle': middle,
+      'end': ?terminal,
+      'after': after,
+      'first': first,
+      'again': again,
+      'reopened': _state(s),
+      'calls': s.calls.length + File('calls').lengthSync(),
+      'automatic': s.automatic,
+      'revision': s.db.revision,
+      'proposals': work.proposals.length,
+      if (edited)
+        'sealed':
+            s.db.body(book, 'c2', work.currentHeads['c2']!) ==
+                s.plan['sealed'] &&
+            s.db.body(book, 'c2', original['c2']!) == s.plan['first'],
+      'denied': ?denied,
+      'unchanged':
+          digest(work.currentHeads) == heads && s.db.covered(book) == coverage,
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 3) {
+    return _worker(args.first, args[1], int.parse(args.last));
+  }
+  require(args.isEmpty, 'offline only');
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (final key in _cases.keys) {
+    await isolated(
+      () async => stdout.writeln(jsonEncode(await _probe(plan, key))),
+    );
+  }
+}

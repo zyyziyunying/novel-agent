@@ -1,0 +1,521 @@
+// A01–A24 and the two control-transaction cuts. All observations come
+// from the assembled host, including rejected steps and post-restart calls.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:novel_agent/novel_agent.dart';
+import 'package:novel_agent/src/harness/ledger.dart' show RunFile;
+import 'package:novel_agent/src/harness/protocol.dart' show digest;
+import 'package:novel_contracts/novel_contracts.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../tool/h7_retrieval_fixture.dart' show book;
+import '../../../../tool/h8_evidence.dart' show isolated, require;
+import '../recovery/cases.dart' show Rehearsal, seed;
+
+Future<String> _result(Future<Json> Function() operation) async {
+  try {
+    final r = await operation();
+    return r['phase'] ?? r['op'] ?? 'ok';
+  } on LibraryFailure catch (e) {
+    return e.code;
+  }
+}
+
+Future<Json> _add(
+  Rehearsal s,
+  String parent,
+  String id, {
+  bool retry = false,
+  String text = '补充说明。',
+}) => s.control(
+  'g',
+  retry ? 'retry' : 'add',
+  id: id,
+  fields: {'session': parent, if (!retry) 'text': text},
+);
+
+Json _control(Rehearsal s) {
+  final goal = s.goal('g');
+  return {
+    'round': goal['round'],
+    'control': goal['control'],
+    'stops': {
+      for (final r in s.sql.select(
+        'SELECT session,at FROM clock_stops ORDER BY session',
+      ))
+        r['session'] as String: r['at'],
+    },
+    'recorded': s.db.authorResult(book, 'choose') != null,
+  };
+}
+
+// Only test-local names and measured units. Never export live tokens,
+// private tickets, or volatile database identities.
+Json _audit(Rehearsal s, String id) {
+  final st = s.status(id);
+  final ctx = s.context(id);
+  return {
+    'id': id,
+    'limit': ctx['limit'],
+    'parent': ctx['parent'],
+    'control': ctx['checkpoint']['control'],
+    for (final k in [
+      'owner',
+      'blocked',
+      'phase',
+      'linked',
+      'cursor',
+      'generation',
+    ])
+      k: st[k],
+    'events': [
+      for (final e in st['events'])
+        [
+          e['kind'],
+          e['at'],
+          if (e['kind'] == 'reserve') ...[
+            e['data']['inner'],
+            e['data']['charge'],
+          ],
+          if (e['kind'] == 'settle') ...[
+            e['data']['decision']['kind'],
+            e['data']['output'],
+          ],
+        ],
+    ],
+  };
+}
+
+Future<void> _worker(String ticket, String hook) async {
+  void cut(String name) {
+    if (name != hook) return;
+    File('cut').writeAsStringSync(name, flush: true);
+    Process.killPid(pid, ProcessSignal.sigkill);
+    throw StateError('SIGKILL failed');
+  }
+
+  final db = AuthorSite.fromTicket(ticket).open(
+    ticks: () => 1011,
+    boot: () => 'test-boot',
+    boundary: cut,
+    fixture: (_) async =>
+        throw StateError('unexpected call before interruption'),
+  );
+  const ref = CheckpointRef(book, 'g', 'g');
+  if (hook.startsWith('round/')) {
+    await db.author(
+      AuthorRequest.fromJson({
+        'work': book,
+        'root': 'g',
+        'op': 'reselect',
+        'id': 'choose',
+        'revision': db.revision,
+        'control': 1,
+      }),
+      checkpoint: cut,
+    );
+  } else {
+    await db.restoreCheckpoint(
+      ref,
+      token: db.checkpointStatus(ref)['token'],
+      request: 'worker',
+    );
+    final String token = db.checkpointStatus(ref)['token'];
+    File('old-token').writeAsStringSync(token, flush: true);
+    await db.stepCheckpoint(
+      ref,
+      token: token,
+      request: 'interrupted',
+      reply: hook == 'journal/reply' ? '只写听说。' : null,
+    );
+  }
+  throw StateError('control interruption missed: $hook');
+}
+
+Future<void> _interrupt(Rehearsal s, String hook, List<Json> cuts) async {
+  s.db.close();
+  final child = await Process.start(Platform.resolvedExecutable, [
+    '--disable-dart-dev',
+    Platform.script.toFilePath(),
+    s.site.ticket,
+    hook,
+  ]);
+  final out = child.stdout.transform(utf8.decoder).join();
+  final err = child.stderr.transform(utf8.decoder).join();
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 60),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      throw TimeoutException(hook);
+    },
+  );
+  final message = '${await err}${await out}';
+  require(
+    code == -9 && message.isEmpty && File('cut').readAsStringSync() == hook,
+    'control worker $hook failed $code $message',
+  );
+  cuts.add({'hook': hook, 'exit': code});
+  s.now = 1011;
+  s.open();
+}
+
+Future<Json> _longWait(Rehearsal s, int n) async {
+  final ready = n <= 4 || n == 9,
+      retry = [3, 4, 7, 8].contains(n),
+      reopen = n.isEven;
+  await s.ask();
+  if (ready) await s.reply();
+  final String token = s.status('g')['token'];
+  final q = s.request('g', 'reselect', {}, id: 'choose');
+  await s.send(q);
+  final owner = s.status('g')['owner'];
+  if (reopen) s.restart();
+  await _add(s, 'g', 'b', retry: retry);
+  await s.ask('b');
+  final goal = s.views.last['goal'];
+  if (n == 9) {
+    await s.control('g', 'cancel', id: 'stop-g', fields: {'session': 'g'});
+  }
+  final step = await _result(
+    () => s.db.stepCheckpoint(
+      s.ref('g'),
+      token: token,
+      request: 'old-step',
+      reply: ready ? null : '不能再回答。',
+    ),
+  );
+  final before = s.status('b')['totals'];
+  s.now += 7200000;
+  s.restart();
+  final waited = s.status('b')['totals'];
+  final restore = await _result(() => s.recover('b'));
+  final reply = await _result(() => s.reply('b'));
+  final stepB = await _result(() => s.search('b', '陈默'));
+  final blocker = await _result(() => s.recover('g'));
+  return {
+    'ready': ready,
+    'retry': retry,
+    'reopen': reopen,
+    'oldOwner': owner,
+    'instruction': s.context('b')['instruction'],
+    'input': goal,
+    'grants': s.context('b')['grants'],
+    'oldStep': step,
+    'before': before,
+    'waited': waited,
+    'restore': restore,
+    'reply': reply,
+    'step': stepB,
+    'oldRestore': blocker,
+    'replayed': await _result(() => s.send(q)),
+    'newOwner': s.status('b')['owner'],
+  };
+}
+
+Future<Json> _allocation(Rehearsal s, int n) async {
+  // Four rounds of one decision; or three full sessions then a partial one.
+  // No reselect in A12: still executable siblings retain their full limits.
+  String parent = 'g';
+  final attempts = <Json>[];
+  for (int i = 1; i <= 4; i++) {
+    final count = n == 12
+        ? 0
+        : n == 11 && i < 4
+        ? 10
+        : 1;
+    for (int j = 0; j < count; j++) {
+      await s.ask(parent);
+      await s.reply(parent);
+    }
+    if (n != 12) await s.control('g', 'reselect');
+    final result = await _result(() => _add(s, parent, 'b$i', text: '补充意见。'));
+    attempts.add({
+      'parent': parent,
+      'result': result,
+      'requests': s.status('g')['totals']['requests'],
+    });
+    if (result != 'add') break;
+    parent = 'b$i';
+  }
+  final last = <String>[];
+  if (n == 11 && parent == 'b4') {
+    last.add(await _result(() => s.ask(parent)));
+    await s.control('g', 'reselect');
+    last.add(await _result(() => _add(s, parent, 'b5')));
+  }
+  return {'allocations': attempts, 'last': last};
+}
+
+Future<Json> _mixed(Rehearsal s) async {
+  s.now += 3;
+  await _add(s, 'g', 'b');
+  s.now += 4;
+  await s.ask('b');
+  s.now += 2;
+  await s.start('h');
+  s.now += 2;
+  await s.control('g', 'reselect');
+  final closed = _control(s);
+  await _add(s, 'g', 'c');
+  await s.ask('c');
+  s.now += 23;
+  s.restart();
+  final recovered = await _result(() => s.recover('h'));
+  final step = await _result(() => s.ask('h'));
+  final h = s.status('h');
+  return {
+    'switch': closed,
+    'restore': recovered,
+    'step': step,
+    'other': h['totals'],
+  };
+}
+
+Future<Json> _drafts(Rehearsal s) async {
+  await s.search('g', '陈默');
+  await s.replace('g', s.plan['A']);
+  await _add(s, 'g', 'b', text: s.plan['correction']);
+  await s.search('b', '陈默');
+  await s.replace('b', s.plan['B']);
+  final original = s.registration('b');
+  final registered = await s.send(original);
+  await s.control('g', 'reselect');
+  s.restart();
+  final stale = await _result(
+    () => s.decide(registered['proposal'], accept: true),
+  );
+  final selected = await _result(() => s.register('g'));
+  final replay = await _result(() => s.send(original));
+  return {
+    'old': stale,
+    'selected': selected,
+    'replay': replay,
+    'drafts': [
+      for (final id in ['g', 'b'])
+        [
+          s.draft(id)['session'],
+          s.draft(id)['round'],
+          s.draft(id)['valid'],
+          s.draft(id)['status'],
+        ],
+    ],
+  };
+}
+
+Future<Json> _replayed(Rehearsal s) async {
+  final q = s.request('g', 'reselect', {}, id: 'choose');
+  s.now += 3;
+  await s.send(q);
+  s.now += 5;
+  await _add(s, 'g', 'b');
+  final other = s.request('g', 'reselect', {}, id: 'choose');
+  final changed = await _result(() => s.send(other));
+  final replay = await _result(() => s.send(q));
+  final fresh = await _result(() => s.ask('b'));
+  s.now += 7;
+  final choose = await _result(() => s.control('g', 'reselect'));
+  s.restart();
+  final replayAgain = await _result(() => s.send(q));
+  return {
+    'changed': changed,
+    'replay': replay,
+    'step': fresh,
+    'choose': choose,
+    'again': replayAgain,
+  };
+}
+
+Future<Json> _expired(Rehearsal s) async {
+  s.now += 179999;
+  await s.control('g', 'reselect');
+  await _add(s, 'g', 'b');
+  final prior = s.status('b')['totals'];
+  s.now++;
+  return {'prior': prior, 'step': await _result(() => s.ask('b'))};
+}
+
+Future<Json> _blocked(Rehearsal s, int n, List<Json> cuts) async {
+  if (n == 17) await s.ask();
+  final q = s.request('g', 'reselect', {}, id: 'choose');
+  if (n == 24) {
+    await _add(s, 'g', 'b');
+    await s.ask('b');
+    final ticket = s.sql
+        .select("SELECT ticket FROM sessions WHERE id='b'")
+        .single['ticket'];
+    final run = RunFile.fromTicket(ticket);
+    final db = sqlite3.open(
+      '.local/${run.token}/events.sqlite',
+      mode: OpenMode.readWrite,
+    );
+    try {
+      require(db.userVersion == 203, 'journal format');
+      db.execute('DELETE FROM events WHERE seq=2');
+      require(db.updatedRows == 1, 'missing fault');
+    } finally {
+      db.dispose();
+    }
+    s.restart();
+  }
+  if (n == 22) s.now--;
+  if (n == 23) s.boot = 'other-boot';
+  if (n == 17 || n == 18 || n == 21) {
+    await _interrupt(
+      s,
+      n == 17
+          ? 'journal/reply'
+          : n == 18
+          ? 'reserve'
+          : 'sent',
+      cuts,
+    );
+  }
+  late String first;
+  final out = <String, dynamic>{};
+  if (n == 19) {
+    await s.search('g', '陈默');
+    s.restart();
+    final pending = _result(() => s.recover());
+    first = await _result(() => s.send(q));
+    out['finish'] = await pending;
+  } else if (n == 20) {
+    final called = Completer<void>(), release = Completer<void>();
+    final pending = _result(
+      () => s.step(
+        'g',
+        actor: (_) async {
+          called.complete();
+          await release.future;
+          return {'kind': 'ask', 'text': '如何写这句？'};
+        },
+      ),
+    );
+    await called.future.timeout(const Duration(seconds: 15));
+    first = await _result(() => s.send(q));
+    release.complete();
+    out['finish'] = await pending;
+  } else {
+    first = await _result(() => s.send(q));
+  }
+  out['first'] = first;
+  out['prior'] = _control(s);
+  if (n <= 21) {
+    out['preEvents'] = _audit(s, 'g');
+    out['preTotals'] = s.status('g')['totals'];
+    if (n == 17 || n == 18) {
+      out['finish'] = await _result(() => s.recover());
+    }
+    out['choose'] = await _result(() => s.send(q));
+    out['add'] = await _result(() => _add(s, 'g', 'b'));
+    out['step'] = await _result(() => s.ask('b'));
+    out['instruction'] = s.context('b')['instruction'];
+    if (cuts.isNotEmpty) {
+      final token = File('old-token').readAsStringSync();
+      Future<Json> replay() => s.db.stepCheckpoint(
+        s.ref('g'),
+        token: token,
+        request: 'interrupted',
+        reply: n == 17 ? '只写听说。' : null,
+      );
+      out['replay'] = await _result(replay);
+      if (n != 21) out['released'] = (await replay())['released'];
+    }
+  } else {
+    out['seal'] = await _result(
+      () => s.control('g', n == 23 ? 'revoke' : 'stop'),
+    );
+    out['sealed'] = _control(s);
+    s.now = 1000;
+    s.boot = 'test-boot';
+  }
+  return out;
+}
+
+Future<Json> _atomic(Rehearsal s, int n, List<Json> cuts) async {
+  await _add(s, 'g', 'b');
+  await s.ask('b');
+  final q = s.request('g', 'reselect', {}, id: 'choose');
+  await _interrupt(s, n == 25 ? 'round/first' : 'round/published', cuts);
+  final cut = _control(s);
+  s.now += 3;
+  final replay = await _result(() => s.send(q));
+  final observed = _control(s);
+  s.restart();
+  s.now += 3;
+  final again = await _result(() => s.send(q));
+  await _add(s, 'g', 'c');
+  final step = await _result(() => s.ask('c'));
+  return {
+    'cut': cut,
+    'replay': replay,
+    'observed': observed,
+    'again': again,
+    'step': step,
+  };
+}
+
+Future<Json> _case(Json plan, int n, int sample) async {
+  final s = Rehearsal(plan, limit: 16384);
+  try {
+    seed(s, 'R07', 'floor');
+    await s.start('g');
+    final before = digest((await s.db.load()).work(book).currentHeads);
+    final cuts = <Json>[];
+    final observed = await switch (n) {
+      <= 9 => _longWait(s, n),
+      <= 12 => _allocation(s, n),
+      13 => _mixed(s),
+      14 => _drafts(s),
+      15 => _replayed(s),
+      16 => _expired(s),
+      <= 24 => _blocked(s, n, cuts),
+      _ => _atomic(s, n, cuts),
+    };
+    return {
+      'id': n <= 24 ? "A${n.toString().padLeft(2, '0')}" : 'X0${n - 24}',
+      'sample': sample,
+      'cuts': cuts,
+      'observed': observed,
+      'final': _control(s),
+      'now': s.now,
+      'automatic': s.automatic,
+      'calls': s.calls.length,
+      'headsPreserved':
+          before == digest((await s.db.load()).work(book).currentHeads),
+      'revision': s.db.revision,
+      'covered': s.db.covered(book),
+      if (n != 24) ...{
+        'sessions': [
+          for (final row in s.sql.select(
+            'SELECT id FROM sessions ORDER BY rowid',
+          ))
+            _audit(s, row['id']),
+        ],
+        'totals': s.status('g')['totals'],
+      } else
+        'damaged': await _result(() async => s.status('b')),
+    };
+  } finally {
+    s.db.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.length == 2) return _worker(args.first, args.last);
+  require(
+    ['before', 'after'].contains(args.single),
+    'fixed comparison arms only',
+  );
+  final Json plan = jsonDecode(
+    File('docs/research/runs/2026-12-31-h83/cases.json').readAsStringSync(),
+  );
+  for (var sample = 0; sample < 3; sample++) {
+    for (var n = 1; n <= (args.single == 'after' ? 26 : 24); n++) {
+      await isolated(() async {
+        stdout.writeln(jsonEncode(await _case(plan, n, sample)));
+      });
+    }
+  }
+}
