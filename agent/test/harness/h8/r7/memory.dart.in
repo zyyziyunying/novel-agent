@@ -1,0 +1,95 @@
+part of 'cases.dart';
+
+Future<Json> r7Memory() async {
+  Future<Json> run(bool open) => sample((s) async {
+    // With both facts from 99 excluded, chapter 84 takes the last slot.
+    // Chapter 83 stays outside the limit even after filtering.
+    for (var n = 83; n <= 98; n++) {
+      setBody(s.sql, n, '第$n号信已送出。');
+    }
+    s.model.run = (c) => switch (c.number) {
+      >= 83 && <= 98 => [
+        event(c.body, subject: '信${c.number}', property: '状态'),
+      ],
+      99 => [
+        event('渡口忽然落起了小雨，', subject: '天气', property: '变化'),
+        event(
+          '送信的人已经走远。',
+          start: adjacent.indexOf('送信的人'),
+          subject: '信使',
+          property: '位置',
+        ),
+      ],
+      100 => [event(quote, subject: '陈默', property: '来源', value: '船夫提过')],
+      _ => [],
+    };
+    await s.act('rebuildMemory');
+    final issue = await _issue(s, 99);
+    if (!open) await _resolve(s, issue);
+    await s.begin(grants: [...rights, 'memory']);
+    await s.search('g', '陈默', memory: true);
+    final reads = (_snapshot(s)['reads'] as Json).values;
+    final chapters = [for (final e in reads) e['pin']['chapter']];
+    final hits = [
+      for (final e in reads)
+        if (e['hit']) e['pin']['chapter'],
+    ];
+    final expected = [
+      100,
+      if (!open) ...[99, 99],
+      for (var n = 98; n >= (open ? 84 : 86); n--) n,
+    ];
+    final state = s.status('g');
+    require(
+      digest(chapters) == digest(expected) &&
+          reads.every((e) => e['pin']['source'] == 'memory') &&
+          hits.single == 100 &&
+          state['refs'].length == 1 &&
+          state['blocked'] == null &&
+          state['phase'] == 'ready',
+      'memory scan open=$open chapters=$chapters hits=$hits',
+    );
+    if (open) {
+      await s.search('g', '信84', memory: true);
+      await _resolve(s, issue);
+    }
+    await s.reopen();
+    await s.step(
+      'g',
+      actor: (v) async {
+        if (!open) return submitDraft(v);
+        final last = visible(v).singleWhere((e) => e['chapter'] == 84);
+        return {
+          'kind': 'replace',
+          'text': '林舟说，第八十四号信已经送出',
+          'refs': [last['ref']],
+        };
+      },
+    );
+    final phase = s.status('g')['phase'];
+    require(phase == 'done' && s.draft('g')['valid'], 'draft after lookup');
+
+    // A later dispute on a scanned miss still invalidates the draft.
+    final changed = open ? 85 : 99;
+    dispute(s.sql, changed);
+    s.restart();
+    final blocked = await denied('draft_conflict', () => s.register('g'));
+    require(
+      s.status('g')['changed'].single == changed && !s.draft('g')['valid'],
+      'miss lost after restart',
+    );
+    return {
+      'reads': chapters.length,
+      'from99': chapters.where((n) => n == 99).length,
+      'last': chapters.last,
+      'hit': hits.single,
+      'phase': phase,
+      'changed': changed,
+      'register': blocked,
+    };
+  });
+
+  return {
+    'memory': {'open': await run(true), 'resolved': await run(false)},
+  };
+}

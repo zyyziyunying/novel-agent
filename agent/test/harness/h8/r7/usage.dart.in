@@ -1,0 +1,100 @@
+part of 'cases.dart';
+
+Future<Json> r7Usage() async => {
+  'rows': [
+    for (final op in ['none', 'stop', 'revoke', 'correct', 'cancelChild'])
+      await _r7Charge(op),
+  ],
+};
+
+Future<Json> _r7Charge(String op) => sample((s) async {
+  await s.begin();
+  final child = op == 'cancelChild', normal = op == 'none';
+  const free = CallUsage(receipt: {'usdMicros': 0, 'inputTokens': 0});
+  s.usage = () => free;
+  if (child) await s.sendAction(spawn());
+  s.db.setCreationAlert(book, usdMicros: 30, ask: true);
+  var reads = 0;
+  s.usage = () {
+    reads++;
+    return const CallUsage(receipt: {'usdMicros': 31, 'inputTokens': 66});
+  };
+  Future<Json> fail() => s.step(
+    'g',
+    request: 'pay',
+    actor: (_) async {
+      if (!normal) {
+        await s.control(
+          'g',
+          op,
+          fields: {
+            if (op == 'correct') 'text': '只改语气，暂不写姓名。',
+            if (child) ...{'session': 'g', 'run': 'r1'},
+          },
+        );
+      }
+      throw const ConfirmedCallFailure();
+    },
+  );
+  if (normal) {
+    require((await fail())['reason'] == 'confirmedFailure', 'ordinary failure');
+  } else {
+    await denied(child ? 'checkpoint_busy' : 'draft_conflict', fail);
+  }
+  final usage = s.db.creationUsage(book);
+  s.restart();
+  final before = s.views.length;
+  final fee = usage['usdMicros']['receipt'],
+      tokens = usage['inputTokens']['receipt'];
+  require(
+    reads == 1 &&
+        fee == 31 &&
+        tokens == 66 &&
+        usage['usdMicros']['unknown'] == 0 &&
+        before == (child ? 2 : 1) &&
+        usage['attempts'] == before &&
+        digest(usage) == digest(s.db.creationUsage(book)),
+    'lost or repeated usage after $op',
+  );
+  s.usage = () => free;
+  await s.send(s.startRequest('next'));
+  final gate = await denied(
+    'cost_confirmation',
+    () => s.sendAction(answer, 'next'),
+  );
+  final alert = s.db.creationAlerts(book, 'next').single;
+  s.db.acknowledgeCreationAlert(book, 'next', alert);
+  final extra = s.views.length - before;
+  require(
+    extra == 0 && digest(usage) == digest(s.db.creationUsage(book)),
+    'implicit dispatch',
+  );
+  final next = await s.sendAction(answer, 'next');
+  final view = s.status('g'), old = s.db.lookupAttempt(mainRef, 'pay');
+  require(
+    next['phase'] == 'answered' &&
+        s.views.length == before + 1 &&
+        view['phase'] == (child || normal ? 'ready' : 'terminated') &&
+        (!child ||
+            view['jobs']['r1'] == 'cancelled' && view['next'] == 'lead') &&
+        !view['owner'] &&
+        view['pending'] == null &&
+        view['result'] == null &&
+        view['reports'].isEmpty &&
+        s.goal('g')['drafts'].isEmpty &&
+        s.db.revision == 0 &&
+        old['status'] == (normal ? 'failed' : 'unknown') &&
+        (old['receipt'] != null) == normal &&
+        old['confirmation'] == null,
+    'old authority or result after $op',
+  );
+  return {
+    'control': op,
+    'phase': view['phase'],
+    'status': old['status'],
+    'usdMicros': fee,
+    'inputTokens': tokens,
+    'gate': gate,
+    'extra': extra,
+  };
+});

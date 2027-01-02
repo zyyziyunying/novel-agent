@@ -1,0 +1,177 @@
+--- a/author_materials.dart
++++ b/author_materials.dart
+@@ -95,6 +95,15 @@
+       'catalogUs': catalogUs,
+     };
+   }
++
++  bool _chapterReady(String w, int n) => _db
++      .select(
++        '''SELECT 1 FROM chapters c WHERE work=? AND number=? AND review=0
++    AND NOT EXISTS (SELECT 1 FROM impact_reviews r WHERE r.work=c.work
++    AND r.number=c.number AND r.decision IS NULL)''',
++        [w, n],
++      )
++      .isNotEmpty;
+
+   List<Passage> _materials(
+     String w,
+@@ -149,7 +158,19 @@
+     }
+     // Private facts, adopted references and plans never transfer to a reader.
+     if (rights.contains('memory') && n > 1 && _active(w, n - 1) != null) {
+-      for (final f in _visible(w, n - 1, observer, hidden).take(16)) {
++      // Recheck every source. A newly cleared chapter must not displace
++      // previously scanned facts (including misses) from the 16 available slots.
++      final scanned = {
++        for (final Json pin in c['dependencies'] ?? [])
++          if (pin['source'] == 'memory' || pin['source'] == 'fact')
++            (pin['chapter'], pin['version']),
++      };
++      final ready = <int, bool>{};
++      var slots = 16;
++      for (final f in _visible(w, n - 1, observer, hidden)) {
++        if (slots == 0) break;
++        final int chapter = f['number'];
++        if (!(ready[chapter] ??= _chapterReady(w, chapter))) continue;
+         if (_blocked(hidden, f)) continue;
+         final text = jsonEncode({
+           for (final k in ['subject', 'property', 'value', 'observer']) k: f[k],
+@@ -159,6 +180,10 @@
+         // index is not part of the visible provenance.
+         final version = "${f['versionId']}/${digest(text)}";
+         if (_blocked(hidden, version)) continue;
++        if (!scanned.remove((chapter, version)) && slots <= scanned.length) {
++          continue;
++        }
++        slots--;
+         ids?[(observer == null ? 'memory' : 'fact', f['number'], version)] =
+             f['node'];
+         grants.add(
+--- a/evidence.dart
++++ b/evidence.dart
+@@ -87,14 +87,7 @@
+       final int chapter = p['chapter'];
+       _requireEvent(e.key == digest([e.value['run'], p]));
+       if (e.value['serial'] != _sourceChange(w, chapter) ||
+-          _db
+-              .select(
+-                '''SELECT 1 FROM chapters c WHERE work=? AND number=? AND review=0
+-              AND NOT EXISTS (SELECT 1 FROM impact_reviews r WHERE r.work=c.work
+-              AND r.number=c.number AND r.decision IS NULL)''',
+-                [w, chapter],
+-              )
+-              .isEmpty) {
++          !_chapterReady(w, chapter)) {
+         changed.add(chapter);
+       }
+     }
+--- a/steps.dart
++++ b/steps.dart
+@@ -25,17 +25,16 @@
+   // This window accepts chapter prose and memory facts. Keep plans and
+   // documents out of both the live room and replay until they have their
+   // own citation policy. Do not reinterpret a historical grant as local.
+-  List<Passage> _windowMaterials(
+-    String work,
+-    Json context,
+-    List<String> hidden,
+-  ) => _materials(work, {
+-    ...context,
+-    'grants': [
+-      for (final k in context['grants'])
+-        if (k != 'reference') k,
+-    ],
+-  }, hidden);
++  List<Passage> _windowMaterials(_Branch branch, List<String> hidden) =>
++      _materials(branch.ref.work, {
++        ...branch.context,
++        if (branch.context['grants'].contains('memory'))
++          'dependencies': _dependencies(branch.progress),
++        'grants': [
++          for (final k in branch.context['grants'])
++            if (k != 'reference') k,
++        ],
++      }, hidden);
+
+   Set<Tool> _windowTools(Json context) {
+     final List rights = context['grants'];
+@@ -252,6 +251,9 @@
+         if (!child) throw const Denied('invalidReport');
+       case 'replace':
+         if (child || !rights.contains('edit')) throw _invalidDraft;
++        if (d['text'] == selection.visible['text']) {
++          return {'reason': 'unchanged'};
++        }
+         _checkedBody(selection, d['text'], hidden);
+       default:
+         if (child) throw const Denied('expectedReport');
+@@ -473,7 +475,7 @@
+     final child = run != 'lead';
+     final Json? job = r.jobs[run];
+     final int n = c['basis']['number'], until = job?['spec']['until'] ?? n;
+-    final all = _windowMaterials(ref.work, c, hidden);
++    final all = _windowMaterials(b, hidden);
+     if (until < n) hidden = _concealed(ref.work, until);
+     final grants = _projectGrants(r, run, all);
+     final room = ReadingRoom(
+@@ -569,16 +571,8 @@
+       }
+       outcome = _settlement(b, run, decision, room, tools, selection, hidden);
+     } on ConfirmedCallFailure {
+-      _authorWindows.remove(ref.session);
+-      return _commitStep(
+-        b,
+-        id,
+-        fp,
+-        original,
+-        {'reason': 'confirmedFailure'},
+-        {'usage': _usage(), 'ended': _stamp()},
+-        status: 'failed',
+-      );
++      outcome = {'reason': 'confirmedFailure'};
++      measurement = {'usage': _usage(), 'ended': _stamp()};
+     } on Object catch (e) {
+       if (!_closed && measurement != null) {
+         final pause = e is Denied && e.reason == 'noProgress';
+@@ -602,7 +596,18 @@
+       }
+       rethrow;
+     }
+-    return _commitStep(b, id, fp, original, outcome, measurement);
++    // A known unsuccessful attempt leaves the last committed work available.
++    final failed = outcome['reason'] != null;
++    if (failed) _authorWindows.remove(ref.session);
++    return _commitStep(
++      b,
++      id,
++      fp,
++      original,
++      outcome,
++      measurement,
++      status: failed ? 'failed' : 'settle',
++    );
+   }
+
+   void _late(_Branch b, String id, Json measurement) {
+@@ -623,7 +628,7 @@
+     String original,
+     Json outcome,
+     Json? measurement, {
+-    String status = 'settle',
++    required String status,
+   }) {
+     final r = b.progress, run = r.next;
+     final operation = outcome['decision']?['kind'] == 'report'
+@@ -665,7 +670,10 @@
+         return receipt;
+       });
+     } on LibraryFailure catch (e) {
+-      if (e == _expired && measurement != null) _late(b, original, measurement);
++      if (measurement != null &&
++          (e == _expired || e == _invalidDraft || e == _busy)) {
++        _late(b, original, measurement);
++      }
+       rethrow;
+     }
+     _boundary?.call('$operation/after');

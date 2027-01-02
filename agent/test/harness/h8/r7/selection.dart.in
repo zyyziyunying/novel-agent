@@ -1,0 +1,89 @@
+part of 'cases.dart';
+
+Future<Json> r7Selection() async {
+  Future<Json> unchanged(bool restart) => sample((s) async {
+    await s.begin();
+    await _read(s, 100);
+    final token = s.status('g')['token'];
+    s.usage = () => const CallUsage(receipt: {'usdMicros': 9});
+    final receipt = await s.step(
+      'g',
+      request: 'same',
+      actor: (v) async => {...submitDraft(v), 'text': v['selection']['text']},
+    );
+    if (restart) s.restart();
+    final old = s.db.lookupAttempt(mainRef, 'same');
+    final status = s.status('g');
+    final replay = await s.db.stepCheckpoint(
+      mainRef,
+      token: token,
+      request: 'same',
+    );
+    final usage = s.db.creationUsage(book);
+    require(
+      receipt['reason'] == 'unchanged' &&
+          status['reason'] == 'unchanged' &&
+          status['phase'] == 'ready' &&
+          status['pending'] == null &&
+          old['warning'] == null &&
+          old['confirmation'] == null &&
+          digest(receipt) == digest(replay) &&
+          digest(receipt) == digest(old['receipt']) &&
+          s.goal('g')['drafts'].isEmpty &&
+          s.db.revision == 0 &&
+          usage['usdMicros']['receipt'] == 9 &&
+          usage['unknownResults'] == 0,
+      'unchanged selection',
+    );
+    if (restart) await s.resume();
+    require(s.views.length == 2, 'replay dispatched');
+    await _draft(s);
+    require(
+      s.draft('g')['valid'] && s.views.length == 3 && s.db.revision == 0,
+      'explicit revision',
+    );
+    return {
+      'reason': receipt['reason'],
+      'fee': usage['usdMicros']['receipt'],
+      'next': s.status('g')['phase'],
+    };
+  });
+
+  final controls = await sample((s) async {
+    await s.send(s.startRequest('bad'));
+    await denied(
+      'evidenceGap',
+      () => s.step(
+        'bad',
+        request: 'invalid',
+        actor: (v) async => {
+          'kind': 'replace',
+          'text': v['selection']['text'],
+          'refs': <String>[],
+        },
+      ),
+    );
+    final invalid = s.db.lookupAttempt(s.ref('bad'), 'invalid');
+    require(
+      invalid['status'] == 'invalid' && invalid['warning'] == null,
+      'citation check',
+    );
+    await s.begin();
+    await _lost(s, 'missing');
+    s.restart();
+    final missing = s.db.lookupAttempt(mainRef, 'missing');
+    require(
+      missing['status'] == 'unknown' &&
+          missing['confirmation'] != null &&
+          missing['warning'] != null &&
+          s.views.length == 2,
+      'unconfirmed send',
+    );
+    return [invalid['status'], missing['status']];
+  });
+  return {
+    'live': await unchanged(false),
+    'restart': await unchanged(true),
+    'controls': controls,
+  };
+}
