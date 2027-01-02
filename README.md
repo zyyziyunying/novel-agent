@@ -6,11 +6,13 @@
 
 **开发分支升级提示**　0.4.0 S3 首次打开 0.3.0 数据目录时会自动把 SQLite 从格式 3 升到 4，包括演示模式和无密钥模式。请先停服、完整备份整个目录，并优先使用独立副本试跑。路径仍为 `store-v3/library.sqlite`。旧程序会拒绝打开升级后的库。详见[备份、迁移和失败恢复](docs/architecture/model-bindings.md#升级和恢复)。开发分支已接入[模型设置、参数预览和历史核对](#模型设置和调用记录)。
 
-**小说版 Codex 隔离原型**　[H1–H8 计划](docs/spec/harness/README.md)已确认，[H7 已正式结项](docs/research/2026-12-31-h7-closeout.md)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
+**小说版 Codex 隔离原型**　[H1–H8 计划](docs/spec/harness/README.md)已确认，[H7](docs/research/2026-12-31-h7-closeout.md) 和 [H8](docs/research/2027-01-02-h8-closeout.md) 已正式结项。H8 的验收范围为离线原型，保留单服务、单库和按完整步骤恢复的[简化架构](docs/architecture/novel-agent-harness.md#h8-结项架构)。普通工作台和已有作品未接入该原型。
 
-[H8-R2 第二轮补充修复](docs/research/2027-01-01-h8-r2-repair.md)验证派发前额度、取消子任务的请求号归属和停止后的历史回执。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r2/verify.py` 只读复算补充验收与回归。H8-R2 已获作者验收，第三次审核后继续暂缓 H8 正式结项。
+[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
-[H8-R3 第三轮补充修复](docs/research/2027-01-01-h8-r3-repair.md)验证重选后的额度、已确定请求的回执和结算期限。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r3/verify.py` 可只读复算 624 次对照、独立复审及原回归。H8-R3 已获作者验收。第四次审核后暂缓结项。
+[H8-R2 第二轮补充修复](docs/research/2027-01-01-h8-r2-repair.md)验证派发前额度、取消子任务的请求号归属和停止后的历史回执。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r2/verify.py` 只读复算补充验收与回归。H8-R2 已获作者验收。
+
+[H8-R3 第三轮补充修复](docs/research/2027-01-01-h8-r3-repair.md)验证重选后的额度、已确定请求的回执和结算期限。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r3/verify.py` 可只读复算 624 次对照、独立复审及原回归。H8-R3 已获作者验收。
 
 [H8-R4 第四轮补充修复](docs/research/2027-01-02-h8-r4-repair.md)已获作者验收，修复、测试和冻结工件已本地提交为 `ab9f5db`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-r4/verify.py` 可只读复算状态转换、复审旁证及回归。
 
@@ -22,7 +24,7 @@
 
 [H8-R8 普通记忆检索](docs/research/2027-01-02-h8-r8-query.md)处理主创等待期间新增的章节争议。运行 `python3 -B agent/tool/h8r8.py run` 在新建合成库复跑，或用 `python3 -B docs/research/runs/2027-01-02-h8-r8/verify.py` 核对记录。作者已验收，证据见 `176963f`。
 
-[H8-R9 查证答复引用](docs/research/2027-01-02-h8-r9-citations.md)让作者能从答复核对来源位置。用 `python3 -B agent/tool/h8r9.py run` 在新建合成库复跑，或用 `python3 -B docs/research/runs/2027-01-02-h8-r9/verify.py` 核对记录。作者已验收，证据见 `98b34a0`。H8 进入第十一次结项审核。
+[H8-R9 查证答复引用](docs/research/2027-01-02-h8-r9-citations.md)让作者能从答复核对来源位置。用 `python3 -B agent/tool/h8r9.py run` 在新建合成库复跑，或用 `python3 -B docs/research/runs/2027-01-02-h8-r9/verify.py` 核对记录。作者已验收，证据见 `98b34a0`。
 
 [H8-S3 综合验收](docs/research/2027-01-02-h8-s3-integrated.md)使用同一份 S2 候选核对五项审核问题、连续改稿、恢复和作者事务。运行 `python3 -B docs/research/runs/2027-01-02-h8-s3/verify.py` 复算，附加 `--rerun` 在新建合成库完整重跑。作者已验收，测试与冻结证据见 `89b005d`。
 
@@ -30,7 +32,7 @@
 
 [H8-S1 创作预算简化](docs/research/2027-01-02-h8-s1-simplification.md)已获作者离线验收，隔离实现与冻结证据见 `66dc4f5`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-s1/verify.py` 复算记录，加 `--rerun` 重跑全部新样本。用 `python3 -B agent/tool/h8_creation.py smoke` 快速重跑其中 22 组。无作品路径或真实派发选项。
 
-[H8-D1 主创决策、一层委派和按需加载方法](docs/research/2027-01-02-h8-d1-autonomy.md)已通过作者离线验收，原型、测试与冻结证据见 `5e6cd6b`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py` 可复算 612 次对照、复审旁证和 2,112 条兼容回归。H8 正式结项仍暂缓。
+[H8-D1 主创决策、一层委派和按需加载方法](docs/research/2027-01-02-h8-d1-autonomy.md)已通过作者离线验收，原型、测试与冻结证据见 `5e6cd6b`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py` 可复算 612 次对照、复审旁证和 2,112 条兼容回归。
 
 [H8-R1 结项前补充修复](docs/research/2027-01-01-h8-r1-repair.md)保留审核原始观察、修复前后各 99 次同题记录及独立回归。在仓库根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r1/verify.py` 只读复算。H8-R1 已获作者验收。
 
