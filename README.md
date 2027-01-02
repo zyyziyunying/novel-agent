@@ -10,7 +10,9 @@
 
 [H8-R2 第二轮补充修复](docs/research/2027-01-01-h8-r2-repair.md)验证派发前额度、取消子任务的请求号归属和停止后的历史回执。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r2/verify.py` 只读复算补充验收与回归。H8-R2 已获作者验收，第三次审核后继续暂缓 H8 正式结项。
 
-[H8-R3 第三轮补充修复](docs/research/2027-01-01-h8-r3-repair.md)验证重选后的额度、已确定请求的回执和结算期限。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r3/verify.py` 可只读复算 624 次对照、独立复审及原回归。H8-R3 已获作者验收，H8 结项复审中。
+[H8-R3 第三轮补充修复](docs/research/2027-01-01-h8-r3-repair.md)验证重选后的额度、已确定请求的回执和结算期限。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r3/verify.py` 可只读复算 624 次对照、独立复审及原回归。H8-R3 已获作者验收。第四次审核后暂缓结项。
+
+[H8-R4 第四轮补充修复](docs/research/2027-01-02-h8-r4-repair.md)已获作者验收，修复、测试和冻结工件已本地提交为 `ab9f5db`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-r4/verify.py` 可只读复算状态转换、复审旁证及回归。H8-D1 已进入方案评审，暂缓 H8 正式结项。
 
 [H8-R1 结项前补充修复](docs/research/2027-01-01-h8-r1-repair.md)保留审核原始观察、修复前后各 99 次同题记录及独立回归。在仓库根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r1/verify.py` 只读复算。H8-R1 已获作者验收。
 
