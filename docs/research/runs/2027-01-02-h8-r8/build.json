@@ -1,0 +1,66 @@
+{
+  "batches": {
+    "cross": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 3,
+      "sha256": "ba6cf6fcc75753c3deaf3b8af22d3ff5a6b5674215b5ce1abe105223be27e94c"
+    },
+    "extra": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 33,
+      "sha256": "7a5da7fda98605ce3ab79dd17b3cc3a4ce0d9619dbf1e921b341ce5ebc2ecf78"
+    },
+    "r5": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 9,
+      "sha256": "e40b1d22fe0c173a4665e991864b875da331ade1cc68c903cf771035caea3c37"
+    },
+    "r6": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 3,
+      "sha256": "55243441a99008c78a44b5936ab2b9f435a45092d779ed3398913f15cf1ba1fa"
+    },
+    "r7": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 9,
+      "sha256": "5d9b9b1eaec67de3d86a9c46d286b087f508047eb0472bd07ad957c3f973c1e4"
+    },
+    "r8": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 24,
+      "sha256": "7785ce481e72e2917907d440bed1da2058d270b609b183041800ae3e51c1981f"
+    },
+    "review": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 8,
+      "sha256": "ec9d5d4a4f1898779b761adf1750d3521db3e4a84969c0a3c0c2c839d48f496c"
+    },
+    "run": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 48,
+      "sha256": "4d67e2ceb41012ee14c43b8564748b6c44c540d0aa2930d58d14462d895c802e"
+    },
+    "s1": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 72,
+      "sha256": "e0d87c532b5483ccf037f2c1cb6cb30897f2ba94906498f019775734ee94b733"
+    },
+    "story": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 27,
+      "sha256": "300078c6ef0e2aa67cde0028ceb04b21a1cf5a4cc5c4cd6f74f5eaa6cb9dbd9d"
+    },
+    "supplement": {
+      "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+      "rows": 7,
+      "sha256": "981c8cd9669427b10d37de2eadbcf05b6f32f6b0b46174197e6b22a389653d52"
+    }
+  },
+  "kernel": "a21ddab17271a3399c322961519fd5dd76afda0440233201c17b56c8bc316129",
+  "sources": {
+    "assembled": "0c3abc9f3f2b27594b5ad4b95fd3b1e0b9a543d82d1137e85c9eb6ecd2b7d47c",
+    "driver": "22a03306abf3cf1c5c815bf6907744b65ae2097f2ea86c3d244e9b569d380e40",
+    "patch": "28b0c96b46618e334d54a4c0295811344f9fdda6621370a2390a863c2ad401f5",
+    "steps": "98906cd39c3d72846d9435029593d426becbcb5f8646a1b2c36863e9f2062b1a"
+  }
+}

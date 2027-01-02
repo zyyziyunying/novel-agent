@@ -1,0 +1,113 @@
+part of 'cases.dart';
+
+// Seventeen distinct facts expose both replacement of a removed candidate
+// and accidental widening when a chapter is cleared during the decision.
+Future<Json> r8Query(String timing, String term) => sample((s) async {
+  for (var i = 84; i <= 98; i++) {
+    setBody(s.sql, i, '第$i号信已寄出。');
+  }
+  s.model.run = (c) => switch (c.number) {
+    >= 84 && <= 98 => [event(c.body, subject: '信${c.number}', property: '状态')],
+    99 => [event(adjacent, subject: '天气', property: '变化', value: '雨天')],
+    100 => [event(quote, subject: '陈默', property: '来源', value: '船夫提过')],
+    _ => [],
+  };
+  await s.act('rebuildMemory');
+  await s.begin(grants: [...rights, 'memory']);
+  await s.sendAction(spawn());
+  await s.sendAction(report);
+  await s.sendAction(take(1));
+  final prior = s.status('g')['reports'];
+  final later = timing == 'after';
+  final early = timing == 'before' || timing == 'clear';
+  String? issue = early ? await _issue(s, 99) : null;
+  await s.step(
+    'g',
+    actor: (v) async {
+      require(
+        visible(v).isEmpty && _snapshot(s)['reads'].isEmpty,
+        'premature read',
+      );
+      if (timing == 'during') issue = await _issue(s, 99);
+      if (timing == 'clear') await _resolve(s, issue!);
+      return tool('knowledge', {'query': term});
+    },
+  );
+  if (later) issue = await _issue(s, 99);
+
+  final saved = _snapshot(s);
+  final observed = saved['history']['lead'].last['observation'];
+  final expected = [
+    for (var n = 100; n >= (early ? 84 : 85); n--)
+      if (n != 99 || later) n,
+  ];
+  final hits = [if (term == '陈默') 100 else if (later) 99];
+  require(
+    digest([for (final p in observed['scanned']) p['chapter']]) ==
+            digest(expected) &&
+        digest([for (final r in saved['reads'].values) r['pin']['chapter']]) ==
+            digest(expected) &&
+        digest([for (final h in observed['matches']) h['chapter']]) ==
+            digest(hits) &&
+        saved['refs'].length == hits.length,
+    'wrong search scope: $timing/$term',
+  );
+
+  Future<Json> draft() => s.step(
+    'g',
+    actor: (v) async => {
+      ...submitDraft(v),
+      'uses': [use(1)],
+    },
+  );
+  if (later) {
+    await denied('draft_conflict', draft);
+  } else if (hits.isEmpty) {
+    await s.sendAction(question);
+  } else {
+    await draft();
+  }
+  if (timing != 'clear') await _resolve(s, issue!);
+  s.restart();
+  final state = s.status('g');
+  if (later) {
+    await denied('draft_conflict', () => s.resume());
+    require(
+      state['changed'].contains(99) && s.goal('g')['drafts'].isEmpty,
+      'old authority',
+    );
+  } else {
+    await s.resume();
+    if (hits.isNotEmpty) {
+      final manuscript = s.draft('g');
+      require(
+        manuscript['valid'] &&
+            digest(manuscript['reports'].single['use']) == digest(use(1)),
+        'lost decision',
+      );
+    }
+  }
+  require(
+    digest(prior) == digest(state['reports']) &&
+        prior['r1']['text'] == report['text'] &&
+        state['consumed'].single == 'r1' &&
+        state['phase'] ==
+            (later
+                ? 'ready'
+                : hits.isEmpty
+                ? 'waiting'
+                : 'done') &&
+        s.views.length == (later ? 4 : 5) &&
+        s.goal('g')['sessions'].length == 1 &&
+        (await s.db.load()).work(book).chapters[100].body == plan['original'],
+    'unexpected dispatch, publication or report change',
+  );
+  return {
+    'when': timing,
+    'term': term,
+    'scanned': expected.length,
+    'hits': hits,
+    'outcome': state['blocked'] ?? state['phase'],
+    'calls': s.views.length,
+  };
+});

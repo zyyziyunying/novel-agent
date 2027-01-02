@@ -1,0 +1,36 @@
+--- a/steps.dart
++++ b/steps.dart
+@@ -478,7 +478,7 @@
+     final all = _windowMaterials(b, hidden);
+     if (until < n) hidden = _concealed(ref.work, until);
+     final grants = _projectGrants(r, run, all);
+-    final room = ReadingRoom(
++    var room = ReadingRoom(
+       ref.work,
+       until,
+       grants,
+@@ -567,6 +567,24 @@
+             _timeout(b);
+           });
+           _boundary?.call('selected/after');
++          // A chapter may have entered review while we awaited the decision.
++          // Only narrow this turn's ordinary memory grants, never refill them.
++          if (decision['name'] == 'knowledge' &&
++              !child &&
++              c['history'] == null) {
++            final ready = <int, bool>{};
++            room = ReadingRoom(
++              ref.work,
++              until,
++              grants.where(
++                (g) =>
++                    (g.source == Source.memory || g.source == Source.fact) &&
++                    (ready[g.chapter] ??= _chapterReady(ref.work, g.chapter)),
++              ),
++              observer: room.observer,
++              limit: room.limit,
++            );
++          }
+         }
+       }
+       outcome = _settlement(b, run, decision, room, tools, selection, hidden);
