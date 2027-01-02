@@ -1,0 +1,291 @@
+--- a/author_run.dart
++++ b/author_run.dart
+@@ -1,6 +1,12 @@
+ part of 'sqlite_library.dart';
+
+ extension AuthorRuns on SqliteLibrary {
++  String _sessionState(Json row, Json goal) =>
++      row['control'] != goal['control'] &&
++          const ['running', 'waiting', 'paused'].contains(row['state'])
++      ? 'superseded'
++      : row['state'];
++
+   Json authorView(String w, {String? request}) {
+     _labOnly();
+     _requireWork(w);
+@@ -20,7 +26,7 @@
+             'selection': _json(g['selection']),
+             'sessions': [
+               for (final a in _db.select(
+-                'SELECT id,state,log,context,dialog FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC',
++                'SELECT id,state,control,log,context,dialog FROM sessions WHERE work=? AND goal=? ORDER BY rowid DESC',
+                 [w, g['id']],
+               ))
+                 {
+@@ -33,7 +39,7 @@
+                     'target',
+                   ])
+                     k: _json(a['context'])[k],
+-                  'state': a['state'],
++                  'state': _sessionState(a, g),
+                   'dialog': jsonDecode(a['dialog']),
+                   'log': a['log'] == null ? null : _json(a['log']),
+                 },
+--- a/resume.dart
++++ b/resume.dart
+@@ -144,14 +144,17 @@
+     return _json(row['receipt']);
+   }
+
+-  Json? _stepReceipt(String id, String fp) {
++  Json? _stepReceipt(String id, String fp, [CheckpointRef? ref]) {
+     final row = _db.select(
+       'SELECT fingerprint,receipt FROM step_receipts WHERE id=?',
+       [id],
+     ).firstOrNull;
+     if (row != null) {
+       if (row['fingerprint'] != fp) throw _requestConflict;
+-      if (row['receipt'] == '') throw _busy;
++      if (row['receipt'] == '') {
++        if (ref != null && _ended(_stateFor(ref))) throw _invalidDraft;
++        throw _busy;
++      }
+       return _completion(id);
+     }
+     if (actionBinding(id) != null ||
+@@ -207,13 +210,7 @@
+
+   // Caller holds a short write transaction. No await between CAS, updating the
+   // dialog, publishing the optional manuscript and completing the receipt.
+-  void _save(
+-    _Branch b,
+-    String operation,
+-    String request, {
+-    bool complete = false,
+-    bool claim = false,
+-  }) {
++  void _save(_Branch b, {String? completed, bool claim = false}) {
+     final r = b.progress, row = b.row;
+     final previous = row['checksum'];
+     row['cursor']++;
+@@ -221,7 +218,7 @@
+       row['owner'] = _service;
+       row['generation']++;
+     }
+-    if (complete) r.state['last'] = request;
++    if (completed != null) r.state['last'] = completed;
+     final body = jsonEncode(r.state);
+     row['checksum'] = b.seal(body);
+     _db.execute(
+@@ -251,13 +248,6 @@
+       [status, jsonEncode(r.state['dialog']), jsonEncode(log), ...b.ref._args],
+     );
+     if (r.phase == 'done') _deliverCheckpoint(b);
+-    _db.execute('INSERT INTO task_trace VALUES(?,?,?,?,?)', [
+-      b.ref.session,
+-      row['cursor'],
+-      operation,
+-      _stamp(),
+-      request,
+-    ]);
+   }
+
+   Json _decodeCall(dynamic row) {
+@@ -305,30 +295,49 @@
+     (b) => b.ref.work == ref.work && b.ref.goal == ref.goal,
+   );
+
++  // Ending a session retires its unfinished work without rewriting history.
++  String _stateFor(CheckpointRef ref) => _sessionState(
++    _authorSession(ref.work, ref.goal, ref.session),
++    _goal(ref.work, ref.goal),
++  );
++  bool _ended(String state) => state == 'cancelled' || state == 'superseded';
++
+   Json checkpointStatus(CheckpointRef ref, {bool includeAttempts = true}) {
+     final b = _branch(ref), r = b.progress;
+-    final active = _stepping.containsKey(ref.session);
+-    final pending = r.pending;
+-    final phase = active ? 'running' : pending?['status'] ?? r.phase;
+     String? blocked;
+     try {
+       _validBranch(b, audit: true);
+     } on LibraryFailure catch (e) {
+       blocked = e.code;
+     }
++    final goal = _goal(ref.work, ref.goal);
++    final session = _sessionState(
++      _authorSession(ref.work, ref.goal, ref.session),
++      goal,
++    );
++    final ended = _ended(session);
++    final active = !ended && _stepping.containsKey(ref.session);
++    final pending = ended ? null : r.pending;
++    final phase = ended
++        ? 'terminated'
++        : active
++        ? 'running'
++        : pending?['status'] ?? r.phase;
+     return {
+       'token': b.token,
+       'cursor': b.row['cursor'],
+       'generation': b.row['generation'],
+       'phase': phase,
+       'owner': b.owned && blocked == null && !r.terminal,
+-      'next': r.next,
++      if (!ended) 'next': r.next,
+       if (includeAttempts) 'calls': _calls(ref),
+-      'sessionState': _authorSession(ref.work, ref.goal, ref.session)['state'],
+-      'goalState': _goal(ref.work, ref.goal)['state'],
++      'sessionState': session,
++      'goalState': goal['state'],
+       'attempts': r.count,
+       'tools': r.state['tools'],
+-      'jobs': r.inbox,
++      'jobs': ended
++          ? r.inbox.map((k, v) => MapEntry(k, v == 'ready' ? 'terminated' : v))
++          : r.inbox,
+       'refs': r.refs.keys.toList(),
+       'consumed': r.state['consumed'],
+       'ranges': r.state['ranges'] ?? [],
+@@ -369,7 +378,6 @@
+     final a = _call(ref, request);
+     final status = a['status'];
+     final pending = b.progress.pending?['request'] == request;
+-    final live = pending && _stepping.containsKey(ref.session);
+     final done = _db.select(
+       "SELECT outcome FROM step_receipts WHERE id=? AND receipt!=''",
+       [request],
+@@ -380,9 +388,15 @@
+     } on LibraryFailure catch (e) {
+       blocked = e.code;
+     }
++    final ended = pending && blocked != null && _ended(_stateFor(ref));
++    final live = pending && !ended && _stepping.containsKey(ref.session);
+     return {
+       'request': request,
+-      'status': live ? 'running' : status,
++      'status': ended && status != 'unknown'
++          ? 'terminated'
++          : live
++          ? 'running'
++          : status,
+       'blocked': ?blocked,
+       if (done != null) ...{
+         'receipt': _completion(request),
+@@ -422,16 +436,18 @@
+     if (old != null) return old;
+     final b = _branch(ref), r = b.progress;
+     if (b.token != token || _inFlight(ref)) throw _busy;
+-    if (r.pending?['status'] == 'unknown') throw _unknown;
+     final readOnly = r.terminal;
+-    if (b.owned && !readOnly && r.pending?['status'] != 'prepared') throw _busy;
+     final result = _transaction(() {
+       _validBranch(b, audit: readOnly);
++      if (r.pending?['status'] == 'unknown') throw _unknown;
++      if (b.owned && !readOnly && r.pending?['status'] != 'prepared') {
++        throw _busy;
++      }
+       _reserveId(request, fp);
+       final pending = r.pending;
+       final unsent = pending?['status'] == 'prepared';
+       if (unsent) r.state.remove('pending');
+-      if (!readOnly) _save(b, 'resume', request, claim: true);
++      if (!readOnly) _save(b, claim: true);
+       if (unsent) _finishInterrupted(b, pending!);
+       final response = _finishStep(b, request, {'status': r.phase});
+       _boundary?.call('resume/before');
+@@ -473,7 +489,7 @@
+       final Json? pending = r.state.remove('pending');
+       r.jobs[run]['state'] = 'cancelled';
+       if (r.next == run) r.state['next'] = 'lead';
+-      _save(b, 'cancelChild', id, claim: b.owned);
++      _save(b, claim: b.owned);
+       if (pending != null && pending['status'] != 'unknown') {
+         _finishInterrupted(b, pending);
+       }
+--- a/sqlite_changes.dart
++++ b/sqlite_changes.dart
+@@ -76,6 +76,8 @@
+
+   // A single chapter edit does not construct a workspace or enumerate history.
+   bool edit(LibraryCommand command, String fingerprint) => _transaction(() {
++    // Another command may have bound this ID while the edit was queued.
++    checkRunId(command);
+     final prior = receipt(command.requestId);
+     if (prior != null) {
+       if (prior.fingerprint != fingerprint) {
+@@ -231,6 +233,7 @@
+     LibraryWorkspace next, [
+     LibraryCommand? command,
+   ]) => _transaction(() {
++    if (command != null) checkRunId(command);
+     if (next.revision != base.revision + 1) {
+       throw const FormatException('提交必须只递增一次修订号');
+     }
+--- a/steps.dart
++++ b/steps.dart
+@@ -306,7 +306,7 @@
+       retry,
+       confirmation,
+     ]);
+-    final old = _stepReceipt(id, fp);
++    final old = _stepReceipt(id, fp, ref);
+     if (old != null) return old;
+     if (_inFlight(ref)) throw _busy;
+     final b = _branch(ref), r = b.progress;
+@@ -354,7 +354,7 @@
+           r.add('lead', change);
+           r.state['dialog'].add(change);
+         }
+-        _save(b, op, id, complete: true);
++        _save(b, completed: id);
+         final value = _finishStep(b, id, change);
+         _boundary?.call('$op/before');
+         return value;
+@@ -441,7 +441,7 @@
+         'run': r.next,
+         'status': 'prepared',
+       };
+-      _save(b, 'prepare', id, claim: retry != null);
++      _save(b, claim: retry != null);
+       _boundary?.call('prepare/before');
+     });
+     _boundary?.call('prepare/after');
+@@ -453,7 +453,7 @@
+         ..['sent'] = true;
+       _updateCall(b, a);
+       r.pending!['status'] = 'unknown';
+-      _save(b, 'sent', id);
++      _save(b);
+       _boundary?.call('sent/before');
+     });
+     _boundary?.call('sent/after');
+@@ -559,7 +559,7 @@
+             r.pending!
+               ..['status'] = 'local'
+               ..['decision'] = decision;
+-            _save(b, 'selected', id);
++            _save(b);
+             _boundary?.call('selected/before');
+             _boundary?.call('result/check');
+             _timeout(b);
+@@ -652,7 +652,7 @@
+           };
+           r.state['reason'] = outcome['reason'];
+         }
+-        _save(b, operation, id, complete: true);
++        _save(b, completed: id);
+         if (id != original) _finishStep(b, original, outcome);
+         final receipt = _finishStep(b, id, outcome);
+         _boundary?.call('$operation/before');
+--- a/story_plans.dart
++++ b/story_plans.dart
+@@ -54,6 +54,7 @@
+   }
+
+   void _finish(LibraryCommand c) {
++    checkRunId(c);
+     _advance(c.expectedRevision);
+     _receipt(
+       c.requestId,

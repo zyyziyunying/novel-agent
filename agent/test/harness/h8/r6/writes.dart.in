@@ -1,0 +1,145 @@
+part of 'cases.dart';
+
+Future<Json> r6Writes() async {
+  final rows = <Json>[];
+  for (final undo in [false, true]) {
+    for (final order in ['editFirst', 'memoryFirst', 'serial']) {
+      rows.add(
+        await sample((s) async {
+          if (undo) {
+            await s.act('rebuildMemory');
+            await s.begin();
+            await _read(s, 100);
+            await _draft(s);
+            final p = await s.register('g');
+            await s.decide(p['proposal'], accept: true);
+            await s.act('rebuildMemory');
+            s.model.calls.clear();
+          }
+          const id = 'same', replacement = '改为作者写的正文';
+          final rev = s.db.revision;
+          Future<String> text() async =>
+              (await s.db.load()).work(book).chapters[100].body;
+          final before = await text();
+          final target = undo ? plan['original'] : replacement;
+          require(before != target, 'edit must change text');
+          LibraryCommand command(bool memory, [String key = id]) =>
+              LibraryCommand(
+                requestId: key,
+                expectedRevision: s.db.revision,
+                target: CommandTarget.work(book),
+                operation: memory
+                    ? (undo ? 'reextractMemory' : 'rebuildMemory')
+                    : (undo ? 'restoreVersion' : 'saveChapter'),
+                payload: memory
+                    ? (undo ? {'number': 101} : {})
+                    : {
+                        'chapterId': 'c101',
+                        if (undo) 'versionId': 'v101' else 'body': target,
+                      },
+              );
+          var service = LibraryService(s.db, model: s.model);
+          await service.initialize();
+          final edit = command(false), memory = command(true);
+          Future<String> invoke(LibraryCommand c) async {
+            try {
+              final response = await service.executeChange(c);
+              return response['reused'] ? 'reused' : 'applied';
+            } on LibraryFailure catch (e) {
+              return e.code;
+            }
+          }
+
+          final queue = order == 'memoryFirst'
+              ? [memory, edit]
+              : [edit, memory];
+          final result = order == 'serial'
+              ? [await invoke(edit), await invoke(memory)]
+              : await Future.wait(queue.map(invoke));
+          // The memory binding commits before a queued edit can start.
+          final bound = order != 'serial';
+          final winner = bound ? memory : edit, loser = bound ? edit : memory;
+          final calls = bound ? (undo ? 1 : 101) : 0;
+          require(
+            result[queue.indexOf(winner)] == 'applied' &&
+                result[queue.indexOf(loser)] == 'request_conflict' &&
+                s.model.calls.length == calls,
+            'double claim or unexpected dispatch',
+          );
+          s.restart();
+          service = LibraryService(s.db, model: s.model);
+          final coverage = s.db.covered(book);
+          require(
+            await invoke(winner) == 'reused' &&
+                await invoke(loser) == 'request_conflict' &&
+                s.db.receipt(id)?.fingerprint == winner.fingerprint &&
+                (s.db.actionBinding(id) != null) == bound &&
+                s.db.revision == rev + 1 &&
+                s.model.calls.length == calls &&
+                coverage == (bound || undo ? 101 : 0) &&
+                s.db.covered(book) == coverage &&
+                await text() == (bound ? before : target),
+            'lost receipt or changed work after replay',
+          );
+          final fresh = command(!bound, 'fresh');
+          require(
+            await invoke(fresh) == 'applied' &&
+                await invoke(fresh) == 'reused' &&
+                await invoke(winner) == 'reused' &&
+                s.db.revision == rev + 2 &&
+                await text() == target &&
+                s.model.calls.length == (undo ? 1 : 101),
+            'fresh command or original replay failed',
+          );
+          return {
+            'order': order,
+            'winner': winner.operation,
+            'calls': calls,
+            'coverage': coverage,
+          };
+        }),
+      );
+    }
+  }
+  // New chapters and review decisions use separate commit paths.
+  final conflicts = <String>[];
+  for (final create in [true, false]) {
+    await sample((s) async {
+      if (!create) await s.act('rebuildMemory');
+      final rev = s.db.revision;
+      LibraryCommand cmd(String op, Json payload) => LibraryCommand(
+        requestId: 'race',
+        expectedRevision: rev,
+        target: CommandTarget.work(book),
+        operation: op,
+        payload: payload,
+      );
+      final change = create
+          ? cmd('createChapter', {'chapterId': 'c102', 'title': '过河'})
+          : cmd('verifyDependencies', {
+              'node': s.db.impacts(book)['chapters'].last['node'],
+            });
+      final memory = create
+          ? cmd('rebuildMemory', {})
+          : cmd('reextractMemory', {'number': 101});
+      final service = LibraryService(s.db, model: s.model);
+      await service.initialize();
+      final results = await Future.wait([
+        denied('request_conflict', () => service.executeChange(change)),
+        resultOf(() => service.executeChange(memory)),
+      ]);
+      s.restart();
+      final again = LibraryService(s.db, model: s.model);
+      require(
+        results.last == 'ok' &&
+            (await again.executeChange(memory))['reused'] &&
+            s.db.revision == rev + 1 &&
+            (await s.db.load()).work(book).chapters.length == 101 &&
+            s.sql.select('SELECT 1 FROM impact_verified').isEmpty,
+        'conflict left an extra chapter or verification',
+      );
+      conflicts.add(change.operation);
+    });
+  }
+  return {'writes': rows, 'conflicts': conflicts};
+}

@@ -1,0 +1,87 @@
+part of 'cases.dart';
+
+Future<Json> r6Ended() async {
+  final rows = <Json>[];
+  for (final (stage, op) in [
+    ('prepare', 'stop'),
+    ('selected', 'retry'),
+    ('selected', 'reselect'),
+    ('unknown', 'revoke'),
+  ]) {
+    rows.add(
+      await sample((s) async {
+        await s.begin();
+        s.usage = () => const CallUsage(receipt: {'usdMicros': 7});
+        await s.sendAction(spawn());
+        await s.sendAction(report);
+        await _read(s, 100);
+        await s.step(
+          'g',
+          actor: (v) async =>
+              spawn(key: 'second', refs: [visible(v).single['ref']]),
+        );
+        final lost = stage == 'unknown';
+        final Json? cut;
+        final String token;
+        if (lost) {
+          token = s.status('g')['token'];
+          await _lost(s, 'call');
+          s.restart();
+          cut = null;
+        } else {
+          cut = await _kill(s, stage, 'after', {});
+          token = File('original-token').readAsStringSync();
+          require(cut['callbacks'] == (stage == 'prepare' ? 0 : 1), 'cut');
+        }
+        final usage = s.db.creationUsage(book);
+        final q = s.request('g', op, {if (op == 'retry') 'session': 'g'});
+        final result = await s.send(q);
+        s.restart();
+        final view = s.status('g');
+        final old = s.db.lookupAttempt(mainRef, 'call');
+        require(
+          view['phase'] == 'terminated' &&
+              !view['owner'] &&
+              view['options'].single == 'review' &&
+              view['pending'] == null &&
+              view['jobs']['r2'] == 'terminated' &&
+              view['reports']['r1']['text'] == report['text'] &&
+              old['receipt'] == null &&
+              old['status'] == (lost ? 'unknown' : 'terminated') &&
+              old['confirmation'] == null &&
+              digest(await s.send(q)) == digest(result),
+          'inconsistent history after $op',
+        );
+        await denied('draft_conflict', () => s.resume());
+        await denied(
+          'draft_conflict',
+          () => s.db.stepCheckpoint(mainRef, token: token, request: 'call'),
+        );
+        require(
+          digest(usage) == digest(s.db.creationUsage(book)) &&
+              usage['unknownResults'] == (lost ? 1 : 0) &&
+              usage['usdMicros']['receipt'] == 28 &&
+              s.db.revision == 0 &&
+              s.sql.select('SELECT 1 FROM task_trace LIMIT 1').isEmpty,
+          'termination changed usage or work',
+        );
+        if (op == 'retry') {
+          await s.resume(result['session']);
+          await s.sendAction(answer, result['session']);
+          require(
+            s.status(result['session'])['phase'] == 'answered',
+            'new task',
+          );
+        }
+        return {
+          'op': op,
+          'cut': ?cut,
+          'phase': view['phase'],
+          'lookup': old['status'],
+          'calls': usage['attempts'],
+        };
+      }),
+    );
+  }
+  return {'rows': rows};
+}

@@ -1,0 +1,62 @@
+{
+  "batches": {
+    "cross": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 3,
+      "sha256": "ba6cf6fcc75753c3deaf3b8af22d3ff5a6b5674215b5ce1abe105223be27e94c"
+    },
+    "extra": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 33,
+      "sha256": "7a5da7fda98605ce3ab79dd17b3cc3a4ce0d9619dbf1e921b341ce5ebc2ecf78"
+    },
+    "r5": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 9,
+      "sha256": "e40b1d22fe0c173a4665e991864b875da331ade1cc68c903cf771035caea3c37"
+    },
+    "r6": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 3,
+      "sha256": "55243441a99008c78a44b5936ab2b9f435a45092d779ed3398913f15cf1ba1fa"
+    },
+    "review": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 8,
+      "sha256": "ec9d5d4a4f1898779b761adf1750d3521db3e4a84969c0a3c0c2c839d48f496c"
+    },
+    "run": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 48,
+      "sha256": "4d67e2ceb41012ee14c43b8564748b6c44c540d0aa2930d58d14462d895c802e"
+    },
+    "s1": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 72,
+      "sha256": "e0d87c532b5483ccf037f2c1cb6cb30897f2ba94906498f019775734ee94b733"
+    },
+    "story": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 27,
+      "sha256": "300078c6ef0e2aa67cde0028ceb04b21a1cf5a4cc5c4cd6f74f5eaa6cb9dbd9d"
+    },
+    "supplement": {
+      "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+      "rows": 7,
+      "sha256": "981c8cd9669427b10d37de2eadbcf05b6f32f6b0b46174197e6b22a389653d52"
+    }
+  },
+  "kernel": "6ac48df88dfed351472ce859b7ad885bce1541d185a55b7869594148fda4fb93",
+  "sources": {
+    "assembled": "4767618deb977bfce15dbed67d8627d2eb7f496f183aba9929169364f8886323",
+    "changed": {
+      "agent/lib/src/author_run.dart": "3b67479aea53f81002ac12995a6aaff332a823be2fb1bf59c9a3c0eb0061f7f0",
+      "agent/lib/src/resume.dart": "ad6e4791e9b9df6cc81d342fcef46bc9e492b11368a9a9151ed0474e6018eb48",
+      "agent/lib/src/sqlite_changes.dart": "709c5e9f0324c1e425e5f77bcc3a864b529b69e293d84ef9a42d06dea6cc129a",
+      "agent/lib/src/steps.dart": "74f73bcc52ff047db5cb2b5200f57bd6d5be2093c4dfaa2861b2217be21e2d1e",
+      "agent/lib/src/story_plans.dart": "1cc018cebc2798f6a75f18db6ce644eda3e37345825769cdec16dc8c2e8bf562"
+    },
+    "driver": "a0985502e2c38d1e41d7609d89f3ebdc91f7a6694d0c7ed8d6a291629281f118",
+    "patch": "9a4afb5004339b48cf89efa6bb47856dab195eebae8a8c3c651d995e939f4a83"
+  }
+}
