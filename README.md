@@ -14,6 +14,8 @@
 
 [H8-R4 第四轮补充修复](docs/research/2027-01-02-h8-r4-repair.md)已获作者验收，修复、测试和冻结工件已本地提交为 `ab9f5db`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-r4/verify.py` 可只读复算状态转换、复审旁证及回归。
 
+[H8-S2 完整步骤恢复](docs/research/2027-01-02-h8-s2-resume.md)已在新建合成库通过作者离线验收，隔离实现与冻结证据见 `778f1cd`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-s2/verify.py` 复算，附加 `--rerun` 重跑行为验证。用 `python3 -B agent/tool/h8_resume.py measure` 比较 S1 和 S2 的恢复成本。
+
 [H8-S1 创作预算简化](docs/research/2027-01-02-h8-s1-simplification.md)已获作者离线验收，隔离实现与冻结证据见 `66dc4f5`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-s1/verify.py` 复算记录，加 `--rerun` 重跑全部新样本。用 `python3 -B agent/tool/h8_creation.py smoke` 快速重跑其中 22 组。无作品路径或真实派发选项。
 
 [H8-D1 主创决策、一层委派和按需加载方法](docs/research/2027-01-02-h8-d1-autonomy.md)已通过作者离线验收，原型、测试与冻结证据见 `5e6cd6b`。根目录运行 `python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py` 可复算 612 次对照、复审旁证和 2,112 条兼容回归。H8 正式结项仍暂缓。
