@@ -1,0 +1,15 @@
+--- a/resume.dart
++++ b/resume.dart
+@@ -348,6 +348,12 @@
+       },
+       'dialog': r.state['dialog'],
+       'result': ?r.state['result'],
++      if (blocked == null && phase == 'answered')
++        'cited': [
++          for (final String id in r.state['result']['refs'])
++            if (r.refs[id]['run'] == 'lead')
++              {'ref': id, ..._location(r.refs[id]['pin'])},
++        ],
+       'pending': ?pending,
+       'reason': ?r.state['reason'],
+       'blocked': ?(blocked ?? (phase == 'unknown' ? 'unknown' : null)),

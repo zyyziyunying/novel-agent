@@ -1,0 +1,130 @@
+part of 'cases.dart';
+
+Future<void> r9Citations() async {
+  for (final kind in [
+    'prose',
+    'memory',
+    'fact',
+    'history',
+    'multiple',
+    'empty',
+    'revoke',
+    'changed',
+  ]) {
+    stdout.writeln(jsonEncode(await sample((s) => _citation(s, kind))));
+  }
+}
+
+Future<Json> _citation(Lab s, String kind) async {
+  final memory = ['memory', 'fact', 'changed'].contains(kind);
+  await _memory(s);
+  if (kind == 'history') {
+    await _grant(s, 'g', share: false);
+  } else {
+    await s.send(
+      s.startRequest(
+        'g',
+        text: '只查证不改稿，林舟从哪里听说陈默？',
+        grants: [memory ? 'memory' : 'read'],
+        observer: kind == 'fact' ? '林舟' : null,
+      ),
+    );
+    await s.search('g', '陈默', memory: memory);
+    if (kind == 'multiple') {
+      await _read(s, 99);
+      await _read(s, 98);
+    }
+  }
+  final revision = s.db.revision;
+  final expected = <Json>[];
+  require(!s.status('g').containsKey('cited'), 'premature citation');
+  final receipt = await s.step(
+    'g',
+    actor: (v) async {
+      final hits = visible(v);
+      require(hits.length == (kind == 'multiple' ? 3 : 1), 'wrong hits');
+      // Reverse the citation order and leave one successful read uncited.
+      for (final hit in [
+        if (kind == 'multiple') hits.last,
+        if (kind != 'empty') hits.first,
+      ]) {
+        expected.add({
+          for (final k in [
+            'ref',
+            'chapter',
+            'version',
+            'start',
+            'end',
+            'source',
+          ])
+            k: hit[k],
+        });
+      }
+      return {
+        ...answer,
+        'text': '现有依据不能证明两人相识。',
+        'refs': [for (final e in expected) e['ref']],
+      };
+    },
+  );
+  final calls = s.views.length;
+  void verify(Json view) {
+    require(view['cited'] is List, 'missing answer locations: $kind');
+    require(
+      view['phase'] == 'answered' &&
+          view['blocked'] == null &&
+          digest(view['cited']) == digest(expected) &&
+          digest(view['result']['refs']) ==
+              digest([for (final e in expected) e['ref']]),
+      'wrong answer locations: $kind',
+    );
+  }
+
+  verify(s.status('g'));
+  require(
+    !receipt.containsKey('cited') && s.goal('g')['drafts'].isEmpty,
+    'changed receipt or created manuscript',
+  );
+  s.db.close();
+  final service = CreationService(
+    s.site,
+    fixture: (_) => throw StateError('unexpected dispatch'),
+  );
+  try {
+    verify(await _remote(service.endpoint, {'operation': 'view'}));
+  } finally {
+    service.close();
+    s.open();
+  }
+  require(
+    s.db.revision == revision && s.views.length == calls,
+    'view changed work',
+  );
+  if (kind == 'revoke' || kind == 'changed') {
+    void verifyBlocked() {
+      final old = s.status('g');
+      require(
+        old['blocked'] != null && !old.containsKey('cited'),
+        'stale source',
+      );
+    }
+
+    if (kind == 'revoke') {
+      await s.control('g', 'revoke');
+    } else {
+      final issue = await _issue(s, 100);
+      verifyBlocked();
+      await _resolve(s, issue);
+    }
+    verifyBlocked();
+    s.restart();
+    verifyBlocked();
+  }
+  return {
+    'kind': kind,
+    'locations': [
+      for (final e in expected) [e['source'], e['chapter']],
+    ],
+    'blocked': s.status('g')['blocked'] != null,
+  };
+}
