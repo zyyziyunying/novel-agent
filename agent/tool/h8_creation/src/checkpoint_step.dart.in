@@ -1,0 +1,403 @@
+part of 'sqlite_library.dart';
+
+/// One explicitly authorized local action. There is no auto-wake,
+/// provider transport or recursive child execution in the recovery driver.
+extension CheckpointSteps on SqliteLibrary {
+  Future<Json> stepCheckpoint(
+    CheckpointRef ref, {
+    required String token,
+    String run = 'lead',
+    String? reply,
+    String? request,
+    Json? schedule,
+  }) {
+    if (run != 'lead' || schedule != null) throw _invalidDraft;
+    return _advanceCreation(ref, token: token, reply: reply, request: request);
+  }
+
+  Future<Json> _advanceCreation(
+    CheckpointRef ref, {
+    required String token,
+    String? reply,
+    String? request,
+    Json? method,
+  }) async {
+    if (!_checkpoints || _closed || _siteId != _lab['id']) throw _archived;
+    final id = readText(request ?? 'step-$token');
+    final fp = digest(['advance-creation', ref._args, token, reply, method]);
+    final old = _stepReceipt(id, fp);
+    if (old != null) return old;
+    if (_pendingIds.contains(id) ||
+        _claiming.contains(ref.session) ||
+        _stepping.values.any(
+          (v) => v.ref.work == ref.work && v.ref.goal == ref.goal,
+        )) {
+      throw _busy;
+    }
+    final b = _branch(ref);
+    _stepping[ref.session] = b;
+    _pendingIds.add(id);
+    try {
+      _validBranch(b);
+      if (token != b.token ||
+          b.behind ||
+          _owners[ref.session] != b.link['generation'] ||
+          b.replay.jobs.values.any((j) => j['state'] == 'reported') ||
+          b.replay.pending != null) {
+        throw _busy;
+      }
+      final r = b.replay, c = b.context;
+      final hidden = _concealed(ref.work, c['basis']['number']);
+      final run = r.next;
+      if (method != null) {
+        if (run != 'lead' || r.phase != 'ready') {
+          throw _busy;
+        }
+        final observation = _method(b, run, method, hidden, author: true);
+        _recordStep(b, 'method', run, {
+          'request': id,
+          'fp': fp,
+          'decision': {'kind': 'tool', 'name': 'skill', 'args': method},
+          'observation': observation,
+        });
+      } else if (reply != null) {
+        final text = readText(reply);
+        final rights = _narrow(c['grants'], {'text': text});
+        if (r.phase != 'paused' && (run != 'lead' || r.phase != 'waiting') ||
+            text.length > 1024 ||
+            _blocked(hidden, text) ||
+            digest(rights) != digest(c['grants'])) {
+          throw _invalidDraft;
+        }
+        _recordStep(b, 'reply', 'lead', {
+          'author': text,
+          'request': id,
+          'fp': fp,
+        });
+      } else {
+        if (r.phase != 'ready' ||
+            run != 'lead' && r.jobs[run]?['state'] != 'ready') {
+          throw _busy;
+        }
+        if (creationAlerts(ref.work, ref.goal).any((a) => a['ask'])) {
+          throw const LibraryFailure(
+            'cost_confirmation',
+            '已达到您选择的费用提醒金额，请确认后继续。',
+          );
+        }
+        try {
+          await _decideStep(b, run, hidden, id, fp);
+        } on Object {
+          // A rolled-back publication can leave the in-memory link ahead
+          // of the durable cursor. Yield the claim after reserving an ID
+          // or losing the projection. Only recovery may reconcile an open attempt.
+          if (!_closed &&
+              r.pending?['sent'] != true &&
+              (_hasStep(id) || !_authorWindows.containsKey(ref.session))) {
+            _owners.remove(ref.session);
+            _authorWindows.remove(ref.session);
+          }
+          rethrow;
+        }
+      }
+      return _stepReceipt(id, fp) ?? (throw _corrupt);
+    } finally {
+      _pendingIds.remove(id);
+      _stepping.remove(ref.session);
+      b.journal.close();
+    }
+  }
+
+  void _recordStep(_Branch b, String kind, String run, Json data) {
+    if (kind == 'settle' || kind == 'invalid' || kind == 'pause') {
+      _commitResult(b, kind, run, data);
+      return;
+    }
+    _validBranch(b);
+    if (const ['method', 'reply', 'prepare'].contains(kind)) {
+      _claimStepId(b, kind, data);
+    }
+    b.journal.append(
+      b.replay,
+      _stamp(),
+      kind,
+      run,
+      data,
+      resultTick: kind == 'sent'
+          ? () {
+              _timeout(b);
+              return _stamp();
+            }
+          : null,
+      boundary: _boundary,
+    );
+    _transaction(() {
+      _validBranch(b);
+      _link(b);
+    });
+    _boundary?.call(kind);
+  }
+
+  // Rehydrate only already authorized references, by exact source digest.
+  Json _hydrate(Json entry, List<Passage> grants, String w) {
+    final copy = _copyRecord(entry);
+    for (final Json m in copy['observation']?['matches'] ?? []) {
+      final pin = Map<String, dynamic>.of(m)..remove('ref');
+      final g = grants
+          .where(
+            (g) =>
+                g.source.name == pin['source'] &&
+                g.pin.entries.every((p) => pin[p.key] == p.value),
+          )
+          .firstOrNull;
+      final quote = g?.load();
+      if (g == null ||
+          quote == null ||
+          g.current?.call() == false ||
+          digest(
+                _source(w, {...g.pin, 'source': g.source.name, 'quote': quote}),
+              ) !=
+              digest(pin)) {
+        throw _invalidDraft;
+      }
+      m
+        ..remove('id')
+        ..remove('digest')
+        ..['quote'] = quote;
+    }
+    return copy;
+  }
+
+  Future<void> _decideStep(
+    _Branch b,
+    String run,
+    List<String> hidden,
+    String request,
+    String fp,
+  ) async {
+    final r = b.replay, c = b.context, w = b.ref.work;
+    final child = run != 'lead';
+    final Json? spec = r.jobs[run]?['spec'];
+
+    final int n = c['basis']['number'], until = spec?['until'] ?? n;
+    final all = _windowMaterials(w, c, hidden);
+    if (until < n) hidden = _concealed(w, until);
+    final grants = _projectGrants(r, run, all);
+    final room = ReadingRoom(
+      w,
+      until,
+      grants,
+      observer: child ? null : c['observer'],
+      adopted: grants.map((g) => g.document).whereType<DocumentReference>(),
+    );
+    final tools = _actionsFor(c, r.jobs[run]);
+    final selection = _selection(w, _json(c['selection']));
+    final task = _headerFor(c, r.jobs[run], selection, room, tools);
+    final history = [
+      for (final Json e in r.history(run)) _hydrate(e, grants, w),
+    ];
+
+    final view = <String, dynamic>{
+      ...task,
+      'history': history,
+      'progress': _progress(r, run, room),
+    };
+    int? output;
+    Json? usage;
+    late Json settlement;
+    try {
+      final decision = await _dispatch(
+        b,
+        run,
+        view,
+        grants,
+        task,
+        request,
+        fp,
+        (size) {
+          output = size;
+          usage = _usage();
+        },
+      );
+      _validBranch(b);
+      if (child && r.jobs[run]['state'] == 'cancelled') throw _invalidDraft;
+      _checkHandoff(b, run, decision);
+      settlement = _settlement(
+        b,
+        run,
+        decision,
+        room,
+        tools,
+        selection,
+        hidden,
+      );
+    } on Object catch (error) {
+      if (!_closed && r.pending?['sent'] == true && output != null) {
+        final details = <String, dynamic>{'output': output!, 'usage': usage};
+        if (error == _expired ||
+            error == _invalidDraft &&
+                (r.jobs[run]?['state'] == 'cancelled' || !_stillCurrent(b))) {
+          _recordLate(b, run, details);
+        } else if (error is Denied && error.reason == 'noProgress') {
+          _recordStep(b, 'pause', run, {...details, 'reason': 'noProgress'});
+          return;
+        } else {
+          _recordStep(b, 'invalid', run, details);
+        }
+      }
+      rethrow;
+    }
+    _recordStep(b, 'settle', run, {
+      ...settlement,
+      'output': output!,
+      'usage': usage,
+    });
+    if (r.jobs[run]?['state'] == 'reported') {
+      _recordStep(b, 'received', run, {});
+    }
+  }
+
+  bool _stillCurrent(_Branch b) {
+    try {
+      _validBranch(b);
+      return true;
+    } on LibraryFailure {
+      return false;
+    }
+  }
+
+  Json _settlement(
+    _Branch b,
+    String run,
+    Json d,
+    ReadingRoom room,
+    Set<Tool> tools,
+    Selection selection,
+    List<String> hidden,
+  ) {
+    final r = b.replay, c = b.context;
+    final child = run != 'lead';
+    final result = <String, dynamic>{'decision': d};
+    final List rights = c['grants'];
+    switch (d['kind']) {
+      case 'tool':
+        final tool = Tool.values.byName(d['name']);
+        if (!tools.contains(tool)) throw const Denied('unauthorizedTool');
+        if (tool == Tool.read &&
+            !room.catalog.any((v) => digest(v) == digest(d['args']))) {
+          throw const Denied('notTransferable');
+        }
+        if (tool == Tool.skill) {
+          result['observation'] = _method(b, run, d['args'], hidden);
+          break;
+        }
+        var i = 0;
+        final o = room.query(
+          tool,
+          d['args'],
+          () => '$run/e${r.attempts.length + 1}-${++i}',
+          (g) {
+            if (g.current?.call() == false) throw _invalidDraft;
+          },
+        );
+        if (_blocked(hidden, o)) throw _visibility;
+        for (final Json hit in o['matches']) {
+          if (!child && !room.canForward(hit, room.until)) {
+            result['private'] = true;
+          }
+        }
+        result['observation'] = {
+          ...o,
+          'matches': [
+            for (final hit in o['matches'])
+              {..._source(b.ref.work, hit), 'ref': hit['ref']},
+          ],
+        };
+      case 'delegate':
+        final Json a = d['args'];
+        if (child ||
+            !rights.contains('delegate') ||
+            r.state['keys'].contains(a['key'])) {
+          throw const Denied('delegation');
+        }
+        if (d['name'] == 'spawn') {
+          final fresh = a['mode'] == 'fresh';
+          if (a['until'] > room.until ||
+              a['deliverable'] != 'observation' ||
+              !['fresh', 'scoped'].contains(a['mode']) ||
+              fresh && (a['refs'].isNotEmpty || a['until'] != room.until) ||
+              !fresh &&
+                  (r.state['private'] == true ||
+                      !rights.contains('read') ||
+                      !rights.contains('share') ||
+                      a['refs'].isEmpty ||
+                      (a['refs'] as List).toSet().length != a['refs'].length ||
+                      r.refs.values.any(
+                        (v) =>
+                            v['run'] == 'lead' &&
+                            !room.canForward(v['pin'], a['until']),
+                      ))) {
+            throw const Denied('privateMaterial');
+          }
+          if (!fresh && a['until'] < room.until) {
+            final withheld = _concealed(b.ref.work, a['until']);
+            // An earlier cutoff may conceal even a previously shareable
+            // quote, including an unforwarded one folded out of the view.
+            if (withheld.isNotEmpty) {
+              _verifySources(b.ref.work, {
+                ...c,
+                'dependencies': _pinsFor(r, run: 'lead'),
+              }, withheld);
+            }
+            final String text = selection.visible['text'];
+            if (_blocked(
+              [...withheld, if (text.runes.length > 1) text],
+              [a['question'], a['stop']],
+            )) {
+              throw const Denied('privateMaterial');
+            }
+          }
+          for (final id in a['refs']) {
+            if (r.refs[id]?['run'] != 'lead' ||
+                !room.canForward(r.refs[id]['pin'], a['until'])) {
+              throw const Denied('notTransferable');
+            }
+          }
+          final earlier = a['until'] < room.until;
+          if (!fresh &&
+              !earlier &&
+              !const [
+                '有依据即停',
+                '有依据就回答，证据不足时给出缺口',
+                '列出依据和缺口后停止。',
+              ].contains(a['stop'])) {
+            throw const Denied('privateMaterial');
+          }
+          result['observation'] = {
+            'run': 'r${r.jobs.length + 1}',
+            if (!fresh) 'intent': earlier ? '核对这句' : _question(a, r),
+          };
+        } else {
+          final job = r.jobs[a['run']];
+          if (job == null ||
+              !['cancel', 'wait'].contains(d['name']) ||
+              ['cancelled', 'consumed'].contains(job['state']) ||
+              d['name'] == 'wait' && job['state'] != 'received') {
+            throw const Denied('unavailableReport');
+          }
+          result['observation'] = {
+            'run': a['run'],
+            if (d['name'] == 'wait') 'report': job['report'],
+          };
+        }
+      case 'report':
+        if (!child) throw const Denied('invalidReport');
+      case 'replace':
+        if (child || !rights.contains('edit')) throw _invalidDraft;
+        _checkedBody(selection, d['text'], hidden);
+      default:
+        if (child) throw const Denied('expectedReport');
+    }
+    return result;
+  }
+}

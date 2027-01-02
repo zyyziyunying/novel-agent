@@ -1,0 +1,84 @@
+pre 100 stage open search true valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage open search false valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage resolve search true valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 100 stage resolve search false valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage open search true valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage open search false valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage resolve search true valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage resolve search false valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 100 stage open search true valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage open search false valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage resolve search true valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 100 stage resolve search false valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage open search true valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage open search false valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage resolve search true valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage resolve search false valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 100 stage open search true valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage open search false valid=true rev=2
+post create issue 100 valid=false rev=3
+blocked draft_conflict
+pre 100 stage resolve search true valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 100 stage resolve search false valid=true rev=2
+post create issue 100 valid=false rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage open search true valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage open search false valid=true rev=2
+post create issue 99 valid=true rev=3
+accepted rev=4, current head=version-4, open issues=[99, 101]
+pre 99 stage resolve search true valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]
+pre 99 stage resolve search false valid=true rev=2
+post create issue 99 valid=true rev=3
+post resolve valid=true, rev=4
+accepted rev=5, current head=version-5, open issues=[101]

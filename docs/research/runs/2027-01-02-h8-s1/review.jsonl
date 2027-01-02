@@ -1,0 +1,8 @@
+{"id":"independent","calls":113,"tools":112,"beforeRestart":1190319,"ranges":[[2,109]],"units":1200028,"peak":13101}
+{"id":"progress","newEvidence":"ready","sameEvidence":"paused","calls":4}
+{"id":"interleave","rows":[{"operation":"stop","fee":31,"old":"unknown","calls":1},{"operation":"revoke","fee":31,"old":"unknown","calls":1},{"operation":"correct","fee":31,"old":"unknown","calls":2}]}
+{"id":"method","reason":"draft_conflict","calls":3}
+{"id":"cancel","jobs":{"r1":"cancelled","r2":"consumed"},"calls":5}
+{"id":"reminder","phase":"cancelled","calls":1}
+{"id":"reselect","round":2,"calls":5}
+{"id":"decoder","actions":["delegate_spawn","report","delegate_wait","answer"],"phase":"answered"}

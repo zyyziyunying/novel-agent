@@ -1,0 +1,160 @@
+part of 'cases.dart';
+
+// A separate process owns the synthetic site. Crash proof is flushed before
+// SIGKILL; a timeout, ordinary exception or a reused marker cannot count.
+const _points = <String, String>{
+  'journal/prepare': 'unsent',
+  'journal/sent': 'unknown',
+  'event/settle': 'unknown',
+  'journal/settle': 'answered',
+  'settle': 'answered',
+  'journal/reply': 'ready',
+  'journal/received': 'received',
+};
+
+Future<void> _worker(List<String> args) async {
+  final hook = args[2], tag = args[3];
+  var calls = 0;
+  final db = AuthorSite.fromTicket(args[1]).open(
+    ticks: () => 42,
+    fixture: (v) async {
+      calls++;
+      return hook == 'journal/received' ? report : answer;
+    },
+    boundary: (name) {
+      if (name != hook) return;
+      File('mark-$tag').writeAsStringSync(
+        jsonEncode({'hook': name, 'calls': calls}),
+        flush: true,
+      );
+      Process.killPid(pid, ProcessSignal.sigkill);
+      throw StateError('kill failed');
+    },
+  );
+  final claim = await db.restoreCheckpoint(
+    mainRef,
+    request: 'worker-open',
+    token: db.checkpointStatus(mainRef)['token'],
+  );
+  require(calls == 0, 'implicit restore');
+  File('guard-$tag').writeAsStringSync(claim['token'], flush: true);
+  await db.stepCheckpoint(
+    mainRef,
+    token: claim['token'],
+    request: 'worker-step',
+    reply: hook == 'journal/reply' ? '请继续。' : null,
+  );
+  throw StateError('missing cut');
+}
+
+Future<Json> _cuts() async {
+  final rows = <Json>[];
+  for (final item in _points.entries) {
+    final hook = item.key, expected = item.value;
+    final s = Lab();
+    await s.begin();
+    if (hook == 'journal/reply') await s.sendAction(question);
+    if (hook == 'journal/received') await s.sendAction(spawn());
+    final start = s.views.length;
+    s.db.close();
+    final tag = s.site.token;
+    final process = await Process.start(Platform.resolvedExecutable, [
+      '--disable-dart-dev',
+      Platform.script.toFilePath(),
+      'worker',
+      s.site.ticket,
+      hook,
+      tag,
+    ]);
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final output = process.stdout.transform(utf8.decoder).join();
+    final code = await process.exitCode.timeout(
+      const Duration(seconds: 45),
+      onTimeout: () {
+        process.kill(ProcessSignal.sigkill);
+        throw TimeoutException('hung worker');
+      },
+    );
+    final err = await errors;
+    require(
+      code == -9 && err.isEmpty && (await output).isEmpty,
+      'worker $code $err',
+    );
+    final Json mark = jsonDecode(File('mark-$tag').readAsStringSync());
+    final token = File('guard-$tag').readAsStringSync();
+    require(
+      mark['hook'] == hook &&
+          mark['calls'] ==
+              (const [
+                    'journal/prepare',
+                    'journal/sent',
+                    'journal/reply',
+                  ].contains(hook)
+                  ? 0
+                  : 1),
+      'wrong fault',
+    );
+    s.open();
+    try {
+      Future<Json> repeat() => s.db.stepCheckpoint(
+        mainRef,
+        token: token,
+        request: 'worker-step',
+        reply: hook == 'journal/reply' ? '请继续。' : null,
+      );
+      if (expected == 'unknown') {
+        await denied('unknown', () => s.resume());
+        await denied('checkpoint_busy', repeat);
+        require(s.status('g')['phase'] == 'unknown', 'missing marker');
+      } else {
+        if (hook != 'settle') await s.resume();
+        final old = await repeat();
+        require(digest(old) == digest(await repeat()), 'replay drift');
+        if (expected == 'unsent') {
+          require(
+            old['notExecuted'] == true &&
+                s.status('g')['calls'].last['status'] == 'unsent',
+            'false result',
+          );
+        } else if (expected == 'received') {
+          require(s.status('g')['jobs']['r1'] == 'received', 'lost inbox');
+        } else {
+          require(
+            old['phase'] == expected && s.status('g')['phase'] == expected,
+            'lost result',
+          );
+        }
+      }
+      require(
+        s.views.length == start && s.automatic == 0,
+        'recovery dispatched',
+      );
+      if (expected == 'received') {
+        await s.sendAction(take(1));
+        await s.sendAction({
+          ...answer,
+          'uses': [use(1)],
+        });
+        require(s.status('g')['consumed'].length == 1, 'duplicate use');
+      }
+      if (expected == 'unsent' || expected == 'ready') {
+        await s.sendAction(answer);
+      }
+      final st = s.status('g');
+      require(
+        st['phase'] == (expected == 'unknown' ? 'unknown' : 'answered'),
+        'no progress after crash',
+      );
+      rows.add({
+        ...mark,
+        'exit': code,
+        'outcome': expected,
+        'after': st['phase'],
+        'automatic': s.automatic,
+      });
+    } finally {
+      s.db.close();
+    }
+  }
+  return {'rows': rows};
+}

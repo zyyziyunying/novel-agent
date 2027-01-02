@@ -1,0 +1,37 @@
+case 100 beforeDraft
+blocked draft_conflict
+case 100 beforeRegister
+read chapter 100: [{chapter: 100, version: v100, start: 0, end: 16, source: prose, units: 16, returned: 16, digest: 179bd09970ad2f86067e516ac37663c0cf1c399b433e69599f5d48889ca6ce8e}]
+blocked draft_conflict
+case 100 beforeAccept
+read chapter 100: [{chapter: 100, version: v100, start: 0, end: 16, source: prose, units: 16, returned: 16, digest: 179bd09970ad2f86067e516ac37663c0cf1c399b433e69599f5d48889ca6ce8e}]
+draft false, sources (100)
+blocked draft_conflict
+case 99 beforeDraft
+read chapter 99: [{chapter: 99, version: v99, start: 0, end: 19, source: prose, units: 19, returned: 0, digest: 08ec51d50510306d823564d98e6263cd458037e11f2222181c5db51102b234d8}]
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+case 99 beforeRegister
+read chapter 99: [{chapter: 99, version: v99, start: 0, end: 19, source: prose, units: 19, returned: 0, digest: 08ec51d50510306d823564d98e6263cd458037e11f2222181c5db51102b234d8}]
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+case 99 beforeAccept
+read chapter 99: [{chapter: 99, version: v99, start: 0, end: 19, source: prose, units: 19, returned: 0, digest: 08ec51d50510306d823564d98e6263cd458037e11f2222181c5db51102b234d8}]
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+case 98 beforeDraft
+read chapter 99: []
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+case 98 beforeRegister
+read chapter 99: []
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+case 98 beforeAccept
+read chapter 99: []
+draft true, sources (100)
+accepted 潮声里林舟只听船夫提过陈默，未曾亲见。灯火未灭。 2
+memory:陈默 {decision: {kind: tool, name: knowledge, args: {query: 陈默}}, observation: {scanned: [{chapter: 100, version: v100/1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005, start: 0, end: 63, source: memory, units: 63, returned: 63, digest: 1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005}], matches: [{chapter: 100, version: v100/1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005, start: 0, end: 63, source: memory, ref: lead/e1-1, quote: {"subject":"陈默","property":"来源","value":"船夫提过","observer":null}}], truncated: false}}
+denied privateMaterial
+memory:雨声 {decision: {kind: tool, name: knowledge, args: {query: 雨声}}, observation: {scanned: [{chapter: 100, version: v100/1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005, start: 0, end: 63, source: memory, units: 63, returned: 0, digest: 1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005}], matches: [], truncated: false, gap: 仅覆盖已读范围，未读到不能证明不存在}}
+child got 请按人物记忆版本v100/1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005和摘要1d8088cec48a9446c0757de02d815f9f7db7dc4813704fb7ad9809dd41e04005核对。雨声

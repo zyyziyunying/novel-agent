@@ -1,0 +1,205 @@
+part of 'sqlite_library.dart';
+
+// The journal commits attempt outcomes. The work transaction separately decides if a
+// result can still be delivered. Never use a delivery path for historical work.
+extension _Finalization on SqliteLibrary {
+  // Each ownership change and the recovery receipt that grants it commit
+  // together. Neither the read-only status token nor the cursor alone proves
+  // the generation. Failed recoveries never grant an ownership token.
+  void _verifyGeneration(_Branch b) {
+    final row = _db.select(
+      r'''SELECT count(*) AS claims FROM control_results
+          WHERE json_extract(data,'$.op')='recover'
+          AND json_extract(data,'$.work')=? AND json_extract(data,'$.root')=?
+          AND json_extract(data,'$.session')=? AND json_type(data,'$.token')='text' ''',
+      b.ref._args,
+    ).single;
+    _requireEvent(row['claims'] == b.link['generation']);
+  }
+
+  void _recordLate(_Branch b, String run, Json data) {
+    if (_closed ||
+        b.replay.pending?['sent'] != true ||
+        b.replay.state['late'] != null) {
+      return;
+    }
+    b.journal.append(b.replay, _stamp(), 'late', run, {
+      'output': data['output'],
+      'usage': data['usage'],
+    }, boundary: _boundary);
+  }
+
+  void _commitResult(_Branch b, String kind, String run, Json data) {
+    final r = b.replay;
+    try {
+      _validBranch(b);
+      if (r.jobs[run]?['state'] == 'cancelled') throw _invalidDraft;
+      b.journal.append(
+        r,
+        _stamp(),
+        kind,
+        run,
+        data,
+        boundary: _boundary,
+        resultTick: () {
+          _boundary?.call('result/check');
+          _timeout(b);
+          return _stamp();
+        },
+      );
+    } on LibraryFailure catch (e) {
+      if (e == _expired || e == _invalidDraft) _recordLate(b, run, data);
+      rethrow;
+    }
+    _transaction(() {
+      _validBranch(b);
+      _link(b);
+    });
+    if (kind == 'invalid') {
+      _owners.remove(b.ref.session);
+      _authorWindows.remove(b.ref.session);
+    }
+    _boundary?.call(kind);
+  }
+
+  // After a crash "reported" may be followed by "received" or an unrelated
+  // cancellation. Follow each request instead of using the last event.
+  void _archiveSteps(_Branch b) {
+    _verifyGeneration(b);
+    final r = b.replay;
+    final last = r.events.last['kind'];
+    final advance =
+        b.behind &&
+        const [
+          'settle',
+          'invalid',
+          'pause',
+          'received',
+          'unsent',
+          'cancelChild',
+        ].contains(last);
+    if (advance) _recoverCancellation(b);
+    final pending = <String, Json>{};
+    final reports = <String, String>{};
+    Json? prepared;
+    for (final event in r.events) {
+      final String run = event['run'];
+      final kind = event['kind'];
+      if (kind == 'prepare') {
+        prepared = event;
+      } else if (kind == 'received') {
+        final id = reports.remove(run);
+        _requireEvent(id != null && pending.containsKey(id));
+        pending[id]!['event'] = event;
+      } else if (const [
+        'settle',
+        'pause',
+        'invalid',
+        'unsent',
+      ].contains(kind)) {
+        _requireEvent(prepared != null && prepared['run'] == run);
+        final Json cmd = prepared!['data'];
+        final String id = cmd['request'];
+        pending[id] = {'command': cmd, 'event': event};
+        if (kind == 'settle' && event['data']['decision']['kind'] == 'report') {
+          reports[run] = id;
+        }
+        prepared = null;
+      }
+    }
+    if (advance) {
+      _linkRetired(b);
+      _boundary?.call('archive/pointer');
+    }
+    for (final item in pending.values) {
+      final Json cmd = item['command'], event = item['event'];
+      final id = cmd['request'], fp = cmd['fp'];
+      final row = _db.select(
+        'SELECT receipt FROM step_receipts WHERE id=? AND fingerprint=?',
+        [id, fp],
+      ).firstOrNull;
+      if (row == null) throw _corrupt;
+      final String receipt = row['receipt'];
+      if (receipt.isNotEmpty) {
+        final existing = _json(receipt);
+        if (!existing.containsKey('pending')) {
+          _requireEvent(existing['request'] == id);
+          continue;
+        }
+        // A prepared attempt may have no matching link yet.
+        _requireEvent(event['kind'] == 'unsent');
+        _bindStep(b, cmd);
+      }
+      _replaceIntent(
+        id,
+        fp,
+        '',
+        jsonEncode({
+          'request': id,
+          'historical': true,
+          'phase': r.phase,
+          'cursor': event['seq'],
+          'kind': event['kind'],
+          if (event['kind'] == 'unsent') 'notExecuted': true,
+        }),
+      );
+      _boundary?.call('archive/receipt');
+    }
+  }
+
+  // A later work revision can prevent recovery. Reopen the
+  // committed prefix rather than relying on any rolled-back in-memory link.
+  void _archiveUnavailable(CheckpointRef ref, {bool unknown = false}) {
+    if (_closed) return;
+    String? checkpoint;
+    try {
+      _transaction(() {
+        final b = _branch(ref);
+        try {
+          final r = b.replay;
+          if (r.pending != null && !unknown) return;
+          {
+            final Json basis = b.context['basis'];
+            final int? revision = _basis(ref.work, basis['chapter'])['event'];
+            final int previous = basis['event'] ?? 0;
+            if (revision == null || revision <= previous) {
+              // A sent pending blocks dispatch, not proof of a separate
+              // committed control. Do not retire retryable cancellations.
+              if (unknown &&
+                  b.behind &&
+                  r.events[b.link['cursor']]['kind'] == 'cancelChild') {
+                _verifyGeneration(b);
+                final event = r.events[b.link['cursor']];
+                _publishCancellation(b, event);
+                _linkRetired(b, through: event);
+                _closeUnusedCancellations(b);
+              }
+              return;
+            }
+          }
+
+          _verifyGeneration(b);
+          if (!b.behind) {
+            _closeMissingEvent(b);
+          } else if (const [
+            'method',
+            'reply',
+          ].contains(r.events.last['kind'])) {
+            _archiveReply(b);
+            checkpoint = 'reply';
+          }
+          _archiveSteps(b);
+          if (_closeUnusedCancellations(b, retired: true)) {
+            checkpoint = 'unused';
+          }
+          if (checkpoint != null) _boundary?.call('r4/$checkpoint-before');
+        } finally {
+          b.journal.close();
+        }
+      });
+      if (checkpoint != null) _boundary?.call('r4/$checkpoint-after');
+    } on LibraryFailure {
+      // Preserve conflicting or untrusted evidence for audit.
+    }
+  }
+}

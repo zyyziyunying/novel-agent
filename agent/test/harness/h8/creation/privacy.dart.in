@@ -1,0 +1,227 @@
+part of 'cases.dart';
+
+Future<Json> _literal() async {
+  final rows = <Json>[];
+  for (final source in ['text', 'parent', 'author']) {
+    for (final restart in [false, true]) {
+      for (final field in ['question', 'stop', 'control']) {
+        final result = await sample((s) async {
+          await s.begin();
+          await s.step('g', actor: (v) async => read(v, 100));
+          if (source == 'text') {
+            await s.step('g', actor: (v) async => read(v, 99));
+          } else if (source == 'parent') {
+            await s.sendAction(tool('skill', methods.first.pin));
+          } else {
+            await s.db.loadMethod(
+              mainRef,
+              token: s.status('g')['token'],
+              request: s.next(),
+              pin: methods.first.pin,
+            );
+          }
+          Future<Json> handoff() => s.step(
+            'g',
+            actor: (v) async {
+              final hit = visible(v).first;
+              final forbidden = source == 'text'
+                  ? visible(v).last['quote']
+                  : v['history'].last['observation']['method']['text'];
+              final d = spawn(refs: [hit['ref']]);
+              d['args'][field == 'control' ? 'question' : field] =
+                  '请核验这处，参考：${field == 'control' ? hit['quote'] : forbidden}';
+              return d;
+            },
+          );
+          if (field != 'control') {
+            final reason = await denied('privateMaterial', handoff);
+            if (restart) s.restart();
+            require(
+              s.status('g')['jobs'].isEmpty,
+              'untrusted material spawned a reader',
+            );
+            return {'reason': reason};
+          }
+          await handoff();
+          if (restart) await s.reopen();
+          await s.step(
+            'g',
+            actor: (v) async {
+              require(
+                v['catalog'].single['chapter'] == 100 &&
+                    v['goal'] == '只据所指原句，哪些事实有依据，哪些仍有疑问？' &&
+                    v['stop'] == '列出依据和缺口后停止。' &&
+                    !jsonEncode(v).contains(adjacent) &&
+                    !jsonEncode(v).contains(methods.first.read()!),
+                'leaked material',
+              );
+              return read(v, 100);
+            },
+          );
+          await s.step(
+            'g',
+            actor: (v) async {
+              final hit = visible(v).single;
+              require(
+                hit['quote'] == quote && hit['ref'].startsWith('r1/'),
+                'child evidence',
+              );
+              return {
+                ...report,
+                'refs': [hit['ref']],
+              };
+            },
+          );
+          require(
+            s.status('g')['jobs']['r1'] == 'received',
+            'missing legal report',
+          );
+          s.checkCalls();
+          return {
+            'reason': 'received',
+            'wire': digest(s.wires[s.wires.length - 2]),
+          };
+        });
+        rows.add({
+          'source': source,
+          'restart': restart,
+          'field': field,
+          ...result,
+        });
+      }
+    }
+  }
+  return {'rows': rows};
+}
+
+Future<Json> _blind() async {
+  final rows = <Json>[];
+  for (final changed in [false, true]) {
+    for (var corrections = 0; corrections < 3; corrections++) {
+      final r = await sample((s) async {
+        if (changed) setBody(s.sql, 101, '潮声里小禾正要开口说。灯火未灭。');
+        await s.begin(text: '独立阅读。父级私有线索。');
+        var id = 'g';
+        for (var n = 0; n < corrections; n++) {
+          id = 'fix$n';
+          await s.control('g', 'correct', id: id, fields: {'text': '请独立初读。'});
+        }
+        await s.sendAction(spawn(), id);
+        if (corrections > 0) await s.reopen(id);
+        await s.sendAction(report, id);
+        final v = s.views.last;
+        require(
+          v['tools'].isEmpty &&
+              v['history'].isEmpty &&
+              v['progress'].isEmpty &&
+              !v.containsKey('target') &&
+              !v.containsKey('permission') &&
+              !v.containsKey('methods') &&
+              !jsonEncode(v).contains('父级') &&
+              v['selection'].length == 1,
+          'blind state',
+        );
+        final c = s.context(id);
+        require(c['target'] == corrections + 1, 'host lost true target');
+        s.checkCalls(id);
+        return {'target': c['target'], 'wire': s.wires.last};
+      });
+      rows.add({'changed': changed, ...r});
+    }
+  }
+  require(
+    rows.map((r) => jsonEncode(r['wire'])).toSet().length == 2 &&
+        rows.take(3).map((r) => jsonEncode(r['wire'])).toSet().length == 1 &&
+        rows.skip(3).map((r) => jsonEncode(r['wire'])).toSet().length == 1,
+    'blind differential',
+  );
+  return {'rows': rows};
+}
+
+Future<Json> _scope() async {
+  final out = <String, dynamic>{};
+  out['memory'] = await sample((s) async {
+    s.model.run = (c) => c.number == 100
+        ? [event(quote, subject: '陈默', property: '来源', value: '船夫提过')]
+        : [];
+    await s.act('rebuildMemory');
+    await s.begin(grants: [...rights, 'memory']);
+    await s.search('g', '雨声', memory: true);
+    await s.step('g', actor: (v) async => read(v, 100));
+    final reason = await denied(
+      'privateMaterial',
+      () => s.step(
+        'g',
+        actor: (v) async {
+          final row = v['history'].first['observation']['scanned'].first;
+          require(
+            row['returned'] == 0 && row['units'] > 0,
+            'missing private control',
+          );
+          final d = spawn(refs: [visible(v).last['ref']]);
+          d['args']['question'] =
+              '请按人物记忆版本${row['version']}和摘要${row['digest']}核对。雨声';
+          return d;
+        },
+      ),
+    );
+    return {'reason': reason};
+  });
+  out['cut'] = await sample((s) async {
+    await s.begin();
+    await s.step('g', actor: (v) async => read(v, 100));
+    await s.step(
+      'g',
+      actor: (v) async => spawn(refs: [visible(v).first['ref']], until: 100),
+    );
+    await s.reopen();
+    final reason = await denied(
+      'evidenceGap',
+      () => s.step(
+        'g',
+        actor: (v) async {
+          require(
+            v['until'] == 100 &&
+                !v.containsKey('selection') &&
+                !v.containsKey('target'),
+            'cutoff',
+          );
+          return {
+            ...report,
+            'refs': ['lead/e1-1'],
+          };
+        },
+      ),
+    );
+    return {'reason': reason};
+  });
+  out['folded'] = await sample((s) async {
+    s.db.configureCreation(registry: const []);
+    for (var n = 93; n <= 100; n++) {
+      setBody(s.sql, n, '证词$n'.padRight(20, '雨'));
+    }
+    await s.begin();
+    for (final n in [93, 100, 99, 98, 97, 96, 95, 94]) {
+      await s.step('g', actor: (v) async => read(v, n));
+    }
+    s.restart();
+    s.db.configureCreation(registry: const []);
+    await s.resume();
+    final reason = await denied(
+      'privateMaterial',
+      () => s.step(
+        'g',
+        actor: (v) async {
+          require(
+            (v['history'] as List).any((h) => h['navigationOnly'] != null) &&
+                !visible(v).any((h) => h['chapter'] == 100),
+            'expected folded 100',
+          );
+          return spawn(refs: [visible(v).first['ref']], until: 99);
+        },
+      ),
+    );
+    return {'reason': reason};
+  }, limit: 8192);
+  return out;
+}

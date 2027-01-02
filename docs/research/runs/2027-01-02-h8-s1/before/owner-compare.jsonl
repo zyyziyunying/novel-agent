@@ -1,0 +1,6 @@
+{"round":1,"releaseA":false,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered","after":false,"phase":"answered","original":"draft_conflict"}
+{"round":1,"releaseA":true,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered"}
+{"round":2,"releaseA":false,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered","after":false,"phase":"answered","original":"draft_conflict"}
+{"round":2,"releaseA":true,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered"}
+{"round":3,"releaseA":false,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered","after":false,"phase":"answered","original":"draft_conflict"}
+{"round":3,"releaseA":true,"initial":true,"sameIsolate":"FormatException: 合成库正在使用","otherIsolate":"opened,recovered,finished=answered"}

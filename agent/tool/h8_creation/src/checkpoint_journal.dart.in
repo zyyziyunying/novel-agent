@@ -1,0 +1,430 @@
+part of 'sqlite_library.dart';
+
+// Format 10 is opt-in. H2's format 201 has no continuation protocol.
+const _checkpointSchema = '''
+CREATE TABLE checkpoint_links(work TEXT,goal TEXT,session TEXT,scope TEXT NOT NULL,
+  cursor INTEGER NOT NULL,hash TEXT NOT NULL,generation INTEGER NOT NULL,
+  PRIMARY KEY(work,goal,session),FOREIGN KEY(work,goal,session) REFERENCES sessions(work,goal,id));
+CREATE TABLE cost_alerts(work TEXT,goal TEXT,threshold INTEGER NOT NULL,ask INTEGER NOT NULL,
+ acknowledged TEXT,PRIMARY KEY(work,goal));
+CREATE TABLE step_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL);
+CREATE TRIGGER reserve_step BEFORE INSERT ON receipts WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.id)
+ BEGIN SELECT RAISE(ABORT,'reserved'); END;
+CREATE TRIGGER reserve_step_control BEFORE INSERT ON control_results WHEN EXISTS(SELECT 1 FROM step_receipts WHERE id=NEW.request)
+ BEGIN SELECT RAISE(ABORT,'reserved'); END;
+PRAGMA user_version=10;
+''';
+const _journalSchema = '''
+CREATE TABLE events(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,hash TEXT NOT NULL);
+CREATE TABLE head(id INTEGER PRIMARY KEY CHECK(id=1),seq INTEGER,hash TEXT);
+CREATE TABLE snapshot(id INTEGER PRIMARY KEY CHECK(id=1),seq INTEGER,body TEXT);
+PRAGMA user_version=205;
+''';
+const _corrupt = LibraryFailure(
+  'checkpoint_conflict',
+  '运行记录缺失、损坏或与作品指针冲突，已停止。',
+);
+const _archived = LibraryFailure('archived', '隔离备份仅供核账，不继承原运行的继续权。');
+const _busy = LibraryFailure('checkpoint_busy', '继续权或游标已变化，请重新查看状态。');
+const _expired = LibraryFailure('expired', '截止时间已过或无法验证时间依据。');
+
+void _requireEvent(bool ok) {
+  if (!ok) throw _corrupt;
+}
+
+Json _copyRecord(Json data) => _json(jsonEncode(data));
+
+// The journal contains pins, never copies of a chapter or of a projected wire.
+// All mutations, including reconstruction, pass through this reducer.
+final class _Replay {
+  _Replay(this.scope) : hash = scope;
+  final String scope;
+  final events = <Json>[];
+  int cursor = 0;
+  String hash;
+  bool rebuilt = false;
+  final Json state = {
+    'phase': 'ready',
+    'events': <String, dynamic>{'lead': <Json>[]},
+    'jobs': <String, dynamic>{},
+    'refs': <String, dynamic>{},
+    'consumed': <String>[],
+    'keys': <String>[],
+    'dialog': <Json>[],
+    'attempts': <Json>[],
+    'private': false,
+    'next': 'lead',
+    'loaded': <Json>[],
+    'tools': 0,
+  };
+  Json get jobs => state['jobs'];
+  Json get refs => state['refs'];
+  List get attempts => state['attempts'];
+  List history(String run) => state['events'][run];
+  String get phase => state['phase'];
+  Json? get pending => state['pending'];
+  int get time => state['time'];
+  String get next => state['next'];
+  Json get inbox => {for (final j in jobs.entries) j.key: j.value['state']};
+  bool get terminal =>
+      ['done', 'answered', 'failed', 'stopped'].contains(phase);
+  final _requests = <String>{};
+
+  List<Json> get calls => [
+    for (final Json a in attempts) _copyRecord(a),
+    if (pending != null)
+      _copyRecord({
+        ...pending!,
+        'status': pending!['sent'] ? 'unknown' : 'prepared',
+        if (state['late'] != null) ...state['late'],
+      }),
+  ];
+
+  Json get snapshot => {
+    ...state,
+    'cursor': cursor,
+    'hash': hash,
+    'scope': scope,
+  };
+
+  void apply(Json e) {
+    final String kind = e['kind'];
+    final Json data = e['data'];
+    final String run = e['run'];
+    _requireEvent(
+      e['previous'] == hash &&
+          e['seq'] == cursor + 1 &&
+          e['scope'] == scope &&
+          e['at'] is int &&
+          !terminal,
+    );
+    if (cursor == 0) {
+      _requireEvent(
+        kind == 'start' &&
+            data['mode'] == 'creation-s1' &&
+            data['evidence'] == evidenceRule &&
+            const [8192, 16384].contains(data['windowLimit']),
+      );
+    }
+    if (const ['prepare', 'reply', 'method', 'cancelChild'].contains(kind)) {
+      _requireEvent(
+        data['fp'] is String && _requests.add(readText(data['request'])),
+      );
+    }
+    state['time'] = e['at'];
+    switch (kind) {
+      case 'start':
+        _requireEvent(cursor == 0 && run == 'lead');
+        state['binding'] = data;
+      case 'method':
+        _requireEvent(
+          run == 'lead' &&
+              pending == null &&
+              phase == 'ready' &&
+              next == run &&
+              data['observation']['origin'] == 'author' &&
+              data['decision']['name'] == 'skill',
+        );
+        _decision(run, data);
+      case 'reply':
+        _requireEvent(
+          (phase == 'waiting' || phase == 'paused') &&
+              pending == null &&
+              run == 'lead',
+        );
+        if (phase == 'paused') {
+          state.remove('reason');
+          state['next'] = 'lead';
+        }
+        history(run).add({'author': data['author']});
+        state['dialog'].add({'author': data['author']});
+        state['phase'] = 'ready';
+      case 'prepare':
+        _requireEvent(
+          pending == null &&
+              phase == 'ready' &&
+              run == next &&
+              data['origin'] == (run == 'lead' ? 'lead' : 'child') &&
+              data['inner'] > 0 &&
+              data['wire'] is String &&
+              data['jobsHash'] == digest(inbox) &&
+              (run == 'lead' || jobs[run]?['state'] == 'ready') &&
+              data['action'] == attempts.length + 1 &&
+              data['generation'] is int &&
+              data['generation'] >= 0 &&
+              data['params'] is String &&
+              data['input'] is String &&
+              data['inner'] <= state['binding']['windowLimit'],
+        );
+        state['pending'] = {
+          ...data,
+          'run': run,
+          'sent': false,
+          'started': e['at'],
+        };
+      case 'unsent':
+        _requireEvent(pending?['sent'] == false && pending?['run'] == run);
+        attempts.add(<String, dynamic>{
+          ...state.remove('pending'),
+          'status': 'unsent',
+          'ended': e['at'],
+        });
+      case 'sent':
+        _requireEvent(pending?['sent'] == false && pending?['run'] == run);
+        pending!['sent'] = true;
+      case 'late':
+        _requireEvent(
+          pending?['sent'] == true &&
+              pending?['run'] == run &&
+              state['late'] == null,
+        );
+        state['late'] = {...data, 'ended': e['at']};
+      case 'settle':
+      case 'pause':
+      case 'invalid':
+        _requireEvent(
+          pending?['sent'] == true &&
+              pending?['run'] == run &&
+              state['late'] == null &&
+              data['output'] is int &&
+              data['output'] >= 0 &&
+              data['usage'] is Json,
+        );
+        if (kind == 'settle') {
+          _requireEvent(
+            data['output'] <= 2048 &&
+                jsonEncode(data['decision']).length == data['output'],
+          );
+        }
+        attempts.add(<String, dynamic>{
+          ...state.remove('pending'),
+          'output': data['output'],
+          'usage': data['usage'],
+          'ended': e['at'],
+          'status': kind,
+        });
+        if (kind == 'pause') {
+          _requireEvent(data['reason'] == 'noProgress');
+          state['reason'] = data['reason'];
+          state['phase'] = 'paused';
+        } else if (kind == 'invalid') {
+          state['phase'] = 'failed';
+        } else {
+          _decision(run, data);
+        }
+      case 'received':
+        _requireEvent(jobs[run]?['state'] == 'reported');
+        jobs[run]['state'] = 'received';
+      case 'cancelChild':
+        _requireEvent(
+          jobs[run] != null &&
+              !['consumed', 'cancelled'].contains(jobs[run]['state']),
+        );
+        jobs[run]['state'] = 'cancelled';
+        if (next == run) state['next'] = 'lead';
+      default:
+        throw _corrupt;
+    }
+    events.add(e);
+    cursor++;
+    hash = digest(e);
+  }
+
+  void _decision(String run, Json data) {
+    final Json d = Decision.parse(data['decision']).data;
+    final Json? o = data['observation'];
+    final child = run != 'lead';
+    if (o != null) {
+      state['tools']++;
+      if (d['name'] == 'skill') {
+        final Json method = o['method'];
+        _requireEvent(
+          method['text'] is String &&
+              method['text'].length <= 4096 &&
+              digest(method['text']) == method['digest'] &&
+              digest(d['args']) == digest(Map.of(method)..remove('text')) &&
+              !(state['loaded'] as List).any(
+                (m) => m['run'] == run && m['id'] == method['id'],
+              ),
+        );
+        state['loaded'].add(<String, dynamic>{'run': run, ...d['args']});
+      }
+      if (d['kind'] == 'delegate') {
+        final Json args = d['args'];
+        _requireEvent(!child && !state['keys'].contains(args['key']));
+        state['keys'].add(args['key']);
+        final String key = o['run'];
+        switch (d['name']) {
+          case 'spawn':
+            _requireEvent(
+              key == 'r${jobs.length + 1}' &&
+                  jobs.values.where((j) => j['state'] == 'ready').length < 4,
+            );
+            jobs[key] = {
+              'parent': run,
+              'state': 'ready',
+              'spec': args,
+              if (args['mode'] == 'scoped') 'intent': readText(o['intent']),
+              'run': key,
+            };
+            state['events'][key] = <Json>[];
+          case 'wait':
+            _requireEvent(
+              args['run'] == key &&
+                  jobs[key]?['state'] == 'received' &&
+                  digest(o['report']) == digest(jobs[key]['report']),
+            );
+            jobs[key]['state'] = 'consumed';
+            state['consumed'].add(key);
+          case 'cancel':
+            _requireEvent(args['run'] == key && jobs[key] != null);
+            jobs[key]['state'] = 'cancelled';
+          default:
+            throw _corrupt;
+        }
+      } else {
+        _requireEvent(d['kind'] == 'tool');
+        for (final Json pin in o['matches'] ?? []) {
+          final String ref = pin['ref'];
+          _requireEvent(!refs.containsKey(ref));
+          refs[ref] = {'run': run, 'pin': pin};
+        }
+        if (data['private'] == true) state['private'] = true;
+      }
+      history(run).add({'decision': d, 'observation': o});
+      state['next'] = _route(run, d, o);
+      _requireEvent(next == 'lead' || jobs[next]?['state'] == 'ready');
+    } else if (child) {
+      _requireEvent(d['kind'] == 'report' && jobs[run]['state'] == 'ready');
+      state['next'] = 'lead';
+      jobs[run]['state'] = 'reported';
+      jobs[run]['report'] = d;
+    } else if (['ask', 'wait'].contains(d['kind'])) {
+      state['phase'] = 'waiting';
+      history(run).add({'decision': d});
+      state['dialog'].add(d);
+    } else {
+      state['phase'] = switch (d['kind']) {
+        'answer' => 'answered',
+        'replace' => 'done',
+        'stop' => 'stopped',
+        _ => throw _corrupt,
+      };
+      state['result'] = d;
+      for (final j in jobs.values) {
+        if (!['consumed', 'cancelled'].contains(j['state'])) {
+          j['state'] = 'cancelled';
+        }
+      }
+    }
+  }
+}
+
+final class _Journal {
+  _Journal._(this.db);
+  final Database db;
+  static _Journal open(RunFile ticket, {bool create = false}) {
+    final run = RunFile.fromTicket(ticket.ticket);
+    final dir = Directory('${AuthorSite._base.path}/${run.token}');
+    AuthorSite._real(dir);
+    final file = File('${dir.path}/events.sqlite');
+    if (AuthorSite._identity(file) != run.identity) throw _corrupt;
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      final side = File('${file.path}$suffix');
+      if (FileSystemEntity.typeSync(side.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        AuthorSite._identity(side);
+      }
+    }
+    final db = sqlite3.open(file.path, mode: OpenMode.readWrite);
+    try {
+      db.execute('PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON');
+      if (create) db.execute(_journalSchema);
+      if (db.userVersion != 205) throw _corrupt;
+      return _Journal._(db);
+    } catch (_) {
+      db.dispose();
+      rethrow;
+    }
+  }
+
+  void close() => db.dispose();
+
+  _Replay load(Json link) {
+    try {
+      final head = db.select('SELECT * FROM head').single;
+      final r = _Replay(link['scope']);
+      var linked = false;
+      for (final row in db.select('SELECT * FROM events ORDER BY seq')) {
+        r.apply(_json(row['body']));
+        _requireEvent(row['seq'] == r.cursor && row['hash'] == r.hash);
+        if (r.cursor == link['cursor']) linked = r.hash == link['hash'];
+      }
+      _requireEvent(
+        linked && head['seq'] == r.cursor && head['hash'] == r.hash,
+      );
+      final snapshot = db.select('SELECT * FROM snapshot').firstOrNull;
+      r.rebuilt =
+          snapshot?['seq'] != r.cursor ||
+          snapshot?['body'] != jsonEncode(r.snapshot);
+      return r;
+    } on Object {
+      throw _corrupt;
+    }
+  }
+
+  void save(_Replay r) {
+    db.execute('INSERT OR REPLACE INTO snapshot VALUES(1,?,?)', [
+      r.cursor,
+      jsonEncode(r.snapshot),
+    ]);
+  }
+
+  void append(
+    _Replay r,
+    int at,
+    String kind,
+    String run,
+    Json data, {
+    void Function(String)? boundary,
+    int Function()? resultTick,
+  }) {
+    final event = <String, dynamic>{
+      'scope': r.scope,
+      'seq': r.cursor + 1,
+      'previous': r.hash,
+      'kind': kind,
+      'run': run,
+      'at': at,
+      'data': data,
+    };
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      if (resultTick != null) event['at'] = resultTick();
+      r.apply(event);
+      db.execute('INSERT INTO events VALUES(?,?,?)', [
+        r.cursor,
+        jsonEncode(event),
+        r.hash,
+      ]);
+      if (r.cursor == 1) {
+        db.execute('INSERT INTO head VALUES(1,?,?)', [r.cursor, r.hash]);
+      } else {
+        db.execute('UPDATE head SET seq=?,hash=? WHERE seq=? AND hash=?', [
+          r.cursor,
+          r.hash,
+          r.cursor - 1,
+          event['previous'],
+        ]);
+        _requireEvent(db.updatedRows == 1);
+      }
+      boundary?.call('event/$kind');
+      save(r);
+      db.execute('COMMIT');
+    } catch (_) {
+      if (!db.autocommit) db.execute('ROLLBACK');
+      rethrow;
+    }
+    boundary?.call('journal/$kind');
+  }
+}

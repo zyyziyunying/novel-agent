@@ -1,0 +1,372 @@
+// Creation. The format-10 host owns the transaction and live grants.
+// Feed only new, complete, unprojected observations to one run's window.
+import 'dart:convert';
+
+import 'package:novel_contracts/novel_contracts.dart';
+
+import '../openai_responses.dart' show OpenAiWriter;
+import 'evidence_window.dart';
+import 'harness.dart' show Decide;
+import 'ledger.dart' show Denied;
+import 'protocol.dart';
+
+Json _clone(Json value) => jsonDecode(jsonEncode(value)) as Json;
+
+final class AuthorWindow {
+  AuthorWindow({
+    required Json context,
+    List<Json> local = const [],
+    required this.run,
+    this.childTask,
+    required this.current,
+    required this.permits,
+    this.limit = 16384,
+  }) : _context = _clone(context),
+       _local = local.map(_clone).toList() {
+    if (limit <= 0 || limit > 16384) throw const Denied('inputLimit');
+  }
+
+  final Json _context;
+  final List<Json> _local;
+  final String run;
+  final Json? childTask;
+  final int limit;
+  final bool Function() current;
+  final bool Function(Object?) permits;
+  final _prefix = <String>[];
+  final _receipts = <String, String>{};
+  EvidenceWindow? _window;
+  String? _header;
+  Json? _pending;
+  int _previousAttempt = 0;
+  bool _terminal = false;
+  Json? _measurement;
+  bool _busy = false;
+  bool _closed = false;
+  final _frames = <Json>[];
+  bool get _child => run != 'lead';
+
+  List<Json> get frames => _frames.map(_clone).toList();
+  Json get lastFrame => _clone(_frames.last);
+  int get cursor => _prefix.length;
+  Json get dependencies => _window!.dependencies;
+  Json get usage => _window!.usage;
+  void close() {
+    _closed = true;
+    _window?.invalidate();
+  }
+
+  // The existing checkpoint verifier revalidates the authority in SQLite
+  // both before this callback and at settlement. Compare the actual returned
+  // slice against that exact session's original grant as well.
+  void _admit(Json entry, Json receipts) {
+    if (entry.containsKey('navigationOnly')) {
+      throw const Denied('historyConflict');
+    }
+    var offset = 0;
+    for (final Json hit in entry['observation']?['matches'] ?? []) {
+      offset++;
+      final String ref = readText(hit['ref']);
+      final Json? ticket = _child ? null : _context['history'];
+      bool matches(dynamic p) => const [
+        'chapter',
+        'version',
+        'start',
+        'end',
+        'source',
+      ].every((k) => p[k] == hit[k]);
+      final hash = digest(readText(hit['quote']));
+      // Historical pins carry their observer on the ticket. Ordinary grants
+      // name a range only. Require the exact receipt of this run as well.
+      final Json? receipt = receipts[ref];
+      final granted = ticket == null
+          ? _local.any((p) => matches(p) && p['observer'] == hit['observer']) &&
+                receipt != null &&
+                receipt['run'] == run &&
+                receipt['pin']['ref'] == ref &&
+                receipt['pin']['observer'] == hit['observer'] &&
+                matches(receipt['pin']) &&
+                receipt['pin']['digest'] == hash
+          : ticket['observer'] == hit['observer'] &&
+                (ticket['pins'] as List).any(
+                  (p) => matches(p) && p['digest'] == hash,
+                );
+      if (ref != '$run/e$_previousAttempt-$offset' ||
+          _receipts.containsKey(ref) ||
+          hit['observer'] != _context['observer'] ||
+          !granted) {
+        throw const Denied('invalidCitation');
+      }
+      _receipts[ref] = digest(hit);
+    }
+    _window!.append(_prefix.length + 1, entry);
+    _prefix.add(digest(entry));
+  }
+
+  Json get scope {
+    final Json? h = _context['history'];
+    final List rights = _context['grants'];
+    if (h != null &&
+        !rights.contains(h['kind'] == 'prose' ? 'read' : 'memory')) {
+      return {'kind': 'none', 'first': 0, 'last': 0, 'until': 0};
+    }
+    if (h == null && !_child && _context['basis']['number'] > 1) {
+      final int last = _context['basis']['number'] - 1;
+      final memory = {
+        'kind': 'memory',
+        'first': 1,
+        'last': last,
+        'until': last,
+      };
+      if (rights.contains('read') && _context['observer'] == null) {
+        return {
+          'kind': 'prose',
+          'first': last > 8 ? last - 7 : 1,
+          'last': last,
+          'until': last,
+          if (rights.contains('memory')) 'memory': memory,
+        };
+      }
+      if (rights.contains('memory')) return memory;
+    }
+    return {
+      'kind': h?['kind'] ?? 'none',
+      'first': h?['first'] ?? 0,
+      'last': h?['last'] ?? 0,
+      'until': h?['until'] ?? 0,
+    };
+  }
+
+  void _sync(Json input, Json receipts) {
+    final task = Map.of(input)..remove('progress');
+    final List items = task.remove('history');
+    final expected = _pending;
+    final count = expected == null
+        ? 0
+        : ['ask', 'wait'].contains(expected['kind'])
+        ? 2
+        : 1;
+    final end = _prefix.length + count;
+    if (items.length < end ||
+        items
+            .skip(end)
+            .any(
+              (e) =>
+                  _child ||
+                  !(e['author'] is String ||
+                      (e['decision']?['name'] == 'skill' &&
+                          e['observation']?['origin'] == 'author')),
+            ) ||
+        expected != null &&
+            (digest(items[_prefix.length]['decision'] ?? {}) !=
+                    digest(expected) ||
+                (count == 1 && items[end - 1]['observation'] == null) ||
+                (count == 2 &&
+                    (items[end - 1]['author'] is! String ||
+                        items[_prefix.length]['observation'] != null)))) {
+      throw const Denied('historyConflict');
+    }
+    final List grants = _context['grants'];
+    if (!_child) {
+      final Json? h = _context['history'];
+      if (h != null &&
+          (h['work'] != _context['basis']['work'] ||
+              h['read'] != true ||
+              h['until'] >= _context['basis']['number'] ||
+              h['observer'] != _context['observer'])) {
+        throw const Denied('invalidBinding');
+      }
+      final catalog = <Json>[
+        if (grants.contains('read') && _context['observer'] == null)
+          for (final p in h?['pins'] ?? _local)
+            if (p['source'] == 'prose')
+              {
+                for (final k in ['chapter', 'version', 'start', 'end']) k: p[k],
+              },
+      ];
+      if (digest(task['catalog'] ?? []) != digest(catalog) ||
+          (task['tools'] as List).any(
+            (t) => switch (t['name']) {
+              'read' || 'search' =>
+                !grants.contains('read') || _context['observer'] != null,
+              'skill' => task['methods'] == null,
+              'knowledge' => !grants.contains('memory'),
+              _ => true,
+            },
+          )) {
+        throw const Denied('visibility');
+      }
+    }
+    if (task.containsKey('scope') ||
+        task['policy'] != 'creation-s1' ||
+        !_child && task['until'] != _context['basis']['number'] ||
+        task.containsKey('collaboration') && !grants.contains('delegate') ||
+        !_child &&
+            (task['target'] != _context['target'] ||
+                task['permission'] != _context['permission']) ||
+        !_child &&
+            (task['goal'] != _context['instruction'] ||
+                task['observer'] != _context['observer'] ||
+                task['canEdit'] !=
+                    (_context['grants'] as List).contains('edit') ||
+                digest(task['selection']) !=
+                    digest(jsonDecode(_context['selection']))) ||
+        _child &&
+            (!grants.contains('delegate') ||
+                childTask == null ||
+                digest(task) != digest(childTask!) ||
+                task.containsKey('collaboration') ||
+                task['canEdit'] != false ||
+                task.containsKey('observer'))) {
+      throw const Denied('invalidBinding');
+    }
+    task['scope'] = !_child
+        ? scope
+        : _local.isEmpty
+        ? {'kind': 'none', 'first': 0, 'last': 0, 'until': 0}
+        : {
+            'kind': 'prose',
+            'first': 1,
+            'last': task['until'],
+            'until': task['until'],
+          };
+    final header = digest(task);
+    if (_header != null && _header != header || items.length < _prefix.length) {
+      throw const Denied('historyConflict');
+    }
+    _header = header;
+    final binding = (
+      run: run,
+      work: _context['basis']['work'] as String,
+      branch: digest([
+        _context['basis']['library'],
+        _context['root'],
+        _context['session'],
+      ]),
+      revision: header,
+      target: _context['target'] as int,
+      permission: _context['permission'] as int,
+      model: OpenAiWriter.sol.id,
+      methods: digest(task['methods'] ?? []),
+      rule: evidenceRule,
+      child: _child,
+    );
+    _window ??= EvidenceWindow(
+      binding: binding,
+      task: task,
+      split: false,
+      current: (b) => !_closed && b == binding && current(),
+      currentSource: (ref, hash) => _receipts[ref] == hash,
+      permits: permits,
+      onMeasure: (row) => _measurement = row,
+    );
+    for (final (i, raw) in items.indexed) {
+      if (i < _prefix.length) {
+        if (digest(raw) != _prefix[i]) throw const Denied('historyConflict');
+      } else {
+        _admit(raw, receipts);
+      }
+    }
+  }
+
+  // Every transport decision, including delegation, crosses this window.
+  Future<Json> decide(
+    Json input, {
+    required int attempt,
+    Json receipts = const {},
+    Decide? actor,
+    Json? schedule,
+  }) async {
+    if (schedule != null || actor == null) {
+      throw const Denied('unauthorizedAction');
+    }
+    if (_busy) throw const Denied('busy');
+    if (_closed || _terminal || !current()) {
+      close();
+      throw const Denied('staleProjection');
+    }
+    final before = _frames.length;
+    _busy = true;
+    try {
+      final raw = _clone(input);
+      final progress = raw['progress'] as Json;
+      if (attempt <= _previousAttempt) {
+        throw const Denied('historyConflict');
+      }
+      final previous = _prefix.length;
+      _sync(raw, receipts);
+      int units(Iterable events) => events.fold<int>(
+        0,
+        (n, e) =>
+            n +
+            List<Json>.from(
+              e['observation']?['matches'] ?? [],
+            ).fold<int>(0, (u, h) => u + (h['quote'] as String).length),
+      );
+      final history = raw['history'] as List;
+      final row = <String, dynamic>{
+        'run': run,
+        'attempt': attempt,
+        'originalUnits': units(history.skip(previous)),
+        'hydratedUnits': units(history.take(previous)),
+        'visible': <String>[],
+        'ranges': <List<int>>[],
+        'units': 0,
+        'view': null,
+      };
+      _frames.add(row);
+      late Json result;
+      result = await _window!.decide(
+        limit: limit,
+        progress: progress,
+        script: (view) async {
+          final measured = _measurement!;
+          row.addAll({
+            'units': measured['units'],
+            'wire': measured['wire'],
+            'ranges': measured['ranges'],
+            'view': digest(view),
+            'visible': [
+              for (final item in view['history'])
+                for (final h in item['observation']?['matches'] ?? []) h['ref'],
+            ],
+          });
+          return actor(view);
+        },
+      );
+      if (!current() || _closed) throw const Denied('staleProjection');
+      // The synthetic manuscript path requires at least one live citation.
+      if (result['kind'] == 'replace' && (result['refs'] as List).isEmpty) {
+        throw const Denied('evidenceGap');
+      }
+      _previousAttempt = attempt;
+      _terminal = !['tool', 'delegate', 'ask', 'wait'].contains(result['kind']);
+      _pending = _clone(result);
+      row.addAll({
+        'decision': _clone(result),
+        'kind': result['kind'],
+        'refs': List<String>.from(result['refs'] ?? []),
+      });
+      return result;
+    } on Denied catch (e) {
+      if (_frames.length > before) {
+        _frames.last.addAll({
+          'kind': 'blocked',
+          'reason': e.reason,
+          'refs': [],
+        });
+      }
+      if (e.reason == 'noProgress') {
+        _pending = null;
+      } else {
+        close();
+      }
+      rethrow;
+    } catch (_) {
+      close();
+      rethrow;
+    } finally {
+      _busy = false;
+    }
+  }
+}

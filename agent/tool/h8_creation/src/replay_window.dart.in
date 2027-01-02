@@ -1,0 +1,220 @@
+part of 'sqlite_library.dart';
+
+extension _WindowHost on SqliteLibrary {
+  // This window accepts chapter prose and memory facts. Keep plans and
+  // documents out of both the live room and replay until they have their
+  // own citation policy. Do not reinterpret a historical grant as local.
+  List<Passage> _windowMaterials(
+    String work,
+    Json context,
+    List<String> hidden,
+  ) => _materials(work, {
+    ...context,
+    'grants': [
+      for (final k in context['grants'])
+        if (k != 'reference') k,
+    ],
+  }, hidden);
+
+  Set<Tool> _windowTools(Json context) {
+    final List rights = context['grants'];
+    final Json? history = context['history'];
+    if (history != null && !rights.contains(_requiredRight(history))) return {};
+    return {
+      if (rights.contains('read')) ...[Tool.read, Tool.search],
+      if (rights.contains('memory')) Tool.knowledge,
+    };
+  }
+
+  AuthorWindow _newWindow(
+    _Branch b,
+    String run,
+    List<Passage> grants,
+    Json task,
+  ) => AuthorWindow(
+    context: b.context,
+    local: [
+      if (run != 'lead' || b.context['history'] == null)
+        for (final g in grants) {...g.pin, 'source': g.source.name},
+    ],
+    run: run,
+    childTask: run == 'lead' ? null : task,
+    limit: _windowLimit,
+    current: () => !_closed,
+    permits: (v) => !_blocked(_concealed(b.ref.work, task['until']), v),
+  );
+
+  // Rebuild exclusively from the authenticated journal. The callback returns
+  // the recorded decision: no transport, tool query, or ledger append here.
+  Future<({Map<String, AuthorWindow> windows, int units})> _rebuildWindows(
+    _Branch b,
+  ) async {
+    final windows = <String, AuthorWindow>{};
+    final grants = _windowMaterials(
+      b.ref.work,
+      b.context,
+      _concealed(b.ref.work, b.context['basis']['number']),
+    );
+    final r = b.replay;
+    final c = b.context;
+    final selection = _selection(b.ref.work, _json(c['selection']));
+    final prefix = _Replay(r.scope);
+    int units = 0;
+    for (final e in r.events) {
+      final String run = e['run'];
+      final Json data = e['data'];
+      if (e['kind'] == 'settle') {
+        final saved = prefix.pending!;
+        final job = prefix.jobs[run];
+        final selected = _projectGrants(prefix, run, grants);
+        final room = ReadingRoom(
+          b.ref.work,
+          job?['spec']['until'] ?? c['basis']['number'],
+          selected,
+          observer: run == 'lead' ? c['observer'] : null,
+        );
+        final task = _headerFor(c, job, selection, room, _actionsFor(c, job));
+        final window = windows.putIfAbsent(
+          run,
+          () => _newWindow(b, run, selected, task),
+        );
+        final history = [
+          for (final Json entry in prefix.history(run))
+            _hydrate(entry, selected, b.ref.work),
+        ];
+        for (final item in history.skip(window.cursor)) {
+          for (final h in item['observation']?['matches'] ?? []) {
+            units += (h['quote'] as String).length;
+          }
+        }
+        final raw = <String, dynamic>{
+          ...task,
+          'history': history,
+          'progress': _progress(prefix, run, room),
+        };
+        _requireEvent(
+          history.length == saved['prefix'] &&
+              saved['origin'] == (run == 'lead' ? 'lead' : 'child') &&
+              saved['jobsHash'] == digest(prefix.inbox) &&
+              digest(raw) == saved['input'] &&
+              saved['params'] == _params(task),
+        );
+        final Json decision = data['decision'];
+
+        final result = await window.decide(
+          raw,
+          attempt: saved['action'],
+          receipts: prefix.refs,
+          actor: (_) async => decision,
+        );
+        final proof = _visibleProof(window.lastFrame);
+        _requireEvent(
+          digest(result) == digest(decision) &&
+              proof.entries.every(
+                (v) => jsonEncode(v.value) == jsonEncode(saved[v.key]),
+              ),
+        );
+      }
+      prefix.apply(e);
+    }
+    return (windows: windows, units: units);
+  }
+
+  Json _visibleProof(Json f) => {
+    'inner': f['units'],
+    'wire': f['wire'],
+    for (final k in [
+      'ranges',
+      'visible',
+      'view',
+      'originalUnits',
+      'hydratedUnits',
+    ])
+      k: f[k],
+  };
+
+  Json _progress(_Replay r, String run, ReadingRoom room) => {
+    if (run == 'lead') 'jobs': r.inbox,
+    if (run == 'lead' || r.jobs[run]['spec']['mode'] == 'scoped')
+      'readUnitsPerQuery': room.limit,
+  };
+
+  String _params(Json task) => digest([
+    OpenAiWriter.sol.id,
+    'high',
+    task['policy'],
+    task['tools'],
+    task['methods'],
+    2048,
+  ]);
+
+  Future<Json> _dispatch(
+    _Branch b,
+    String run,
+    Json view,
+    List<Passage> grants,
+    Json task,
+    String id,
+    String fp,
+    void Function(int) measured,
+  ) async {
+    final r = b.replay;
+    final window = (_authorWindows[b.ref.session] ??= {}).putIfAbsent(
+      run,
+      () => _newWindow(b, run, grants, task),
+    );
+    final attempt = r.attempts.length + 1;
+    try {
+      return await window.decide(
+        view,
+        attempt: attempt,
+        receipts: r.refs,
+        actor: (inner) async {
+          final proof = _visibleProof(window.lastFrame);
+          _validBranch(b);
+          b.lastTick = b.startedTick = _readTicks();
+          _recordStep(b, 'prepare', run, {
+            'action': attempt,
+            'origin': run == 'lead' ? 'lead' : 'child',
+            'jobsHash': digest(r.inbox),
+            'generation': b.link['generation'],
+            'request': id,
+            'fp': fp,
+            'params': _params(task),
+            'input': digest(view),
+            'prefix': view['history'].length,
+            'day': _localDay(),
+            ...proof,
+          });
+          _recordStep(b, 'sent', run, {});
+          _validBranch(b);
+          if (auditFrame != null) {
+            final wire = ContextWire.build(
+              inner,
+              Breakpoints.spaced,
+              child: run != 'lead',
+            );
+            _requireEvent(
+              sha256.convert(wire.bytes).toString() == proof['wire'],
+            );
+            auditFrame!(_copyRecord(wire.generation));
+          }
+          final ms = _timeout(b);
+          final response = await _fixture(
+            inner,
+          ).timeout(Duration(milliseconds: ms));
+          final size = jsonEncode(response).length;
+          measured(size);
+          _validBranch(b);
+          if (size > 2048) throw const Denied('outputLimit');
+          return response;
+        },
+      );
+    } on Object catch (e) {
+      if (e is! Denied || e.reason != 'noProgress') {
+        _authorWindows.remove(b.ref.session);
+      }
+      rethrow;
+    }
+  }
+}

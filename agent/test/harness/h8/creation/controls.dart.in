@@ -1,0 +1,548 @@
+part of 'cases.dart';
+
+Future<Json> _control(String id) async {
+  switch (id) {
+    case 'author':
+      return _author();
+    case 'autonomy':
+      return _autonomy();
+    case 'timeout':
+      return _timeout();
+  }
+  return sample((s) async {
+    if (id == 'window') {
+      setBody(s.sql, 101, '长' * 4096);
+      await s.send(
+        s.request('g', 'start', {
+          'chapter': 'c101',
+          'version': 'v101',
+          'start': 0,
+          'end': 4096,
+          'grants': rights,
+          'text': '核对。',
+        }, id: 'g'),
+      );
+      final reason = await denied('inputLimit', () => s.sendAction(answer));
+      require(
+        s.views.isEmpty && s.status('g')['calls'].isEmpty,
+        'oversized sent',
+      );
+      return {'reason': reason, 'calls': 0};
+    }
+    await s.begin();
+    switch (id) {
+      case 'parallel':
+        final pending = Completer<Json>(), entered = Completer<void>();
+        final active = s.step(
+          'g',
+          actor: (v) {
+            entered.complete();
+            return pending.future;
+          },
+        );
+        await entered.future;
+        final busy = await denied(
+          'checkpoint_busy',
+          () => s.sendAction(answer),
+        );
+        pending.complete(spawn(key: 'a', next: 'lead'));
+        await active;
+        for (var i = 2; i <= 4; i++) {
+          await s.sendAction(spawn(key: '$i', next: 'lead'));
+        }
+        final reason = await denied(
+          'concurrencyLimit',
+          () => s.sendAction(spawn(key: 'extra')),
+        );
+        require(s.status('g')['jobs'].length == 4, 'fifth ready');
+        return {'parallel': busy, 'fifth': reason};
+      case 'route':
+        final reason = await denied(
+          'route',
+          () => s.sendAction(spawn(next: 'absent')),
+        );
+        require(s.status('g')['jobs'].isEmpty, 'bad successor created');
+        return {'reason': reason};
+      case 'outstanding':
+      case 'double':
+      case 'uses':
+        await s.sendAction(spawn());
+        await s.sendAction(report);
+        await s.reopen();
+        if (id == 'outstanding') {
+          return {
+            'reason': await denied('outstanding', () => s.sendAction(answer)),
+          };
+        }
+        await s.sendAction(take(1));
+        if (id == 'double') {
+          return {
+            'reason': await denied(
+              'unavailableReport',
+              () => s.sendAction(take(1, key: 'again')),
+            ),
+          };
+        }
+        return {
+          'reason': await denied('invalidReport', () => s.sendAction(answer)),
+        };
+      case 'output':
+        final reason = await denied(
+          'outputLimit',
+          () => s.sendAction({...answer, 'text': '雨' * 2049}),
+        );
+        final st = s.status('g');
+        require(
+          st['phase'] == 'failed' &&
+              st['calls'].single['status'] == 'invalid' &&
+              s.goal('g')['drafts'].isEmpty,
+          'output delivered',
+        );
+        return {'reason': reason, 'phase': st['phase']};
+      case 'repeat':
+        await s.search('g', '陈默');
+        final paused = await s.search('g', '陈默');
+        require(
+          paused['phase'] == 'paused' && paused['reason'] == 'noProgress',
+          'did not pause',
+        );
+        final recovered = await s.reopen();
+        require(recovered['phase'] == 'paused', 'pause lost');
+        await denied('checkpoint_busy', () => s.sendAction(answer));
+        await s.reply();
+        require(s.views.length == 2, 'implicit resume');
+        await s.sendAction(answer);
+        return {
+          'before': paused['phase'],
+          'after': s.status('g')['phase'],
+          'calls': s.views.length,
+        };
+      case 'time':
+        final started = s.ticks;
+        for (final action in <Json Function(Json)>[
+          (v) => read(v, 100),
+          (v) => read(v, 99),
+          (v) => tool('skill', methods.first.pin),
+          (v) => question,
+        ]) {
+          await s.step(
+            'g',
+            actor: (v) async {
+              s.ticks += 50000;
+              s.now = s.now.add(const Duration(seconds: 50));
+              return action(v);
+            },
+          );
+        }
+        final active = s.ticks - started;
+        require(
+          active > 180000 && s.status('g')['phase'] == 'waiting',
+          'active time',
+        );
+        s.now = s.now.add(const Duration(days: 3));
+        s.ticks = 1;
+        await s.reopen();
+        await s.reply();
+        require(s.views.length == 4, 'automatic on boot');
+        await s.step('g', actor: (v) async => submitDraft(v));
+        s.checkCalls();
+        return {
+          'phase': s.status('g')['phase'],
+          'valid': s.draft('g')['valid'],
+          'activeMs': active,
+          'days': 3,
+          'calls': s.views.length,
+        };
+      case 'unknown':
+        final token = s.status('g')['token'] as String;
+        try {
+          await s.step(
+            'g',
+            request: 'missing',
+            token: token,
+            actor: (v) async => throw TimeoutException('no result'),
+          );
+          throw StateError('missing timeout');
+        } on TimeoutException {
+          /* transport did not confirm */
+        }
+        s.restart();
+        final st = s.status('g');
+        require(
+          st['phase'] == 'unknown' && st['calls'].single['status'] == 'unknown',
+          'result state',
+        );
+        await denied('unknown', () => s.resume());
+        await denied(
+          'checkpoint_busy',
+          () => s.step(
+            'g',
+            request: 'missing',
+            token: token,
+            actor: (_) async => answer,
+          ),
+        );
+        await s.control(
+          'g',
+          'add',
+          id: 'side',
+          fields: {'session': 'g', 'text': '独立核对。'},
+        );
+        await s.sendAction(answer, 'side');
+        require(
+          s.views.length == 2 && s.status('g')['phase'] == 'unknown',
+          'resend',
+        );
+        return {
+          'unresolved': st['phase'],
+          'independent': s.status('side')['phase'],
+          'calls': s.views.length,
+        };
+      case 'identity':
+        final token = s.status('g')['token'] as String;
+        final action = await s.step(
+          'g',
+          token: token,
+          request: 'one',
+          actor: (v) async => question,
+        );
+        final claim = await s.reopen();
+        final original = await s.db.stepCheckpoint(
+          mainRef,
+          token: token,
+          request: 'one',
+        );
+        require(digest(action) == digest(original), 'receipt changed');
+        await denied(
+          'request_conflict',
+          () => s.db.stepCheckpoint(
+            mainRef,
+            token: token,
+            request: 'one',
+            reply: '换内容',
+          ),
+        );
+        await denied(
+          'request_conflict',
+          () => s.control('g', 'stop', id: 'one'),
+        );
+        await denied(
+          'checkpoint_busy',
+          () => s.db.stepCheckpoint(
+            mainRef,
+            token: action['token'],
+            request: 'old',
+            reply: '旧继续权',
+          ),
+        );
+        await s.reply();
+        await s.sendAction(answer);
+        require(
+          s.views.length == 2 && claim['token'] != action['token'],
+          'replay granted',
+        );
+        return {
+          'calls': s.views.length,
+          'phase': s.status('g')['phase'],
+          'replayed': true,
+        };
+      case 'usage':
+        s.usage = () => const CallUsage(
+          receipt: {'inputTokens': 11, 'cacheReadTokens': 0, 'usdMicros': 51},
+          estimate: {'inputTokens': 99, 'usdMicros': 80, 'outputTokens': 4},
+        );
+        await s.search('g', '陈默');
+        s.usage = () =>
+            const CallUsage(estimate: {'cacheWriteTokens': 5, 'usdMicros': 17});
+        final token = s.status('g')['token'];
+        final a = await s.step(
+          'g',
+          actor: (v) async => answer,
+          request: 'paid',
+          token: token,
+        );
+        s.restart();
+        require(
+          digest(
+                await s.db.stepCheckpoint(
+                  mainRef,
+                  request: 'paid',
+                  token: token,
+                ),
+              ) ==
+              digest(a),
+          'replay',
+        );
+        s.usage = () => throw StateError('incomplete usage response');
+        await s.send(s.startRequest('two'));
+        await s.sendAction(answer, 'two');
+        final task = s.db.creationUsage(book, goal: 'g'),
+            work = s.db.creationUsage(book);
+        require(
+          task['attempts'] == 2 &&
+              work['attempts'] == 3 &&
+              s.views.length == 3 &&
+              task['inputTokens']['receipt'] == 11 &&
+              task['inputTokens']['estimate'] == null &&
+              task['cacheReadTokens']['receipt'] == 0 &&
+              work['usdMicros']['unknown'] == 1 &&
+              work['usdMicros']['receipt'] == 51 &&
+              work['usdMicros']['estimate'] == 17 &&
+              work['cacheWriteTokens']['estimate'] == 5 &&
+              s.status('two')['phase'] == 'answered',
+          'usage',
+        );
+        return {'task': task, 'work': work};
+      case 'alerts':
+        s.usage = () => const CallUsage(receipt: {'usdMicros': 50});
+        await s.search('g', '陈默');
+        require(s.db.creationAlerts(book, 'g').isEmpty, 'unexpected default');
+        s.db.setCreationAlert(book, goal: 'g', usdMicros: 50);
+        require(
+          s.db.creationAlerts(book, 'g').single['ask'] == false,
+          'notify',
+        );
+        await s.search('g', '封条');
+        s.db.setCreationAlert(book, usdMicros: 100, ask: true);
+        await s.reopen();
+        final notice = s.db
+            .creationAlerts(book, 'g')
+            .singleWhere((a) => a['ask']);
+        await denied('cost_confirmation', () => s.sendAction(answer));
+        require(s.views.length == 2, 'prompt triggered call');
+        s.db.acknowledgeCreationAlert(book, 'g', notice);
+        require(s.views.length == 2, 'confirmation dispatched');
+        await s.sendAction(answer);
+        s.now = s.now.add(const Duration(days: 1));
+        require(s.db.creationAlerts(book, 'g').length == 1, 'day rollover');
+        await s.send(s.startRequest('next'));
+        s.usage = () => const CallUsage(receipt: {'usdMicros': 101});
+        await s.sendAction(question, 'next');
+        await s.reply('next');
+        await denied('cost_confirmation', () => s.sendAction(answer, 'next'));
+        await s.control('next', 'stop');
+        return {
+          'calls': s.views.length,
+          'alerts': notice,
+          'stopped': s.goal('next')['state'],
+        };
+      default:
+        throw StateError(id);
+    }
+  }, limit: id == 'window' ? 8192 : 16384);
+}
+
+Future<Json> _timeout() async {
+  final results = <Json>[];
+  for (final elapsed in [59999, 60000, 60001]) {
+    results.add(
+      await sample((s) async {
+        await s.begin();
+        s.usage = () => const CallUsage(receipt: {'usdMicros': 13});
+        Future<Json> call() => s.step(
+          'g',
+          actor: (v) async {
+            s.ticks += elapsed;
+            return answer;
+          },
+        );
+        if (elapsed < 60000) {
+          await call();
+        } else {
+          await denied('expired', call);
+        }
+        s.restart();
+        final st = s.status('g'), usage = s.db.creationUsage(book);
+        require(
+          st['phase'] == (elapsed < 60000 ? 'answered' : 'unknown') &&
+              usage['usdMicros']['receipt'] == 13 &&
+              s.views.length == 1,
+          'single deadline',
+        );
+        return {
+          'elapsed': elapsed,
+          'phase': st['phase'],
+          'fee': usage['usdMicros']['receipt'],
+        };
+      }),
+    );
+  }
+  return {'rows': results};
+}
+
+Future<Json> _author() async {
+  final outcomes = <Json>[];
+  for (final op in ['stop', 'revoke', 'reject', 'accept', 'correct']) {
+    outcomes.add(
+      await sample((s) async {
+        s.model.run = (c) => c.number == 100
+            ? [event(quote, subject: '陈默', property: '来源', value: '船夫提过')]
+            : [];
+        await s.act('rebuildMemory');
+        await s.begin();
+        await s.db.loadMethod(
+          mainRef,
+          token: s.status('g')['token'],
+          request: s.next(),
+          pin: methods.first.pin,
+        );
+        await s.reopen();
+        require(s.views.isEmpty, 'author method dispatched');
+        await s.search('g', '陈默');
+        await s.step('g', actor: (v) async => submitDraft(v));
+        final reg = await s.register('g');
+        final proposal = reg['proposal'] as String;
+        final before = s.db.revision;
+        final result = {'op': op, 'before': before};
+        if (['revoke', 'stop', 'correct'].contains(op)) {
+          await s.control(
+            'g',
+            op,
+            fields: op == 'correct' ? {'text': '只写封条。'} : {},
+          );
+          s.restart();
+          await denied(
+            'draft_conflict',
+            () => s.decide(proposal, accept: true),
+          );
+        } else {
+          final accept = op == 'accept';
+          final q = s.decision(proposal, accept: accept);
+          await s.submit(q);
+          s.restart();
+          final again = await s.submit(q);
+          final body = (await s.db.load()).work(book).chapters.last.body;
+          require(
+            again['reused'] == true && s.db.revision == before + 1,
+            'duplicated decision',
+          );
+          result.addAll({
+            'applied': s.db.revision,
+            'covered': s.db.covered(book),
+            'body': body,
+          });
+          if (accept) {
+            require(
+              s.db.covered(book) == 100 &&
+                  body ==
+                      (plan['original'] as String).replaceRange(
+                        3,
+                        10,
+                        plan['earlyC'],
+                      ),
+              'accept',
+            );
+            await s.act('restoreVersion', {
+              'chapterId': 'c101',
+              'versionId': 'v101',
+            });
+          } else {
+            await denied(
+              'draft_conflict',
+              () => s.decide(proposal, accept: true),
+            );
+          }
+        }
+        require(
+          (await s.db.load()).work(book).chapters.last.body ==
+                  plan['original'] &&
+              s.db.covered(book) == 101,
+          'author baseline',
+        );
+        return {
+          ...result,
+          'after': s.db.revision,
+          'restored': s.db.covered(book),
+        };
+      }),
+    );
+  }
+  return {'rows': outcomes};
+}
+
+Future<Json> _autonomy() async {
+  final short = <Json>[];
+  for (final id in ['answer', 'cite', 'question']) {
+    short.add(
+      await sample((s) async {
+        setBody(s.sql, 99, '封条仍在。');
+        await s.begin();
+        if (id == 'answer') {
+          await s.sendAction(answer);
+        } else if (id == 'cite') {
+          await s.search('g', '陈默');
+          await s.step('g', actor: (v) async => submitDraft(v));
+        } else {
+          await s.sendAction(question);
+          await s.reply();
+          await s.step(
+            'g',
+            actor: (v) async => {
+              ...answer,
+              'text': v['history'].last['author'],
+            },
+          );
+        }
+        s.checkCalls();
+        return {
+          'task': id,
+          'phase': s.status('g')['phase'],
+          'units': s.units,
+          'wires': s.wires,
+        };
+      }),
+    );
+  }
+  final paths = <Json>[];
+  // The lead consults its own view only. The two independent fixtures alter
+  // evidence or the response, never the lead's choice of action.
+  for (final source in [quote, '未登船。', '陈默有两人同名。', '陈默有两人同名。']) {
+    final opinion = paths.length == 3 ? '还需问作者。' : '请保留疑问。';
+    paths.add(
+      await sample((s) async {
+        setBody(s.sql, 100, source.padRight(25, '雨'));
+        await s.begin();
+        final actions = <String>[];
+        while (s.status('g')['phase'] == 'ready') {
+          require(actions.length < 8, 'policy did not terminate');
+          await s.step(
+            'g',
+            actor: (v) async {
+              final d = _policy(v, opinion);
+              actions.add(d['name'] ?? d['kind']);
+              return d;
+            },
+          );
+        }
+        return {
+          'first': digest(s.wires.first),
+          'path': actions,
+          'phase': s.status('g')['phase'],
+        };
+      }),
+    );
+  }
+  require(
+    paths.map((r) => r['first']).toSet().length == 1 &&
+        paths.map((r) => digest(r['path'])).toSet().length == 4,
+    'fixed workflow',
+  );
+  return {'short': short, 'paths': paths};
+}
+
+Json _policy(Json v, String opinion) {
+  if (!v.containsKey('target')) return {...report, 'text': opinion};
+  if (v['history'].isEmpty) return tool('search', {'query': '陈默'});
+  if (visible(v).isEmpty) return question;
+  if (!visible(v).first['quote'].contains('同名')) return answer;
+  final Json jobs = v['progress']['jobs'];
+  if (jobs.isEmpty) return spawn();
+  if (jobs['r1'] == 'received') return take(1);
+  final text = v['history'].last['observation']['report']['text'];
+  return text.contains('问作者')
+      ? question
+      : {
+          ...answer,
+          'uses': [use(1)],
+        };
+}

@@ -1,0 +1,108 @@
+part of 'sqlite_library.dart';
+
+// Duration is meaningful for the currently executing attempt only.
+const _singleMs = 60000;
+
+extension _Continuation on SqliteLibrary {
+  int _stamp() => _calendar().millisecondsSinceEpoch;
+
+  int _timeout(_Branch b) {
+    final now = _readTicks();
+    if (now < b.lastTick ||
+        now < b.startedTick ||
+        now - b.startedTick >= _singleMs) {
+      throw _expired;
+    }
+    b.lastTick = now;
+    return _singleMs - (now - b.startedTick);
+  }
+
+  bool _hasStep(String id) =>
+      _db.select('SELECT 1 FROM step_receipts WHERE id=?', [id]).isNotEmpty;
+
+  Json? _stepReceipt(String id, String fp) {
+    if (receipt(id) != null ||
+        _db.select(
+          'SELECT 1 FROM control_results WHERE request=? UNION ALL SELECT 1 FROM memory_runs WHERE request=?',
+          [id, id],
+        ).isNotEmpty) {
+      throw _requestConflict;
+    }
+    final row = _db.select('SELECT * FROM step_receipts WHERE id=?', [
+      id,
+    ]).firstOrNull;
+    if (row == null) return null;
+    if (row['fingerprint'] != fp) throw _requestConflict;
+    if (row['receipt'] == '') throw _busy;
+    final result = _json(row['receipt']);
+    if (result.containsKey('pending')) throw _busy;
+    return result;
+  }
+
+  // Reserve IDs before dispatch. An interrupted tail is linked once, in the
+  // same transaction as manuscript creation or a recovery claim.
+  void _publishStep(_Branch b, {required bool claimed}) {
+    final r = b.replay;
+    final e = r.events.last;
+    final kind = e['kind'];
+    if (kind == 'prepare' ||
+        kind == 'method' ||
+        kind == 'reply' ||
+        kind == 'unsent') {
+      final data = kind == 'unsent'
+          ? r.events.lastWhere((event) => event['kind'] == 'prepare')['data']
+          : e['data'];
+      _bindStep(b, data, claimed: claimed);
+    }
+    if (kind == 'invalid') {
+      _archiveSteps(b);
+      return;
+    }
+    if (![
+      'settle',
+      'pause',
+      'received',
+      'method',
+      'reply',
+      'unsent',
+    ].contains(kind)) {
+      return;
+    }
+    final Json cmd = kind == 'reply' || kind == 'method'
+        ? e['data']
+        : r.events.lastWhere((item) => item['kind'] == 'prepare')['data'];
+    if (kind == 'settle' && e['data']['decision']['kind'] == 'report') {
+      _requireEvent(
+        _db.select(
+          "SELECT 1 FROM step_receipts WHERE id=? AND fingerprint=? AND receipt=''",
+          [cmd['request'], cmd['fp']],
+        ).isNotEmpty,
+      );
+      return;
+    }
+    final result = {
+      'phase': r.phase,
+      'attempts': r.attempts.length,
+      'token': b.token,
+      'cursor': r.cursor,
+      if (r.phase == 'paused') 'reason': r.state['reason'],
+      'consumed': r.state['consumed'],
+      'refs': r.refs.keys.toList(),
+      'request': cmd['request'],
+      if (kind == 'unsent') 'notExecuted': true,
+    };
+    _db.execute(
+      "UPDATE step_receipts SET receipt=? WHERE id=? AND fingerprint=? AND receipt=''",
+      [jsonEncode(result), cmd['request'], cmd['fp']],
+    );
+    if (_db.updatedRows == 0) {
+      final old = _stepReceipt(cmd['request'], cmd['fp']);
+      _requireEvent(
+        old != null &&
+            old['request'] == cmd['request'] &&
+            old['cursor'] == r.cursor &&
+            old['phase'] == r.phase,
+      );
+    }
+  }
+}

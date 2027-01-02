@@ -1,0 +1,39 @@
+{
+  "baseline": "27ee2d0",
+  "host": "5e6cd6b",
+  "rounds": 3,
+  "formats": [10, 205],
+  "fifthReview": {
+    "literal": ["S1", "text, parent, author × question, stop, control × online, restart. Block 12, keep 6."],
+    "second": ["S1", "0/1/2 parent corrections give byte-identical reader input. Different visible text changes input."],
+    "scan": ["S2", "scanned miss vs unvisited at delivery, registration, acceptance. Never forward private memory metadata."],
+    "lifecycle": ["S2", "No revived drafts after addCondition, resolveImpact, reopen. Reverify individually."],
+    "owner-compare": ["S2", "Same connection, pages, isolates and processes. Only resume after release."]
+  },
+  "cases": {
+    "long": "Cross decision 11 and tool 13, fold before the raw history limit, restart and finish",
+    "goal": "Cross goal decision 33 and old input, output and simulated fee caps. Create another branch after reopening",
+    "jobs": "A ninth sequential job completes, consume and justify each report",
+    "child": "Child passes six tools and eight decisions without acquiring extra authority",
+    "parallel": "Refuse a fifth simultaneously ready child and same-goal concurrent dispatch",
+    "route": "Refuse an unready successor",
+    "outstanding": "Do not deliver with outstanding readers",
+    "uses": "Refuse missing disposition of a consumed report",
+    "double": "Never collect a report twice",
+    "repeat": "Pause on an unchanged search and persist the pause without implicit calls",
+    "window": "Refuse an oversized required frame before dispatch",
+    "output": "Do not deliver oversized output",
+    "time": "Allow active time over 180s, waiting over 24h, new boot and lower tick",
+    "timeout": "Single call 59999/60000/60001 ms and late response",
+    "unknown": "Lost result stays unknown. Reopen and receipt replay cannot resend. Independent branch can continue",
+    "identity": "Same ID and parameters reuse receipt, conflicts fail across commands, old generation has no new authority",
+    "usage": "Per-field receipt, estimate, unknown. Task/work totals, late usage and no duplicate charges",
+    "alerts": "Default off, task notification, daily confirmation and next day reset",
+    "author": "Author-only method, stop, revoke, rejection, acceptance, lost response, undo",
+    "autonomy": "Same first packet, change evidence or reader report, independent next decisions",
+    "literal": "18 combinations from the fifth review",
+    "blind": "Actual emitted frames across parent edits and selection changes",
+    "scope": "Private metadata, ungranted excerpts, cutoff, explicit child-only citations, folded and reopened sources",
+    "cuts": "Kill before send, after marking send, after settlement, after receipt, author reply and job inbox"
+  }
+}

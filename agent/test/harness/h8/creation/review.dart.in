@@ -1,0 +1,251 @@
+part of 'cases.dart';
+
+Future<Json> _review(String id) async {
+  if (id == 'interleave') {
+    final rows = <Json>[];
+    for (final op in ['stop', 'revoke', 'correct']) {
+      rows.add(
+        await sample((s) async {
+          await s.begin();
+          s.usage = () => const CallUsage(receipt: {'usdMicros': 31});
+          final result = Completer<Json>(), entered = Completer<void>();
+          final running = s.step(
+            'g',
+            actor: (v) {
+              entered.complete();
+              return result.future;
+            },
+          );
+          await entered.future;
+          await s.control(
+            'g',
+            op,
+            id: 'control',
+            fields: op == 'correct' ? {'text': '取消姓名提示，改查封条。'} : {},
+          );
+          result.complete(answer);
+          await denied('draft_conflict', () => running);
+          s.restart();
+          final usage = s.db.creationUsage(book);
+          require(
+            s.goal('g')['drafts'].isEmpty &&
+                usage['attempts'] == 1 &&
+                usage['usdMicros']['receipt'] == 31 &&
+                s.views.length == 1,
+            'late publication',
+          );
+          if (op == 'correct') {
+            await s.resume('control');
+            await s.sendAction(answer, 'control');
+          }
+          return {
+            'operation': op,
+            'fee': usage['usdMicros']['receipt'],
+            'old': s.status('g')['phase'],
+            'calls': s.views.length,
+          };
+        }),
+      );
+    }
+    return {'rows': rows};
+  }
+  return sample((s) async {
+    if (id == 'independent') {
+      final result = await _long(s, count: 112);
+      require(
+        result['beforeRestart'] > 1000000,
+        'long session did not cross threshold',
+      );
+      return result;
+    }
+    await s.begin();
+    switch (id) {
+      case 'progress':
+        await s.search('g', '雨声');
+        await s.step('g', actor: (v) async => read(v, 100));
+        await s.reopen();
+        final allowed = await s.search('g', '雨声');
+        final repeated = await s.search('g', '雨声');
+        require(
+          allowed['phase'] == 'ready' && repeated['phase'] == 'paused',
+          'progress',
+        );
+        return {
+          'newEvidence': allowed['phase'],
+          'sameEvidence': repeated['phase'],
+          'calls': s.views.length,
+        };
+      case 'method':
+        await s.sendAction(tool('skill', methods.first.pin));
+        await s.reopen();
+        await s.search('g', '陈默');
+        await s.step(
+          'g',
+          actor: (v) async {
+            require(
+              v['history'].first['observation']['method']['text'] ==
+                  methods.first.read(),
+              'lost method',
+            );
+            return submitDraft(v);
+          },
+        );
+        final p = await s.register('g');
+        s.db.configureCreation(registry: [methods.last]);
+        final reason = await denied(
+          'draft_conflict',
+          () => s.decide(p['proposal'], accept: true),
+        );
+        return {'reason': reason, 'calls': s.views.length};
+      case 'cancel':
+        await s.sendAction(spawn(next: 'lead'));
+        await s.sendAction(spawn(key: 'two'));
+        await s.control(
+          'g',
+          'cancelChild',
+          fields: {'session': 'g', 'run': 'r1'},
+        );
+        await s.reopen();
+        await s.sendAction(report);
+        await s.sendAction(take(2));
+        await s.sendAction({
+          ...answer,
+          'uses': [use(2)],
+        });
+        final st = s.status('g');
+        require(
+          st['jobs']['r1'] == 'cancelled' &&
+              st['consumed'].single == 'r2' &&
+              st['phase'] == 'answered',
+          'cancel propagated',
+        );
+        return {'jobs': st['jobs'], 'calls': s.views.length};
+      case 'reminder':
+        s.usage = () => const CallUsage(estimate: {'usdMicros': 51});
+        await s.search('g', '陈默');
+        s.db.setCreationAlert(book, goal: 'g', usdMicros: 50, ask: true);
+        final old = s.db.creationAlerts(book, 'g').single;
+        s.db.setCreationAlert(book, goal: 'g', usdMicros: 49, ask: true);
+        await denied(
+          'draft_conflict',
+          () => s.db.acknowledgeCreationAlert(book, 'g', old),
+        );
+        await denied('cost_confirmation', () => s.sendAction(answer));
+        await s.control('g', 'cancel', fields: {'session': 'g'});
+        return {
+          'phase': s.goal('g')['sessions'].first['state'],
+          'calls': s.views.length,
+        };
+      case 'reselect':
+        await s.sendAction(question);
+        await s.reply();
+        await s.search('g', '陈默');
+        await s.step('g', actor: (v) async => submitDraft(v));
+        final p = await s.register('g');
+        await s.control('g', 'reselect');
+        await denied(
+          'draft_conflict',
+          () => s.decide(p['proposal'], accept: true),
+        );
+        await s.control(
+          'g',
+          'add',
+          id: 'other',
+          fields: {'session': 'g', 'text': '保留出处。'},
+        );
+        await s.search('other', '陈默');
+        await s.step(
+          'other',
+          actor: (v) async {
+            require(
+              v['goal'].contains(plan['correction']),
+              'missing inherited answer',
+            );
+            return submitDraft(v);
+          },
+        );
+        final replacement = await s.register('other');
+        await s.decide(replacement['proposal'], accept: true);
+        return {'round': s.goal('g')['round'], 'calls': s.views.length};
+      case 'decoder':
+        final actions = <String>[];
+        Future<void> decide(Json d, {bool child = false}) => s.step(
+          'g',
+          actor: (v) async {
+            final schema = actionSchema(v, child: child);
+            final options = schema['properties']['decision']['anyOf'] as List;
+            final names = options
+                .expand((a) => (a['properties'] as Json).keys)
+                .toSet();
+            if (child) {
+              require(
+                !names.contains('answer') && !names.contains('delegate_spawn'),
+                'child authority',
+              );
+            } else {
+              require(
+                names.contains('delegate_wait') ==
+                    (v['progress']['jobs'] as Json).containsValue('received'),
+                'collection schema',
+              );
+            }
+            final tag = d['name'] == null
+                ? d['kind']
+                : "${d['kind']}_${d['name']}";
+            actions.add(tag);
+            final Json fields =
+                d['args'] ?? (Map<String, dynamic>.of(d)..remove('kind'));
+            Json decode(Json body) => parseDecisionResponse(
+              {
+                'status': 'completed',
+                'store': false,
+                'reasoning': {'effort': 'high'},
+                'tools': [],
+                'output': [
+                  {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'status': 'completed',
+                    'content': [
+                      {
+                        'type': 'output_text',
+                        'text': jsonEncode({
+                          'decision': {tag: body, 'next': ?d['next']},
+                        }),
+                      },
+                    ],
+                  },
+                ],
+              },
+              v,
+              child: child,
+            );
+            if (tag == 'delegate_spawn') {
+              for (final key in [
+                'question',
+                'stop',
+                'deliverable',
+                'mode',
+                'preset',
+              ]) {
+                await denied('action', () => decode({...fields, key: '未授权材料'}));
+              }
+            }
+            final parsed = decode(fields);
+            require(digest(parsed) == digest(d), 'decode mismatch');
+            return parsed;
+          },
+        );
+        await decide(spawn(next: 'new'));
+        await decide(report, child: true);
+        await decide(take(1));
+        await decide({
+          ...answer,
+          'uses': [use(1)],
+        });
+        return {'actions': actions, 'phase': s.status('g')['phase']};
+      default:
+        throw StateError(id);
+    }
+  });
+}

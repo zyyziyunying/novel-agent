@@ -1,0 +1,36 @@
+2027-01-02  H8-S1 隔离候选，等待作者验收
+交接 27ee2d0，D1 定稿 5e6cd6b，软件版本 0.3.0，macOS arm64，Dart 3.13.7，Python 3.14.6。
+仅新建合成库，模拟决定和供应商用量，可控时钟与本机子进程。没有真实派发、既有作品接入或迁移。
+
+S1 主验收和补测
+python3 -B agent/tool/h8_creation.py run  24 组 × 3 轮，去除轮号后三轮一致
+其中 7 个断点 × 3，子进程退出码均为 -9，重开自动派发为 0
+其中每轮 12 个越界转授均阻断，6 个合法转授均收到报告，盲读 2 组选段 × 3 个父版本
+python3 -B agent/tool/h8_creation.py review  8 组单列，包括 112 次工具后重开才交稿
+补测曾复现解码器接受题面未列出的问题文字，增加 5 个字段的非法取值与额外参数测试后修复通过
+python3 -B docs/research/runs/2027-01-02-h8-s1/verify.py --rerun  重新运行主验收和补测，两个输出均逐字节一致
+python3 -B docs/research/runs/2027-01-02-h8-s1/check_tampering.py  16 种内存改写全部被拒绝
+每题离线报文总输入按 UTF-16 计，含提示和结构，原题材料及终态与 D1 核对。三题合计 R4 31294，D1 33239，S1 28286。
+完整文件行数包括空行和注释。D1 装配后 baseline.json 所列 21 份及 openai_context.dart 共 8446 行。
+S1 对应文件及新增 usage.dart 共 7220 行，d1_actions.dart 在新路径改名为 creation_actions.dart。
+
+历史对照单列
+第五次审核原件和交接副本各 10 项摘要通过，5 份 before 输出与交接副本一致
+D1 原宿主重跑 literal、second，两份观察与原件逐字节一致
+python3 -B docs/research/runs/2027-01-02-h8-d1/replay.py  7 批逐字节一致
+R4 对照 36，D1 候选 576，合计 612，含 72 次强杀。另有复审三版各 30 条，15 次独立强杀。
+python3 -B docs/research/runs/2027-01-02-h8-d1/regress.py  重新运行兼容回归 2112 条
+R4 候选 612 和复审 80，R1 至 R3 分别 106、155、343，固定 532 和 H8.5 候选 284
+python3 -B docs/research/runs/2027-01-02-h8-d1/verify.py  复算通过，含 22 份历史清单共 525 项摘要
+shasum -a 256 -c docs/research/runs/2027-01-02-h8-d1/SHA256SUMS  92 项通过
+
+工程检查
+dart test agent/test packages/novel_contracts/test -j 1 -r expanded  既有 1141 项通过
+dart test agent/test/harness/h8/creation_test.dart -j 1 -r expanded  新增 3 项通过，含快速重跑 22 组，分批合计 1144 项
+python3 -B -m unittest discover -s tool/s5  43 项通过
+dart analyze  无问题
+python3 -B agent/tool/h8_creation.py analyze  隔离 Dart 源码与样本按 --fatal-infos 通过
+python3 -B agent/tool/h8_creation.py format  23 份宿主源码、5 份测试模板，0 处变化
+dart format --output=none --set-exit-if-changed agent/test/harness/h8/creation_test.dart  0 处变化
+dart run tool/version.dart --check  0.3.0，4 个 pubspec，CHANGELOG 一致
+git diff --check  通过

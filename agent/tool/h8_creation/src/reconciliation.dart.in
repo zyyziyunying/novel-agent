@@ -1,0 +1,225 @@
+part of 'sqlite_library.dart';
+
+// A nonempty provisional receipt owns the ID, not a decision or a token.
+extension _Reconciliation on SqliteLibrary {
+  void _excludeStep(String id) {
+    if (_checkpoints && (_hasStep(id) || _pendingIds.contains(id))) {
+      throw _requestConflict;
+    }
+  }
+
+  void _claimStepId(_Branch b, String kind, Json data) {
+    final String id = data['request'], fp = data['fp'];
+    _transaction(() {
+      if (_stepReceipt(id, fp) != null) throw _requestConflict;
+      _requireEvent(!b.behind && b.link['hash'] == b.replay.hash);
+      _closeMissingEvent(b);
+      final pending = {
+        'pending': b.replay.scope,
+        'kind': kind,
+        'cursor': b.replay.cursor,
+        'hash': b.replay.hash,
+        'generation': b.link['generation'],
+      };
+      _db.execute('INSERT INTO step_receipts VALUES(?,?,?)', [
+        id,
+        fp,
+        jsonEncode(pending),
+      ]);
+    });
+  }
+
+  // Verify the exact transition from the preclaimed position, even if
+  // recovery has already recorded a prepared attempt as unsent.
+  void _bindStep(_Branch b, Json command, {bool claimed = false}) {
+    final intent = _checkStepId(b, command, claimed: claimed);
+    if (intent != null) {
+      _replaceIntent(command['request'], command['fp'], intent, '');
+    }
+  }
+
+  // A work-DB rollback cannot undo a write to the run file. Check the
+  // original identity before marking an attempt unsent or receiving a report.
+  String? _checkStepId(
+    _Branch b,
+    Json command, {
+    bool claimed = false,
+    bool requireOpen = false,
+  }) {
+    final id = command['request'], fp = command['fp'];
+    final row = _db.select(
+      'SELECT fingerprint,receipt FROM step_receipts WHERE id=?',
+      [id],
+    ).firstOrNull;
+    if (row == null) throw _corrupt;
+    if (row['fingerprint'] != fp) throw _requestConflict;
+    final String value = row['receipt'];
+    if (value.isEmpty) return null;
+    final stored = _json(value);
+    if (!stored.containsKey('pending')) {
+      _requireEvent(!requireOpen && stored['request'] == id);
+      return null;
+    }
+    final r = b.replay;
+    final int index = stored['cursor'];
+    _requireEvent(index >= 1 && index < r.events.length);
+    final event = r.events[index];
+    // _link has already advanced the generation inside a claim transaction.
+    final advanced = claimed ? 1 : 0;
+    _requireEvent(
+      stored['pending'] == r.scope &&
+          stored['generation'] == b.link['generation'] - advanced &&
+          (event['kind'] != 'prepare' ||
+              stored['generation'] == event['data']['generation']) &&
+          stored['hash'] == event['previous'] &&
+          stored['kind'] == event['kind'] &&
+          event['data']['request'] == id &&
+          event['data']['fp'] == fp,
+    );
+    return value;
+  }
+
+  void _replaceIntent(String id, String fp, String pending, String result) {
+    _db.execute(
+      'UPDATE step_receipts SET receipt=? WHERE id=? AND fingerprint=? AND receipt=?',
+      [result, id, fp, pending],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+  }
+
+  // A kill between claiming the ID and committing the event must not be
+  // mistaken for a successful reply. Finalize the negative receipt on
+  // explicit recovery or before an author operation retires the branch.
+  // A committed but unlinked event is never an absent event.
+  void _closeMissingEvent(_Branch b) {
+    if (b.behind) return;
+    final r = b.replay;
+    for (final row in _db.select(
+      '''SELECT * FROM step_receipts WHERE receipt LIKE '{"pending":%' ''',
+    )) {
+      final claim = _json(row['receipt']);
+      if (claim['pending'] != r.scope) continue;
+      _requireEvent(
+        claim['cursor'] == r.cursor &&
+            claim['hash'] == r.hash &&
+            claim['generation'] == b.link['generation'] &&
+            const ['reply', 'method', 'prepare'].contains(claim['kind']),
+      );
+      _replaceIntent(
+        row['id'],
+        row['fingerprint'],
+        row['receipt'],
+        jsonEncode({
+          'request': row['id'],
+          'phase': r.phase,
+          'notExecuted': true,
+          'status': 'notExecuted',
+        }),
+      );
+    }
+  }
+
+  void _requireLinkedParent(CheckpointRef parent) {
+    final b = _branch(parent);
+    try {
+      if (b.behind ||
+          b.replay.pending?['sent'] == false ||
+          _claiming.contains(parent.session) ||
+          _stepping.containsKey(parent.session)) {
+        throw _busy;
+      }
+      final row = _authorSession(parent.work, parent.goal, parent.session);
+      _requireEvent(
+        digest(jsonDecode(row['dialog'])) == digest(b.replay.state['dialog']),
+      );
+      _closeMissingEvent(b);
+    } finally {
+      b.journal.close();
+    }
+  }
+
+  // Advance only the historical pointer. No owner, token or live state change.
+  void _linkRetired(_Branch b, {Json? through}) {
+    final l = b.link;
+    _db.execute(
+      '''UPDATE checkpoint_links SET cursor=?,hash=?
+         WHERE work=? AND goal=? AND session=? AND cursor=? AND hash=? AND generation=?''',
+      [
+        through?['seq'] ?? b.replay.cursor,
+        through == null ? b.replay.hash : digest(through),
+        ...b.ref._args,
+        l['cursor'],
+        l['hash'],
+        l['generation'],
+      ],
+    );
+    if (_db.updatedRows != 1) throw _busy;
+  }
+
+  void _checkReplyPrefix(_Branch b) {
+    final r = b.replay;
+    _requireEvent(
+      r.cursor == b.link['cursor'] + 1 &&
+          r.pending == null &&
+          const ['method', 'reply'].contains(r.events.last['kind']),
+    );
+    final List dialog = r.state['dialog'];
+    final row = _authorSession(b.ref.work, b.ref.goal, b.ref.session);
+    // A later work edit or expiry can leave the durable session waiting.
+    // Only complete the exact prefix that preceded this answer.
+    _requireEvent(
+      r.events.last['kind'] == 'method'
+          ? row['dialog'] == jsonEncode(dialog)
+          : dialog.isNotEmpty &&
+                row['dialog'] ==
+                    jsonEncode(dialog.sublist(0, dialog.length - 1)),
+    );
+  }
+
+  void _archiveReply(_Branch b) {
+    _verifyGeneration(b);
+    _checkReplyPrefix(b);
+    final r = b.replay;
+    final row = _authorSession(b.ref.work, b.ref.goal, b.ref.session);
+    final List dialog = r.state['dialog'];
+    final Json data = r.events.last['data'];
+    _bindStep(b, data);
+    _linkRetired(b);
+    _db.execute(
+      '''UPDATE sessions SET dialog=? WHERE work=? AND goal=? AND id=?
+         AND dialog=?''',
+      [jsonEncode(dialog), ...b.ref._args, row['dialog']],
+    );
+    if (_db.updatedRows != 1) throw _corrupt;
+    _replaceIntent(
+      data['request'],
+      data['fp'],
+      '',
+      jsonEncode({
+        'request': data['request'],
+        'historical': true,
+        'cursor': r.cursor,
+        'phase': r.phase,
+      }),
+    );
+  }
+
+  // A prepared attempt cannot have entered the callback. Reconcile its
+  // original request; do not reissue a command or infer a provider result.
+  void _abandonPrepared(_Branch b) {
+    final r = b.replay, attempt = r.pending!;
+    _requireEvent(
+      attempt['sent'] == false && r.events.last['kind'] == 'prepare',
+    );
+    _checkStepId(b, attempt, requireOpen: true);
+    _bindStep(b, attempt);
+    b.journal.append(
+      r,
+      _stamp(),
+      'unsent',
+      attempt['run'],
+      {},
+      boundary: _boundary,
+    );
+  }
+}
