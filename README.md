@@ -8,7 +8,9 @@
 
 **小说版 Codex 隔离原型**　[H1–H8 计划](docs/spec/harness/README.md)已确认，[H7 已正式结项](docs/research/2026-12-31-h7-closeout.md)。[H1 主创循环](docs/spec/harness/H1.md#验收记录)在合成数据上支持直接交付、读取引文、按需加载方法与作者中止。根目录运行 `dart test agent/test/harness -r expanded`，或用 `dart agent/test/harness/replay.dart` 输出七条脚本轨迹。[H2 一层动态委派](docs/spec/harness/H2.md#验收记录)增加可选盲读、限定调查和授权试稿。运行 `dart test agent/test/harness/h2 -j 2 -r expanded`，或用 `dart agent/test/harness/h2/replay.dart` 输出五组轨迹。[H3 四路对照](docs/research/2026-12-29-h3-acceptance.md)可用 `dart agent/test/harness/h3/replay.dart --verify` 复算冻结记录，或用 `dart test agent/test/harness/h3 -j 1 -r expanded` 从头验证。普通工作台继续使用原入口，原型未接入作者库。见 [H4 作者事务验收](docs/research/2026-12-29-h4-acceptance.md)。
 
-[H8-R2 第二轮补充修复](docs/research/2027-01-01-h8-r2-repair.md)验证派发前额度、取消子任务的请求号归属和停止后的历史回执。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r2/verify.py` 只读复算补充验收与回归。H8-R2 已获作者验收，H8 结项复审中。
+[H8-R2 第二轮补充修复](docs/research/2027-01-01-h8-r2-repair.md)验证派发前额度、取消子任务的请求号归属和停止后的历史回执。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r2/verify.py` 只读复算补充验收与回归。H8-R2 已获作者验收，第三次审核后继续暂缓 H8 正式结项。
+
+[H8-R3 第三轮补充修复](docs/research/2027-01-01-h8-r3-repair.md)验证重选后的额度、已确定请求的回执和结算期限。根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r3/verify.py` 可只读复算 624 次对照、独立复审及原回归。H8-R3 已获作者验收，H8 结项复审中。
 
 [H8-R1 结项前补充修复](docs/research/2027-01-01-h8-r1-repair.md)保留审核原始观察、修复前后各 99 次同题记录及独立回归。在仓库根目录运行 `python3 -B docs/research/runs/2027-01-01-h8-r1/verify.py` 只读复算。H8-R1 已获作者验收。
 
